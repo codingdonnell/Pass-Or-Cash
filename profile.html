@@ -68,6 +68,7 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 <style>
 .match-btn { background: linear-gradient(100deg, #ff6fb5, #ffb84d); color: #241438; box-shadow: 0 14px 34px rgba(255,111,181,.32); }
 .match-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.match-btn:disabled { background: #47305e; color: #c7b9b2; box-shadow: none; opacity: 1; }
 .bn-sunset { background: linear-gradient(120deg, #ff6fb5, #ffb84d); }
 .bn-ocean { background: linear-gradient(120deg, #0ea5e9, #57d8ff 50%, #14b8a6); }
 .bn-neon { background: linear-gradient(120deg, #a855f7, #ff6fb5 50%, #57d8ff); }
@@ -107,14 +108,14 @@ justify-between">
 <div id="p-page" class="hidden">
 <section class="rounded-3xl overflow-hidden border border-dark-700 bg-dark-800">
 <div id="p-banner" class="h-40 sm:h-52"></div>
-<div class="px-6 pb-6 -mt-14 flex flex-col sm:flex-row sm:items-end gap-4">
-<div id="p-avatar" class="w-28 h-28 rounded-full grid place-items-center text-6xl bg-dark-900 border-4"></div>
-<div class="flex-1">
-<div class="flex items-center gap-2"><h1 id="p-name" class="text-3xl font-extrabold tracking-tight"></h1><span id="p-online" class="text-xs px-2 py-0.5 rounded-full"></span></div>
+<div class="px-6 pb-6 pt-3 flex flex-col sm:flex-row sm:items-end gap-4">
+<div id="p-avatar" class="-mt-16 shrink-0 w-28 h-28 rounded-full grid place-items-center text-6xl bg-dark-900 border-4"></div>
+<div class="flex-1 min-w-0">
+<div class="flex flex-wrap items-center gap-3"><h1 id="p-name" class="text-3xl font-extrabold tracking-tight"></h1><span id="p-online" class="text-xs px-2 py-0.5 rounded-full"></span></div>
 <p id="p-headline" class="text-slate-300 font-medium"></p>
 <p id="p-joined" class="text-xs text-slate-500 mt-1"></p>
 </div>
-<div class="flex gap-2">
+<div class="flex flex-wrap gap-2">
 <button id="p-match" class="match-btn px-6 py-3 rounded-xl font-extrabold disabled:opacity-40 disabled:cursor-not-allowed">Match</button>
 <button id="p-send" class="px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Send tokens</button>
 <button id="p-edit-toggle" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Edit page</button>
