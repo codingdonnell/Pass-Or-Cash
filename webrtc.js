@@ -134,6 +134,7 @@
     try { iceServers = (await (await fetch('/api/ice')).json()).iceServers; }
     catch { iceServers = [{ urls: 'stun:stun.l.google.com:19302' }]; }
     hero.classList.add('hidden');
+    document.getElementById('pricing').classList.add('hidden');
     stage.classList.remove('hidden');
     setStatus('Looking for someone...');
     connectSocket();
@@ -150,6 +151,7 @@
     $('local-placeholder').classList.remove('hidden');
     stage.classList.add('hidden');
     hero.classList.remove('hidden');
+    document.getElementById('pricing').classList.remove('hidden');
     startBtn.disabled = false;
     startBtn.textContent = 'Start Instant Room';
   }
