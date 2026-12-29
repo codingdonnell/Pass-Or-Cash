@@ -1,0 +1,159 @@
+// Pass or Cash: 1:1 random video matching over WebRTC with WebSocket signaling.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const startBtn = $('start-room-button');
+  const hero = $('hero'), stage = $('stage');
+  const localVideo = $('local-video'), remoteVideo = $('remote-video');
+  const statusEl = $('stage-status'), timerEl = $('timer'), partnerCashEl = $('partner-cash');
+  const passBtn = $('pass-btn'), cashBtn = $('cash-btn'), endBtn = $('end-btn');
+
+  let ws, pc, localStream, iceServers, timer, secondsLeft, makingOffer = false, polite = false;
+
+  function setStatus(text) {
+    statusEl.textContent = text || '';
+    statusEl.classList.toggle('hidden', !text);
+  }
+
+  function stopTimer() { clearInterval(timer); timer = null; timerEl.classList.add('hidden'); }
+  function startTimer(seconds) {
+    stopTimer();
+    secondsLeft = seconds;
+    const draw = () => {
+      const m = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+      const s = String(secondsLeft % 60).padStart(2, '0');
+      timerEl.textContent = `${m}:${s}`;
+    };
+    draw();
+    timerEl.classList.remove('hidden');
+    timer = setInterval(() => {
+      secondsLeft -= 1;
+      draw();
+      if (secondsLeft <= 0) { stopTimer(); next('pass'); }
+    }, 1000);
+  }
+
+  function send(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+  function closePeer() {
+    if (pc) { pc.ontrack = pc.onicecandidate = pc.onnegotiationneeded = pc.onconnectionstatechange = null; pc.close(); }
+    pc = null;
+    remoteVideo.srcObject = null;
+    partnerCashEl.classList.add('hidden');
+    passBtn.disabled = cashBtn.disabled = true;
+    cashBtn.textContent = 'Cash';
+    stopTimer();
+  }
+
+  function createPeer(initiator) {
+    closePeer();
+    polite = !initiator;
+    pc = new RTCPeerConnection({ iceServers });
+    localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+    pc.ontrack = (e) => { remoteVideo.srcObject = e.streams[0]; setStatus(''); };
+    pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'signal', data: { candidate: e.candidate } }); };
+    pc.onconnectionstatechange = () => {
+      if (pc && pc.connectionState === 'failed') setStatus('Connection failed. Tap Pass to try someone else.');
+    };
+    pc.onnegotiationneeded = async () => {
+      if (!initiator) return;
+      try {
+        makingOffer = true;
+        await pc.setLocalDescription();
+        send({ type: 'signal', data: { description: pc.localDescription } });
+      } finally { makingOffer = false; }
+    };
+  }
+
+  async function onSignal({ description, candidate }) {
+    if (!pc) return;
+    try {
+      if (description) {
+        const collision = description.type === 'offer' && (makingOffer || pc.signalingState !== 'stable');
+        if (collision && !polite) return;
+        await pc.setRemoteDescription(description);
+        if (description.type === 'offer') {
+          await pc.setLocalDescription();
+          send({ type: 'signal', data: { description: pc.localDescription } });
+        }
+      } else if (candidate) {
+        await pc.addIceCandidate(candidate).catch(() => {});
+      }
+    } catch (err) { console.error(err); }
+  }
+
+  function next(kind) {
+    closePeer();
+    setStatus('Looking for someone...');
+    send({ type: kind || 'next' });
+  }
+
+  function connectSocket() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => send({ type: 'find' });
+    ws.onclose = () => { if (localStream) { setStatus('Reconnecting...'); setTimeout(connectSocket, 2000); } };
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      switch (msg.type) {
+        case 'waiting': closePeer(); setStatus('Waiting for someone to join...'); break;
+        case 'matched':
+          setStatus('Connecting...');
+          createPeer(msg.initiator);
+          passBtn.disabled = cashBtn.disabled = false;
+          startTimer(msg.seconds || 60);
+          break;
+        case 'signal': onSignal(msg.data); break;
+        case 'partner-cash': partnerCashEl.classList.remove('hidden'); break;
+        case 'connected':
+          stopTimer();
+          partnerCashEl.textContent = 'Connected! No timer.';
+          partnerCashEl.classList.remove('hidden');
+          cashBtn.disabled = true;
+          break;
+        case 'partner-left': next('find'); break;
+      }
+    };
+  }
+
+  async function start() {
+    startBtn.disabled = true;
+    startBtn.textContent = 'Starting camera...';
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    } catch (err) {
+      alert('Camera and microphone access is needed to start.');
+      startBtn.disabled = false;
+      startBtn.textContent = 'Start Instant Room';
+      return;
+    }
+    localVideo.srcObject = localStream;
+    localVideo.classList.remove('hidden');
+    $('local-placeholder').classList.add('hidden');
+    try { iceServers = (await (await fetch('/api/ice')).json()).iceServers; }
+    catch { iceServers = [{ urls: 'stun:stun.l.google.com:19302' }]; }
+    hero.classList.add('hidden');
+    stage.classList.remove('hidden');
+    setStatus('Looking for someone...');
+    connectSocket();
+  }
+
+  function end() {
+    send({ type: 'leave' });
+    closePeer();
+    const s = localStream; localStream = null;
+    if (ws) ws.close();
+    if (s) s.getTracks().forEach((t) => t.stop());
+    localVideo.srcObject = null;
+    localVideo.classList.add('hidden');
+    $('local-placeholder').classList.remove('hidden');
+    stage.classList.add('hidden');
+    hero.classList.remove('hidden');
+    startBtn.disabled = false;
+    startBtn.textContent = 'Start Instant Room';
+  }
+
+  startBtn.addEventListener('click', start);
+  passBtn.addEventListener('click', () => next('pass'));
+  cashBtn.addEventListener('click', () => { send({ type: 'cash' }); cashBtn.disabled = true; cashBtn.textContent = 'Cashed'; });
+  endBtn.addEventListener('click', end);
+})();
