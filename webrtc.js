@@ -5,7 +5,7 @@
   const hero = $('hero'), stage = $('stage');
   const localVideo = $('local-video'), remoteVideo = $('remote-video');
   const statusEl = $('stage-status'), timerEl = $('timer'), partnerCashEl = $('partner-cash');
-  const passBtn = $('pass-btn'), cashBtn = $('cash-btn'), endBtn = $('end-btn');
+  const passBtn = $('pass-btn'), cashBtn = $('cash-btn'), endBtn = $('end-btn'), reportBtn = $('report-btn');
 
   let ws, pc, localStream, iceServers, timer, secondsLeft, makingOffer = false, polite = false;
 
@@ -39,7 +39,7 @@
     pc = null;
     remoteVideo.srcObject = null;
     partnerCashEl.classList.add('hidden');
-    passBtn.disabled = cashBtn.disabled = true;
+    passBtn.disabled = cashBtn.disabled = reportBtn.disabled = true;
     cashBtn.textContent = 'Cash';
     stopTimer();
   }
@@ -99,7 +99,7 @@
         case 'matched':
           setStatus('Connecting...');
           createPeer(msg.initiator);
-          passBtn.disabled = cashBtn.disabled = false;
+          passBtn.disabled = cashBtn.disabled = reportBtn.disabled = false;
           startTimer(msg.seconds || 60);
           break;
         case 'signal': onSignal(msg.data); break;
@@ -111,6 +111,8 @@
           cashBtn.disabled = true;
           break;
         case 'partner-left': next('find'); break;
+        case 'report-received': setStatus('Thanks. They were removed and flagged. Finding someone new...'); break;
+        case 'removed': alert('You were removed after multiple reports.'); end(); break;
       }
     };
   }
@@ -152,7 +154,21 @@
     startBtn.textContent = 'Start Instant Room';
   }
 
-  startBtn.addEventListener('click', start);
+  // 18+ gate
+  const gate = $('age-gate'), ageCheck = $('age-check'), ageYes = $('age-yes');
+  const verified = () => localStorage.getItem('poc_age_ok') === '1';
+  if (!verified()) gate.classList.remove('hidden');
+  ageCheck.addEventListener('change', () => { ageYes.disabled = !ageCheck.checked; });
+  ageYes.addEventListener('click', () => { localStorage.setItem('poc_age_ok', '1'); gate.classList.add('hidden'); });
+
+  startBtn.addEventListener('click', () => { if (!verified()) { gate.classList.remove('hidden'); return; } start(); });
+  reportBtn.addEventListener('click', () => {
+    const reason = prompt('Why are you reporting this person? (nudity, harassment, underage, spam, other)');
+    if (reason === null) return;
+    closePeer();
+    setStatus('Reporting...');
+    send({ type: 'report', reason });
+  });
   passBtn.addEventListener('click', () => next('pass'));
   cashBtn.addEventListener('click', () => { send({ type: 'cash' }); cashBtn.disabled = true; cashBtn.textContent = 'Cashed'; });
   endBtn.addEventListener('click', end);

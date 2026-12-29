@@ -3,16 +3,18 @@ const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
-const { createCheckoutSession } = require('./stripe/checkout');
 
 const app = express();
 const port = process.env.PORT || 3000;
 
 app.use(express.json());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
-app.use(express.static(path.join(__dirname), { index: false }));
+for (const page of ['terms', 'privacy', 'refunds', 'guidelines']) {
+  app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
+}
+const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js']);
+app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
-app.post('/api/create-checkout-session', createCheckoutSession);
 
 // ICE servers for WebRTC. Public STUN always; TURN only if configured in env.
 app.get('/api/ice', (req, res) => {
@@ -57,7 +59,7 @@ function match(id) {
   queue = queue.filter((q) => q !== id && clients.has(q));
   const c = clients.get(id);
   if (!c) return;
-  const otherId = queue.find((q) => q !== id && q !== c.last);
+  const otherId = queue.find((q) => q !== id && q !== c.last && !c.blocked.has(q) && !clients.get(q)?.blocked.has(id));
   if (!otherId) {
     queue.push(id);
     send(id, { type: 'waiting' });
@@ -74,7 +76,7 @@ function match(id) {
 
 wss.on('connection', (ws) => {
   const id = crypto.randomUUID();
-  clients.set(id, { id, ws, partner: null, cash: false, last: null });
+  clients.set(id, { id, ws, partner: null, cash: false, last: null, blocked: new Set(), reports: 0 });
   send(id, { type: 'hello', online: clients.size });
 
   ws.on('message', (raw) => {
@@ -104,6 +106,20 @@ wss.on('connection', (ws) => {
         unpair(id, msg.type);
         match(id);
         break;
+      case 'report': {
+        const reported = c.partner;
+        if (!reported) break;
+        const reason = String(msg.reason || 'unspecified').slice(0, 200);
+        console.log(JSON.stringify({ event: 'report', at: new Date().toISOString(), reporter: id, reported, reason }));
+        c.blocked.add(reported);
+        const r = clients.get(reported);
+        if (r) r.reports = (r.reports || 0) + 1;
+        unpair(id, 'reported');
+        send(id, { type: 'report-received' });
+        if (r && r.reports >= 3) { send(reported, { type: 'removed' }); r.ws.close(); }
+        match(id);
+        break;
+      }
       case 'leave':
         unpair(id, 'left');
         queue = queue.filter((q) => q !== id);
