@@ -5,6 +5,7 @@ const { Pool } = require('pg');
 const FEE_BPS = 2000; // 20% platform fee on every token transfer
 const SIGNUP_BONUS = 20;
 const MIN_CASHOUT = 200; // tokens ($20)
+const DAILY_BONUS = 15;
 
 const enabled = !!process.env.DATABASE_URL;
 const pool = enabled
@@ -21,8 +22,10 @@ async function init() {
       tokens INTEGER NOT NULL DEFAULT 0 CHECK (tokens >= 0),
       earned INTEGER NOT NULL DEFAULT 0 CHECK (earned >= 0),
       is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+      last_daily TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS last_daily TIMESTAMPTZ;
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -108,7 +111,9 @@ async function logout(token) { if (token) await pool.query('DELETE FROM sessions
 async function userFromToken(token) {
   if (!enabled || !token) return null;
   const r = await pool.query(
-    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned,
+            (u.last_daily IS NULL OR u.last_daily < now() - interval '24 hours') AS daily_ready,
+            u.last_daily + interval '24 hours' AS daily_next FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.created_at > now() - interval '30 days'`, [token]);
   const u = r.rows[0];
   return u && !u.is_banned ? u : null;
@@ -173,10 +178,25 @@ async function requestCashout(userId, tokens) {
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
 
+// Daily bonus: 15 tokens once every 24 hours. Bonus tokens are spendable but not cash-out eligible.
+async function claimDaily(userId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const r = await client.query(
+      `UPDATE users SET tokens = tokens + $1::int, last_daily = now()
+       WHERE id = $2 AND (last_daily IS NULL OR last_daily < now() - interval '24 hours') RETURNING tokens`, [DAILY_BONUS, userId]);
+    if (!r.rows.length) throw new Error('Daily bonus already claimed. Come back tomorrow.');
+    await client.query("INSERT INTO ledger (kind, to_user, amount, net) VALUES ('daily_bonus', $1, $2, $2)", [userId, DAILY_BONUS]);
+    await client.query('COMMIT');
+    return { added: DAILY_BONUS, tokens: r.rows[0].tokens };
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+
 async function logReport(reporter, reported, reason) {
   if (!enabled) return;
   await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1, $2, $3)', [reporter, reported, reason]);
 }
 
 module.exports = { enabled, init, signup, login, logout, userFromToken, history, transfer, userIdByName,
-  requestCashout, logReport, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };
+  requestCashout, claimDaily, logReport, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

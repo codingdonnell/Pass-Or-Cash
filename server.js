@@ -52,7 +52,7 @@ async function requireUser(req, res, next) {
   next();
 }
 
-app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT }));
+app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
   setSession(res, await db.signup(String(req.body.username || '').trim(), String(req.body.password || '')));
@@ -68,8 +68,8 @@ app.post('/api/logout', needDb, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
-  const { id, username, tokens, earned } = req.user;
-  res.json({ username, tokens, earned, history: await db.history(id) });
+  const { id, username, tokens, earned, daily_ready, daily_next } = req.user;
+  res.json({ username, tokens, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id) });
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
@@ -77,6 +77,9 @@ app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const r = await db.transfer(req.user.id, toId, req.body.amount);
   notifyUser(toId, { type: 'tokens-received', from: req.user.username, net: r.net });
   res.json(r);
+}));
+app.post('/api/daily', needDb, requireUser, wrap(async (req, res) => {
+  res.json(await db.claimDaily(req.user.id));
 }));
 app.post('/api/cashout', needDb, requireUser, wrap(async (req, res) => {
   res.json(await db.requestCashout(req.user.id, req.body.tokens));

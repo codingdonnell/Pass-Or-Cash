@@ -40,7 +40,10 @@ window.POC = window.POC || {};
     $('w-tokens').textContent = POC.me.tokens;
     $('w-earned').textContent = POC.me.earned;
     $('w-earned-usd').textContent = (POC.me.earned / 10).toFixed(2);
-    const labels = { signup_bonus: 'Welcome bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request' };
+    const db = $('daily-btn');
+    db.disabled = !POC.me.dailyReady;
+    db.textContent = POC.me.dailyReady ? 'Claim daily 15 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    const labels = { signup_bonus: 'Welcome bonus', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.other ? (h.direction === 'in' ? 'from $' : 'to $') + h.other : '';
@@ -92,6 +95,10 @@ window.POC = window.POC || {};
       msg(`Cash-out requested: ${r.tokens} tokens ($${r.usd.toFixed(2)}). We'll review it.`, true);
       $('cashout-amt').value = ''; await POC.refresh();
     } catch (err) { msg(err.message, false); }
+  });
+  $('daily-btn').addEventListener('click', async () => {
+    try { const r = await api('/api/daily', {}); msg(`+${r.added} tokens added.`, true); await POC.refresh(); }
+    catch (err) { msg(err.message, false); }
   });
   $('logout-btn').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); POC.me = null; hide('wallet-modal'); renderHeader(); });
 
