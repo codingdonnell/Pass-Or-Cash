@@ -12,15 +12,59 @@ theme: {
 extend: {
 colors: {
 dark: {
-900: '#0f172a',
-800: '#1e293b',
-700: '#334155'
+900: '#241438',
+800: '#2e1a45',
+700: '#47305e',
+600: '#5a3f74'
+},
+indigo: {
+300: '#ffb3d8',
+400: '#ff8fc4',
+500: '#ff6fb5',
+600: '#ec4f9c',
+700: '#c93c83'
+},
+slate: {
+100: '#fffaf2',
+300: '#e6dcef',
+400: '#c7b9b2',
+500: '#9d8fa8'
 }
 }
 }
 }
 }
 </script>
+<style>
+body {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(circle at 82% 20%, rgba(255, 111, 181, 0.22), transparent 22rem),
+    radial-gradient(circle at 12% 82%, rgba(87, 216, 255, 0.16), transparent 24rem),
+    radial-gradient(circle at 55% 48%, rgba(255, 184, 77, 0.08), transparent 20rem),
+    #241438 !important;
+  background-attachment: fixed !important;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0.11; z-index: 0;
+  background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+header { background: rgba(8, 13, 29, 0.72) !important; border-color: rgba(255, 219, 154, 0.22) !important; }
+.brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgba(255, 206, 105, 0.55); border-radius: 12px;
+  background: linear-gradient(145deg, rgba(255,111,181,.34), rgba(87,216,255,.14)); box-shadow: 0 10px 30px rgba(255,111,181,.18); }
+.brand-mark::before { content: ""; width: 12px; height: 12px; border: 3px solid #ffd76a; border-right-color: #ff79ba; border-radius: 50%; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; color: #ffe0a3; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow-dot { width: 8px; height: 8px; border-radius: 50%; background: #72e6a5; box-shadow: 0 0 18px rgba(114,230,165,.75); }
+.hero-title { font-size: clamp(48px, 7vw, 88px); line-height: .96; letter-spacing: -.06em; font-weight: 800; }
+.hero-title span { color: transparent; background: linear-gradient(100deg, #fff 4%, #ffcf64 38%, #ff79ba 66%, #57d8ff 96%); -webkit-background-clip: text; background-clip: text; }
+.bg-dark-800 { background: linear-gradient(145deg, rgba(62, 37, 78, .92), rgba(34, 24, 58, .92)) !important; }
+.border-dark-700 { border-color: rgba(255, 219, 154, 0.22) !important; }
+.rounded-2xl.bg-dark-800 { box-shadow: 0 24px 64px rgba(10, 5, 25, .28); }
+#start-room-button { background: linear-gradient(100deg, #ff6fb5, #ffb84d) !important; color: #241438 !important; font-weight: 800; box-shadow: 0 14px 34px rgba(255,111,181,.32); }
+#start-room-button:hover { filter: brightness(1.08); }
+input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,207,100,.18); outline: none; }
+</style>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -29,12 +73,11 @@ selection:bg-indigo-500 selection:text-white">
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center
 justify-between">
 <div class="flex items-center space-x-3">
-<span class="inline-block w-3 h-3 bg-indigo-500 rounded-full animate-pulse"></span>
-<span class="font-bold text-lg tracking-wide">Pass or Cash</span>
+<span class="brand-mark" aria-hidden="true"></span>
+<span class="font-extrabold text-[15px] tracking-tight">Pass or Cash</span>
 </div>
 <nav class="hidden md:flex space-x-6 text-sm text-slate-300">
 <a href="#main" class="hover:text-white transition">Home</a>
-<a href="#pip-overlay" class="hover:text-white transition">Rooms</a>
 <a href="#pricing" class="hover:text-white transition">Pricing</a>
 </nav>
 <div id="account-area" class="flex items-center gap-3 text-sm">
@@ -45,10 +88,9 @@ justify-between">
 </div>
 </header>
 <main id="main" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow w-full relative"> <div id="hero" class="text-center py-16">
-<h1 class="text-4xl sm:text-6xl font-extrabold tracking-tight mb-4">Connect Seamlessly
-with HD Video</h1>
-<p class="text-lg text-slate-400 max-w-2xl mx-auto mb-8">Experience crystal-clear
-video calls with Picture-in-Picture support, instant file sharing, and ultra-low latency.</p>
+<div class="eyebrow"><span class="eyebrow-dot"></span> Rooms are open &amp; ready</div>
+<h1 class="hero-title mb-6">Meet, play, and <span>pass the good vibes</span></h1>
+<p class="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">Get matched face to face with someone new. Pass to meet the next person, or Cash to keep talking and tip tokens.</p>
 <button id="start-room-button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3
 rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 </div>
@@ -105,45 +147,27 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <p class="text-center text-xs text-slate-500 mt-3">Both tap Cash before the timer ends to keep talking. Pass skips to the next person. Report removes them and flags them for review.</p>
 </section>
 <!-- PiP Overlay Placeholder -->
-<div id="pip-overlay" class="fixed bottom-6 right-6 w-80 h-48 bg-dark-800 border
+<div id="pip-overlay" class="hidden fixed bottom-6 right-6 w-80 h-48 bg-dark-800 border
 border-dark-700 rounded-2xl shadow-2xl overflow-hidden z-50 flex flex-col justify-between p-4
 transition-all duration-300">
 <div class="flex items-center justify-between">
-<span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">PiP
-Active Stream</span>
-<button class="text-slate-400 hover:text-white text-sm">×</button>
+<span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">You</span>
+
 </div>
 <div class="flex-grow flex items-center justify-center bg-dark-900 rounded-lg my-2
 border border-dark-700/50 overflow-hidden relative">
 <video id="local-video" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
 <span id="local-placeholder" class="text-xs text-slate-500">Your camera</span>
 </div>
-<div class="flex justify-end space-x-2 text-xs">
-<button class="px-2 py-1 bg-dark-700 hover:bg-dark-600 rounded">Expand</button>
+
 </div>
-</div>
-<!-- Transfer Sheet Placeholder -->
-<div id="transfer-sheet" class="fixed bottom-6 left-6 w-80 bg-dark-800 border
-border-dark-700 rounded-2xl shadow-2xl p-4 z-40 hidden">
-<div class="flex items-center justify-between mb-3">
-<span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">File
-Transfers</span>
-<button class="text-slate-400 hover:text-white text-sm">×</button>
-</div>
-<div class="space-y-2">
-<div class="bg-dark-900 p-2 rounded border border-dark-700 flex items-center
-justify-between text-xs">
-<span class="truncate pr-2">document_specs_v2.pdf</span>
-<span class="text-indigo-400 font-medium">100%</span>
-</div>
-</div>
-</div> </main>
-<!-- Footer with Ancient Intelligence Branding -->
+</main>
+<!-- Footer -->
 <footer class="border-t border-dark-700 bg-dark-800/80 mt-auto">
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row
 items-center justify-between text-sm text-slate-400">
 <p>&copy; 2026 Ancient Intelligenz LLC. 18+ only. <a href="/terms" class="underline hover:text-white">Terms</a> · <a href="/privacy" class="underline hover:text-white">Privacy</a> · <a href="/refunds" class="underline hover:text-white">Refunds</a> · <a href="/guidelines" class="underline hover:text-white">Community Guidelines</a> · <a href="mailto:codingdonnell@gmail.com" class="underline hover:text-white">Contact</a></p>
-<p class="mt-2 sm:mt-0 font-medium text-slate-300">Ancient Intelligence</p>
+<p class="mt-2 sm:mt-0 font-medium text-slate-300">Ancient Intelligenz</p>
 </div>
 </footer>
 

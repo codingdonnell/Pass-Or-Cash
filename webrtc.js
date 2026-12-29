@@ -141,6 +141,7 @@
     }
     localVideo.srcObject = localStream;
     localVideo.classList.remove('hidden');
+    $('pip-overlay').classList.remove('hidden');
     $('local-placeholder').classList.add('hidden');
     try { iceServers = (await (await fetch('/api/ice')).json()).iceServers; }
     catch { iceServers = [{ urls: 'stun:stun.l.google.com:19302' }]; }
@@ -159,6 +160,7 @@
     if (s) s.getTracks().forEach((t) => t.stop());
     localVideo.srcObject = null;
     localVideo.classList.add('hidden');
+    $('pip-overlay').classList.add('hidden');
     $('local-placeholder').classList.remove('hidden');
     stage.classList.add('hidden');
     hero.classList.remove('hidden');
