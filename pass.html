@@ -83,6 +83,7 @@ justify-between">
 <div id="account-area" class="flex items-center gap-3 text-sm">
 <button id="login-btn" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">Log in</button>
 <button id="signup-btn" class="hidden px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500">Sign up</button>
+<a id="mypage-btn" href="#" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">My page</a>
 <button id="wallet-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 font-semibold"><span id="hdr-user"></span> · <span id="hdr-tokens">0</span> tokens</button>
 </div>
 </div>
@@ -144,6 +145,7 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <button id="report-btn" class="bg-dark-700 hover:bg-amber-600 text-amber-300 hover:text-white font-medium px-5 py-3 rounded-xl disabled:opacity-40" disabled>Report</button>
 <button id="end-btn" class="bg-dark-700 hover:bg-dark-600 text-white font-medium px-6 py-3 rounded-xl">End</button>
 </div>
+<div class="mt-5"><p class="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-2 text-center">Filters</p><div id="filter-bar" class="flex gap-2 overflow-x-auto pb-2 justify-start sm:justify-center"></div></div>
 <p class="text-center text-xs text-slate-500 mt-3">Both tap Cash before the timer ends to keep talking. Pass skips to the next person. Report removes them and flags them for review.</p>
 </section>
 <!-- PiP Overlay Placeholder -->
@@ -224,6 +226,7 @@ items-center justify-between text-sm text-slate-400">
 </div>
 </div>
 <script src="/wallet.js"></script>
+<script src="/filters.js"></script>
 <script src="/webrtc.js"></script>
 </body>
 </html> 

@@ -13,7 +13,8 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js']);
+app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
 
@@ -85,6 +86,66 @@ app.post('/api/cashout', needDb, requireUser, wrap(async (req, res) => {
   res.json(await db.requestCashout(req.user.id, req.body.tokens));
 }));
 
+// ---------- Profiles, clips, filters ----------
+function isOnline(userId) {
+  for (const c of clients.values()) if (c.user && c.user.id === userId) return true;
+  return false;
+}
+app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
+  const p = await db.getProfile(req.params.username);
+  if (!p) return res.status(404).json({ error: 'No player with that username.' });
+  const me = await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null);
+  res.json({
+    username: p.username, bio: p.bio, avatar: p.avatar, accent: p.accent, banner: p.banner, headline: p.headline,
+    joined: p.created_at, online: isOnline(p.id), isMe: !!me && me.id === p.id,
+    videos: p.videos.map((v) => ({ id: v.id, caption: v.caption, created_at: v.created_at }))
+  });
+}));
+app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, accents: db.ACCENTS, banners: db.BANNERS, maxVideos: db.MAX_VIDEOS }));
+app.post('/api/profile', needDb, requireUser, wrap(async (req, res) => {
+  await db.updateProfile(req.user.id, req.body || {});
+  res.json({ ok: true });
+}));
+app.post('/api/videos', needDb, requireUser, express.raw({ type: ['video/*'], limit: '16mb' }), wrap(async (req, res) => {
+  const id = await db.addVideo(req.user.id, req.headers['content-type'], req.body, decodeURIComponent(req.headers['x-caption'] || ''));
+  res.json({ id });
+}));
+app.get('/api/videos/:id', needDb, wrap(async (req, res) => {
+  const v = await db.getVideo(parseInt(req.params.id, 10) || 0);
+  if (!v) return res.status(404).end();
+  const buf = v.data, total = buf.length;
+  res.setHeader('Content-Type', v.mime);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (m) {
+    const start = m[1] ? parseInt(m[1], 10) : 0;
+    const end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
+    if (start >= total) return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+    res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+    res.setHeader('Content-Length', end - start + 1);
+    return res.end(buf.subarray(start, end + 1));
+  }
+  res.setHeader('Content-Length', total);
+  res.end(buf);
+}));
+app.delete('/api/videos/:id', needDb, requireUser, wrap(async (req, res) => {
+  await db.deleteVideo(req.user.id, parseInt(req.params.id, 10) || 0);
+  res.json({ ok: true });
+}));
+app.post('/api/videos/:id/report', needDb, requireUser, wrap(async (req, res) => {
+  await db.reportVideo(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reason);
+  res.json({ ok: true });
+}));
+app.get('/api/filters', wrap(async (req, res) => {
+  const me = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;
+  const owned = me ? await db.ownedFilters(me.id) : [];
+  res.json(Object.entries(db.FILTERS).map(([key, f]) => ({ key, name: f.name, price: f.price, owned: f.price === 0 || owned.includes(key) })));
+}));
+app.post('/api/filters/:key/buy', needDb, requireUser, wrap(async (req, res) => {
+  res.json(await db.buyFilter(req.user.id, req.params.key));
+}));
+
 app.get('/healthz', (req, res) => res.json({ ok: true, online: clients.size, waiting: queue.length }));
 
 const server = http.createServer(app);
@@ -111,11 +172,25 @@ function unpair(id, reason) {
   }
 }
 
-function match(id) {
+function match(id, target) {
   queue = queue.filter((q) => q !== id && clients.has(q));
   const c = clients.get(id);
   if (!c) return;
-  const otherId = queue.find((q) => q !== id && q !== c.last && !c.blocked.has(q) && !clients.get(q)?.blocked.has(id));
+  let otherId;
+  if (target) {
+    // Direct match from a profile's Match button: pair with that player if they're waiting for a match.
+    otherId = queue.find((q) => {
+      const o = clients.get(q);
+      return o && o.user && o.user.username.toLowerCase() === String(target).toLowerCase() && !c.blocked.has(q) && !o.blocked.has(id);
+    });
+    if (!otherId) {
+      const anyOnline = [...clients.values()].some((o) => o.user && o.user.username.toLowerCase() === String(target).toLowerCase() && o.id !== id);
+      send(id, { type: 'target-unavailable', target, busy: anyOnline });
+      return;
+    }
+  } else {
+    otherId = queue.find((q) => q !== id && q !== c.last && !c.blocked.has(q) && !clients.get(q)?.blocked.has(id));
+  }
   if (!otherId) {
     queue.push(id);
     send(id, { type: 'waiting' });
@@ -153,7 +228,7 @@ wss.on('connection', async (ws, req) => {
     switch (msg.type) {
       case 'find':
         unpair(id, 'next');
-        match(id);
+        match(id, msg.target);
         break;
       case 'signal':
         if (c.partner) send(c.partner, { type: 'signal', data: msg.data });

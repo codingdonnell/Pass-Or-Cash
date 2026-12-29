@@ -9,7 +9,7 @@
   const partnerNameEl = $('partner-name'), tipToast = $('tip-toast'), tipMenu = $('tip-menu');
   function toast(text) { tipToast.textContent = text; tipToast.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => tipToast.classList.add('hidden'), 3500); }
 
-  let ws, pc, localStream, iceServers, timer, secondsLeft, makingOffer = false, polite = false;
+  let ws, pc, localStream, rawStream, matchTarget = new URLSearchParams(location.search).get('match'), iceServers, timer, secondsLeft, makingOffer = false, polite = false;
 
   function setStatus(text) {
     statusEl.textContent = text || '';
@@ -93,19 +93,30 @@
   function connectSocket() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}/ws`);
-    ws.onopen = () => send({ type: 'find' });
+    ws.onopen = () => {
+      if (matchTarget) { setStatus(`Calling $${matchTarget}...`); send({ type: 'find', target: matchTarget }); }
+      else send({ type: 'find' });
+    };
     ws.onclose = () => { if (localStream) { setStatus('Reconnecting...'); setTimeout(connectSocket, 2000); } };
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
       switch (msg.type) {
+        case 'target-unavailable':
+          setStatus(msg.busy ? `$${msg.target} is in another chat right now.` : `$${msg.target} isn't online right now.`);
+          matchTarget = null;
+          setTimeout(() => { if (ws && ws.readyState === 1 && !pc) { setStatus('Finding someone new...'); send({ type: 'find' }); } }, 2500);
+          break;
         case 'waiting': closePeer(); setStatus('Waiting for someone to join...'); break;
         case 'matched':
           setStatus('Connecting...');
+          matchTarget = null;
           createPeer(msg.initiator);
           passBtn.disabled = cashBtn.disabled = reportBtn.disabled = false;
           tipBtn.disabled = !window.POC?.me;
           partnerNameEl.textContent = msg.partner && msg.partner !== 'Guest' ? '$' + msg.partner : 'Guest';
           partnerNameEl.classList.remove('hidden');
+          partnerNameEl.onclick = msg.partner && msg.partner !== 'Guest' ? () => window.open('/u/' + encodeURIComponent(msg.partner), '_blank') : null;
+          partnerNameEl.style.cursor = partnerNameEl.onclick ? 'pointer' : '';
           startTimer(msg.seconds || 60);
           break;
         case 'signal': onSignal(msg.data); break;
@@ -132,7 +143,10 @@
     startBtn.disabled = true;
     startBtn.textContent = 'Starting camera...';
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      rawStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+      const saved = localStorage.getItem('poc_filter');
+      if (saved) await window.POC?.Filters?.set(saved);
+      localStream = window.POC?.Filters ? await POC.Filters.wrap(rawStream) : rawStream;
     } catch (err) {
       alert('Camera and microphone access is needed to start.');
       startBtn.disabled = false;
@@ -155,9 +169,11 @@
   function end() {
     send({ type: 'leave' });
     closePeer();
-    const s = localStream; localStream = null;
+    const s = localStream, r = rawStream; localStream = null; rawStream = null;
     if (ws) ws.close();
+    window.POC?.Filters?.stop();
     if (s) s.getTracks().forEach((t) => t.stop());
+    if (r) r.getTracks().forEach((t) => t.stop());
     localVideo.srcObject = null;
     localVideo.classList.add('hidden');
     $('pip-overlay').classList.add('hidden');
@@ -193,6 +209,14 @@
     setStatus('Reporting...');
     send({ type: 'report', reason });
   });
+  if (matchTarget) {
+    const tryAuto = () => {
+      if (!verified()) return;
+      if (window.POC?.accounts && !window.POC.me) { setTimeout(tryAuto, 800); return; }
+      startBtn.textContent = `Video chat with $${matchTarget}`;
+    };
+    setTimeout(tryAuto, 600);
+  }
   passBtn.addEventListener('click', () => next('pass'));
   cashBtn.addEventListener('click', () => { send({ type: 'cash' }); cashBtn.disabled = true; cashBtn.textContent = 'Cashed'; });
   endBtn.addEventListener('click', end);

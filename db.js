@@ -26,6 +26,23 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS last_daily TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT '🦊';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS accent TEXT NOT NULL DEFAULT 'pink';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS banner TEXT NOT NULL DEFAULT 'sunset';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS headline TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS filters TEXT[] NOT NULL DEFAULT '{}';
+    CREATE TABLE IF NOT EXISTS videos (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      caption TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      reports INTEGER NOT NULL DEFAULT 0,
+      removed BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -111,7 +128,7 @@ async function logout(token) { if (token) await pool.query('DELETE FROM sessions
 async function userFromToken(token) {
   if (!enabled || !token) return null;
   const r = await pool.query(
-    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned,
+    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned, u.avatar,
             (u.last_daily IS NULL OR u.last_daily < now() - interval '24 hours') AS daily_ready,
             u.last_daily + interval '24 hours' AS daily_next FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.created_at > now() - interval '30 days'`, [token]);
@@ -193,10 +210,101 @@ async function claimDaily(userId) {
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
 
+// ---------- Profiles ----------
+const AVATARS = ['🦊','🐸','🐼','🐙','🦄','🐯','🐺','🦁','🐵','🐲','👽','🤖','😎','🔥','💎','🌙'];
+const ACCENTS = ['pink','cyan','gold','green','violet','red'];
+const BANNERS = ['sunset','ocean','neon','forest','galaxy','fire'];
+const MAX_VIDEOS = 6;
+const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
+
+async function getProfile(username) {
+  const r = await pool.query(
+    `SELECT id, username, bio, avatar, accent, banner, headline, created_at FROM users
+     WHERE lower(username) = lower($1) AND NOT is_banned`, [username || '']);
+  const u = r.rows[0];
+  if (!u) return null;
+  const v = await pool.query(
+    'SELECT id, caption, mime, created_at FROM videos WHERE user_id = $1 AND NOT removed ORDER BY id DESC', [u.id]);
+  return { ...u, videos: v.rows };
+}
+
+async function updateProfile(userId, p) {
+  const bio = String(p.bio ?? '').slice(0, 300);
+  const headline = String(p.headline ?? '').slice(0, 60);
+  const avatar = AVATARS.includes(p.avatar) ? p.avatar : AVATARS[0];
+  const accent = ACCENTS.includes(p.accent) ? p.accent : ACCENTS[0];
+  const banner = BANNERS.includes(p.banner) ? p.banner : BANNERS[0];
+  await pool.query('UPDATE users SET bio=$1, headline=$2, avatar=$3, accent=$4, banner=$5 WHERE id=$6',
+    [bio, headline, avatar, accent, banner, userId]);
+}
+
+async function addVideo(userId, mime, buf, caption) {
+  if (!/^video\/(webm|mp4|quicktime)/.test(mime || '')) throw new Error('Upload a WebM, MP4 or MOV video.');
+  if (!buf || !buf.length) throw new Error('Empty video.');
+  if (buf.length > MAX_VIDEO_BYTES) throw new Error('Clips must be under 15 MB (about 60 seconds).');
+  const n = (await pool.query('SELECT count(*)::int AS n FROM videos WHERE user_id=$1 AND NOT removed', [userId])).rows[0].n;
+  if (n >= MAX_VIDEOS) throw new Error(`You can post up to ${MAX_VIDEOS} clips during the beta. Delete one first.`);
+  const r = await pool.query('INSERT INTO videos (user_id, caption, mime, size, data) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+    [userId, String(caption || '').slice(0, 140), mime.split(';')[0], buf.length, buf]);
+  return r.rows[0].id;
+}
+
+async function getVideo(id) {
+  const r = await pool.query('SELECT mime, data FROM videos WHERE id=$1 AND NOT removed', [id]);
+  return r.rows[0] || null;
+}
+
+async function deleteVideo(userId, id) {
+  const r = await pool.query('DELETE FROM videos WHERE id=$1 AND user_id=$2', [id, userId]);
+  if (!r.rowCount) throw new Error('Clip not found.');
+}
+
+async function reportVideo(reporterId, id, reason) {
+  const r = await pool.query('UPDATE videos SET reports = reports + 1, removed = (reports + 1 >= 3) WHERE id=$1 RETURNING user_id', [id]);
+  if (!r.rows.length) throw new Error('Clip not found.');
+  await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1,$2,$3)',
+    [reporterId, r.rows[0].user_id, `video ${id}: ${String(reason || '').slice(0, 180)}`]);
+}
+
+// ---------- Filters (bought with tokens; tokens go to the platform) ----------
+const FILTERS = {
+  noir:     { name: 'Noir',       price: 0 },
+  warm:     { name: 'Golden Hour', price: 0 },
+  neon:     { name: 'Neon Glow',  price: 20 },
+  vapor:    { name: 'Vaporwave',  price: 25 },
+  glitch:   { name: 'Glitch',     price: 30 },
+  comic:    { name: 'Comic',      price: 30 },
+  shades:   { name: 'Cool Shades', price: 40 },
+  crown:    { name: 'Crown',      price: 50 },
+  hearts:   { name: 'Heart Eyes', price: 40 },
+  devil:    { name: 'Devil Horns', price: 50 }
+};
+
+async function buyFilter(userId, key) {
+  const f = FILTERS[key];
+  if (!f) throw new Error('Unknown filter.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const u = (await client.query('SELECT tokens, filters FROM users WHERE id=$1 FOR UPDATE', [userId])).rows[0];
+    if ((u.filters || []).includes(key) || f.price === 0) throw new Error('You already have this filter.');
+    if (u.tokens < f.price) throw new Error('Not enough tokens.');
+    await client.query('UPDATE users SET tokens = tokens - $1::int, filters = array_append(filters, $2) WHERE id=$3', [f.price, key, userId]);
+    await client.query("INSERT INTO ledger (kind, from_user, amount, net) VALUES ('filter_purchase', $1, $2, $2)", [userId, f.price]);
+    await client.query('COMMIT');
+    return { key, price: f.price };
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+
+async function ownedFilters(userId) {
+  const r = await pool.query('SELECT filters FROM users WHERE id=$1', [userId]);
+  return r.rows[0]?.filters || [];
+}
+
 async function logReport(reporter, reported, reason) {
   if (!enabled) return;
   await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1, $2, $3)', [reporter, reported, reason]);
 }
 
 module.exports = { enabled, init, signup, login, logout, userFromToken, history, transfer, userIdByName,
-  requestCashout, claimDaily, logReport, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };
+  requestCashout, claimDaily, getProfile, updateProfile, addVideo, getVideo, deleteVideo, reportVideo, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, MAX_VIDEOS, logReport, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

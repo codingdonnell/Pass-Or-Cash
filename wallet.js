@@ -33,6 +33,8 @@ window.POC = window.POC || {};
     $('login-btn').classList.toggle('hidden', !POC.accounts || logged);
     $('signup-btn').classList.toggle('hidden', !POC.accounts || logged);
     $('wallet-btn').classList.toggle('hidden', !logged);
+    const mp = $('mypage-btn'); if (mp) { mp.classList.toggle('hidden', !logged); if (logged) mp.href = '/u/' + POC.me.username; }
+    if (logged) POC.loadFilters?.();
     if (logged) { $('hdr-user').textContent = '$' + POC.me.username; $('hdr-tokens').textContent = POC.me.tokens; }
   }
   function renderWallet() {
@@ -43,7 +45,7 @@ window.POC = window.POC || {};
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 15 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request' };
+    const labels = { signup_bonus: 'Welcome bonus', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.other ? (h.direction === 'in' ? 'from $' : 'to $') + h.other : '';
