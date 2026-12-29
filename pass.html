@@ -37,6 +37,11 @@ justify-between">
 <a href="#pip-overlay" class="hover:text-white transition">Rooms</a>
 <a href="#pricing" class="hover:text-white transition">Pricing</a>
 </nav>
+<div id="account-area" class="flex items-center gap-3 text-sm">
+<button id="login-btn" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">Log in</button>
+<button id="signup-btn" class="hidden px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500">Sign up</button>
+<button id="wallet-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 font-semibold"><span id="hdr-user"></span> · <span id="hdr-tokens">0</span> tokens</button>
+</div>
 </div>
 </header>
 <main id="main" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow w-full relative"> <div id="hero" class="text-center py-16">
@@ -82,11 +87,17 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <video id="remote-video" autoplay playsinline class="w-full h-full object-cover"></video>
 <div id="stage-status" class="absolute inset-0 flex items-center justify-center text-slate-300 text-lg bg-dark-900/80">Looking for someone...</div>
 <div id="timer" class="absolute top-4 left-1/2 -translate-x-1/2 bg-dark-900/80 px-4 py-1 rounded-full font-mono text-2xl hidden">01:00</div>
+<div id="partner-name" class="absolute top-4 left-4 bg-dark-900/80 text-white text-sm font-semibold px-3 py-1 rounded-full hidden"></div>
+<div id="tip-toast" class="absolute bottom-4 left-1/2 -translate-x-1/2 bg-emerald-600 text-white text-sm font-semibold px-4 py-2 rounded-full hidden"></div>
 <div id="partner-cash" class="absolute top-4 right-4 bg-emerald-600/90 text-white text-xs font-semibold px-3 py-1 rounded-full hidden">They tapped Cash</div>
 </div>
 <div class="flex items-center justify-center gap-4 mt-6">
 <button id="pass-btn" class="bg-rose-600 hover:bg-rose-500 text-white font-semibold px-8 py-3 rounded-xl shadow-lg disabled:opacity-40" disabled>Pass</button>
 <button id="cash-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-8 py-3 rounded-xl shadow-lg disabled:opacity-40" disabled>Cash</button>
+<div class="relative"><button id="tip-btn" class="bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold px-6 py-3 rounded-xl shadow-lg disabled:opacity-40" disabled>Tip</button>
+<div id="tip-menu" class="hidden absolute bottom-14 left-1/2 -translate-x-1/2 bg-dark-800 border border-dark-700 rounded-xl p-2 flex gap-2 shadow-2xl">
+<button data-tip="10" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">10</button><button data-tip="25" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">25</button><button data-tip="50" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">50</button><button data-tip="100" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">100</button>
+</div></div>
 <button id="report-btn" class="bg-dark-700 hover:bg-amber-600 text-amber-300 hover:text-white font-medium px-5 py-3 rounded-xl disabled:opacity-40" disabled>Report</button>
 <button id="end-btn" class="bg-dark-700 hover:bg-dark-600 text-white font-medium px-6 py-3 rounded-xl">End</button>
 </div>
@@ -147,6 +158,46 @@ items-center justify-between text-sm text-slate-400">
 </div>
 </div>
 </div>
+
+<!-- Auth modal -->
+<div id="auth-modal" class="fixed inset-0 z-[90] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6 hidden">
+<form id="auth-form" class="max-w-sm w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-3">
+<div class="flex justify-between items-center"><h2 id="auth-title" class="text-xl font-bold">Sign up</h2><button type="button" data-close="auth-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
+<input id="auth-user" autocomplete="username" placeholder="Username" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
+<input id="auth-pass" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
+<label id="auth-adult-row" class="flex items-start gap-2 text-sm"><input id="auth-adult" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the <a href="/terms" class="underline">Terms</a>.</span></label>
+<p id="auth-error" class="text-rose-400 text-sm hidden"></p>
+<button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
+<p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">New accounts get 20 free tokens.</p>
+</form>
+</div>
+<!-- Wallet modal -->
+<div id="wallet-modal" class="fixed inset-0 z-[90] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6 hidden">
+<div class="max-w-md w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+<div class="flex justify-between items-center"><h2 class="text-xl font-bold">Wallet</h2><button type="button" data-close="wallet-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
+<div class="bg-gradient-to-br from-emerald-600 to-emerald-800 rounded-2xl p-5">
+<p class="text-sm text-emerald-100">Balance</p>
+<p class="text-4xl font-extrabold"><span id="w-tokens">0</span> <span class="text-lg font-medium">tokens</span></p>
+<p class="text-sm text-emerald-100 mt-1">Earned (cash-out eligible): <span id="w-earned">0</span> tokens ≈ $<span id="w-earned-usd">0.00</span></p>
+</div>
+<form id="send-form" class="space-y-2">
+<p class="font-semibold">Send tokens</p>
+<div class="flex gap-2"><input id="send-to" placeholder="$username" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><input id="send-amt" type="number" min="5" placeholder="Amount" class="w-28 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required></div>
+<p id="send-preview" class="text-xs text-slate-400">They receive 80% after the 20% platform fee.</p>
+<button class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded-lg">Send</button>
+</form>
+<form id="cashout-form" class="space-y-2">
+<p class="font-semibold">Cash out earnings</p>
+<div class="flex gap-2"><input id="cashout-amt" type="number" min="200" placeholder="Tokens (min 200)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><button class="px-4 bg-dark-700 hover:bg-dark-600 rounded-lg">Request</button></div>
+<p class="text-xs text-slate-400">1 token = $0.10. Requests are reviewed and paid to verified earners.</p>
+</form>
+<p id="wallet-msg" class="text-sm hidden"></p>
+<div><p class="font-semibold mb-2">Activity</p><ul id="w-history" class="space-y-1 text-sm"></ul></div>
+<div class="flex justify-between text-sm"><a href="#pricing" data-close="wallet-modal" class="underline text-slate-400">Buy tokens</a><button id="logout-btn" class="text-slate-400 underline">Log out</button></div>
+</div>
+</div>
+<script src="/wallet.js"></script>
 <script src="/webrtc.js"></script>
 </body>
 </html> 

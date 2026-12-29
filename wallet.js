@@ -1,0 +1,102 @@
+// Pass or Cash: accounts + token wallet UI.
+window.POC = window.POC || {};
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const api = async (path, body) => {
+    const res = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+    return data;
+  };
+  let mode = 'signup';
+  POC.accounts = false;
+  POC.me = null;
+
+  const show = (id) => $(id).classList.remove('hidden');
+  const hide = (id) => $(id).classList.add('hidden');
+  document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => hide(b.dataset.close)));
+
+  function setMode(m) {
+    mode = m;
+    $('auth-title').textContent = m === 'signup' ? 'Sign up' : 'Log in';
+    $('auth-submit').textContent = m === 'signup' ? 'Create account' : 'Log in';
+    $('auth-switch').textContent = m === 'signup' ? 'Have an account? Log in' : 'New here? Sign up';
+    $('auth-adult-row').classList.toggle('hidden', m !== 'signup');
+    $('auth-bonus').classList.toggle('hidden', m !== 'signup');
+    $('auth-pass').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
+    hide('auth-error');
+  }
+  POC.openAuth = (m = 'signup') => { setMode(m); show('auth-modal'); $('auth-user').focus(); };
+
+  function renderHeader() {
+    const logged = !!POC.me;
+    $('login-btn').classList.toggle('hidden', !POC.accounts || logged);
+    $('signup-btn').classList.toggle('hidden', !POC.accounts || logged);
+    $('wallet-btn').classList.toggle('hidden', !logged);
+    if (logged) { $('hdr-user').textContent = '$' + POC.me.username; $('hdr-tokens').textContent = POC.me.tokens; }
+  }
+  function renderWallet() {
+    if (!POC.me) return;
+    $('w-tokens').textContent = POC.me.tokens;
+    $('w-earned').textContent = POC.me.earned;
+    $('w-earned-usd').textContent = (POC.me.earned / 10).toFixed(2);
+    const labels = { signup_bonus: 'Welcome bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request' };
+    $('w-history').innerHTML = (POC.me.history || []).map((h) => {
+      const sign = h.direction === 'in' ? '+' : '−';
+      const who = h.other ? (h.direction === 'in' ? 'from $' : 'to $') + h.other : '';
+      const color = h.direction === 'in' ? 'text-emerald-400' : 'text-slate-300';
+      return `<li class="flex justify-between border-b border-dark-700 py-1"><span>${labels[h.kind] || h.kind} ${who}</span><span class="${color}">${sign}${h.amount}</span></li>`;
+    }).join('') || '<li class="text-slate-500">No activity yet.</li>';
+  }
+  POC.refresh = async () => {
+    try { POC.me = await api('/api/me'); } catch { POC.me = null; }
+    renderHeader(); renderWallet();
+  };
+  function msg(text, ok) {
+    const el = $('wallet-msg');
+    el.textContent = text; el.className = 'text-sm ' + (ok ? 'text-emerald-400' : 'text-rose-400');
+  }
+
+  $('login-btn').addEventListener('click', () => POC.openAuth('login'));
+  $('signup-btn').addEventListener('click', () => POC.openAuth('signup'));
+  $('wallet-btn').addEventListener('click', async () => { await POC.refresh(); hide('wallet-msg'); show('wallet-modal'); });
+  $('auth-switch').addEventListener('click', (e) => { e.preventDefault(); setMode(mode === 'signup' ? 'login' : 'signup'); });
+  $('auth-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api(mode === 'signup' ? '/api/signup' : '/api/login', {
+        username: $('auth-user').value, password: $('auth-pass').value, adult: $('auth-adult').checked
+      });
+      if (mode === 'signup') localStorage.setItem('poc_age_ok', '1');
+      hide('auth-modal'); $('auth-pass').value = '';
+      await POC.refresh();
+    } catch (err) { $('auth-error').textContent = err.message; show('auth-error'); }
+  });
+  $('send-amt').addEventListener('input', () => {
+    const a = parseInt($('send-amt').value, 10) || 0;
+    const fee = Math.ceil(a * 0.2);
+    $('send-preview').textContent = a ? `They receive ${a - fee} tokens (${fee} platform fee).` : 'They receive 80% after the 20% platform fee.';
+  });
+  $('send-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api('/api/send', { to: $('send-to').value.replace(/^\$/, ''), amount: $('send-amt').value });
+      msg(`Sent ${r.amount} tokens. They received ${r.net}.`, true);
+      $('send-amt').value = ''; await POC.refresh();
+    } catch (err) { msg(err.message, false); }
+  });
+  $('cashout-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api('/api/cashout', { tokens: $('cashout-amt').value });
+      msg(`Cash-out requested: ${r.tokens} tokens ($${r.usd.toFixed(2)}). We'll review it.`, true);
+      $('cashout-amt').value = ''; await POC.refresh();
+    } catch (err) { msg(err.message, false); }
+  });
+  $('logout-btn').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); POC.me = null; hide('wallet-modal'); renderHeader(); });
+
+  (async () => {
+    try { POC.accounts = (await api('/api/config')).accounts; } catch { POC.accounts = false; }
+    if (POC.accounts) await POC.refresh(); else renderHeader();
+  })();
+})();

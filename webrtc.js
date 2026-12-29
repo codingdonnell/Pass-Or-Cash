@@ -5,7 +5,9 @@
   const hero = $('hero'), stage = $('stage');
   const localVideo = $('local-video'), remoteVideo = $('remote-video');
   const statusEl = $('stage-status'), timerEl = $('timer'), partnerCashEl = $('partner-cash');
-  const passBtn = $('pass-btn'), cashBtn = $('cash-btn'), endBtn = $('end-btn'), reportBtn = $('report-btn');
+  const passBtn = $('pass-btn'), cashBtn = $('cash-btn'), endBtn = $('end-btn'), reportBtn = $('report-btn'), tipBtn = $('tip-btn');
+  const partnerNameEl = $('partner-name'), tipToast = $('tip-toast'), tipMenu = $('tip-menu');
+  function toast(text) { tipToast.textContent = text; tipToast.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => tipToast.classList.add('hidden'), 3500); }
 
   let ws, pc, localStream, iceServers, timer, secondsLeft, makingOffer = false, polite = false;
 
@@ -39,7 +41,8 @@
     pc = null;
     remoteVideo.srcObject = null;
     partnerCashEl.classList.add('hidden');
-    passBtn.disabled = cashBtn.disabled = reportBtn.disabled = true;
+    passBtn.disabled = cashBtn.disabled = reportBtn.disabled = tipBtn.disabled = true;
+    partnerNameEl.classList.add('hidden'); tipMenu.classList.add('hidden');
     cashBtn.textContent = 'Cash';
     stopTimer();
   }
@@ -100,6 +103,9 @@
           setStatus('Connecting...');
           createPeer(msg.initiator);
           passBtn.disabled = cashBtn.disabled = reportBtn.disabled = false;
+          tipBtn.disabled = !window.POC?.me;
+          partnerNameEl.textContent = msg.partner && msg.partner !== 'Guest' ? '$' + msg.partner : 'Guest';
+          partnerNameEl.classList.remove('hidden');
           startTimer(msg.seconds || 60);
           break;
         case 'signal': onSignal(msg.data); break;
@@ -112,6 +118,11 @@
           break;
         case 'partner-left': next('find'); break;
         case 'report-received': setStatus('Thanks. They were removed and flagged. Finding someone new...'); break;
+        case 'tip-sent': toast(`You tipped ${msg.amount} tokens`); window.POC?.refresh(); break;
+        case 'tip-received': toast(`$${msg.from} tipped you ${msg.net} tokens!`); window.POC?.refresh(); break;
+        case 'tokens-received': window.POC?.refresh(); break;
+        case 'tip-error': toast(msg.error); break;
+        case 'login-required': end(); window.POC?.openAuth('login'); break;
         case 'removed': alert('You were removed after multiple reports.'); end(); break;
       }
     };
@@ -163,7 +174,16 @@
   ageCheck.addEventListener('change', () => { ageYes.disabled = !ageCheck.checked; });
   ageYes.addEventListener('click', () => { localStorage.setItem('poc_age_ok', '1'); gate.classList.add('hidden'); });
 
-  startBtn.addEventListener('click', () => { if (!verified()) { gate.classList.remove('hidden'); return; } start(); });
+  startBtn.addEventListener('click', () => {
+    if (!verified()) { gate.classList.remove('hidden'); return; }
+    if (window.POC?.accounts && !window.POC.me) { window.POC.openAuth('signup'); return; }
+    start();
+  });
+  tipBtn.addEventListener('click', () => tipMenu.classList.toggle('hidden'));
+  document.querySelectorAll('.tip-amt').forEach((b) => b.addEventListener('click', () => {
+    tipMenu.classList.add('hidden');
+    send({ type: 'tip', amount: parseInt(b.dataset.tip, 10) });
+  }));
   reportBtn.addEventListener('click', () => {
     const reason = prompt('Why are you reporting this person? (nudity, harassment, underage, spam, other)');
     if (reason === null) return;
