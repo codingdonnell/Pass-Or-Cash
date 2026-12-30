@@ -918,5 +918,5 @@ module.exports = {
   boardItems, boardSellers, board, awardWeek, runWeeklyAwards, reportListing, reportSeller, setSuspended, setTrusted, warnSeller, resolveReports,
   recordOrderFromSession, setOrderCharge, orderById, normalizeTracking, releasePayout, markShipped, buyerTrust, buyerReceived, trustedHandoff, buyerCancel,
   sellerRefund, retryPayout, retryPendingPayouts, markDisputed, disputeClosed, markRefundedExternally, listOrders, shapeOrder, orderMessages, sendOrderMessage,
-  adminOverview, decideCategory, adminSetListingHidden, sweepDraftMedia, ORDER_REF
+  adminOverview, decideCategory, adminSetListingHidden, sweepDraftMedia, ORDER_REF, VISIBLE_SQL, LISTING_COLS, mediaFor, shapeListing, avatarOf, tx
 };

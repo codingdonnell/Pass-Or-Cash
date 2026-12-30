@@ -45,7 +45,8 @@ window.POC = window.POC || {};
   const photoOf = (l) => (l.photos && l.photos[0] ? l.photos[0].url : '');
   function card(l) {
     const img = photoOf(l) ? `<img src="${esc(photoOf(l))}" alt="" loading="lazy" class="w-full h-full object-cover">` : '<div class="w-full h-full grid place-items-center text-4xl">📦</div>';
-    return `<a href="/shop/item/${l.id}" class="block rounded-2xl bg-dark-800 border border-dark-700 overflow-hidden hover:border-amber-200/60 transition">
+    return `<a href="/shop/item/${l.id}" class="relative block rounded-2xl bg-dark-800 border ${l.sponsored ? 'border-amber-200/50' : 'border-dark-700'} overflow-hidden hover:border-amber-200/60 transition"${l.sponsored ? ' data-sponsored="1"' : ''}>
+      ${l.sponsored ? '<span class="sponsored-tag absolute top-2 left-2 z-20 text-[11px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-black/75 text-amber-100">Sponsored</span>' : ''}
       ${mediaBox(l, img, 'aspect-square bg-dark-900')}
       <div class="p-3 space-y-1">
         <p class="font-bold leading-snug line-clamp-2">${esc(l.title)}</p>
@@ -54,6 +55,38 @@ window.POC = window.POC || {};
         <div class="flex flex-wrap gap-1">${l.topItem ? '<span class="badge-top">🏆 Top Seller</span>' : ''}${l.soldOut ? '<span class="badge-soft">Sold out</span>' : ''}</div>
       </div></a>`;
   }
+
+  // ---------------- Boosts (paid sponsored placement for sellers) ----------------
+  const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+  let adsCache = null;
+  async function loadAds() { try { adsCache = await api('GET', '/api/ads/my'); } catch { adsCache = { enabled: false, products: [], listingBoosts: {}, shopSpotlight: null, canSpotlight: false }; } return adsCache; }
+  const boostStatus = (b) => (b ? `<p class="text-xs ${b.showing ? 'text-emerald-300' : 'text-amber-200'}">🚀 ${b.scheduled ? 'Boost queued: starts ' + esc(when(b.startsAt)) + ', ends ' : 'Sponsored until '}${esc(when(b.endsAt))}${b.showing || b.scheduled ? '' : ` · <b>not showing: ${esc(b.reason)}</b>`}</p>` : '');
+  // Buttons for one listing ('listing') or the whole shop ('shop'). canBuy = listing is live and in stock.
+  function boostButtons(ads, kind, listingId, canBuy) {
+    if (!ads || !ads.enabled) return '<p class="text-xs text-slate-400">🚀 Boosts coming soon</p>';
+    if (!canBuy) return '';
+    const active = kind === 'listing' ? ads.listingBoosts[listingId] : ads.shopSpotlight;
+    return `<div class="flex flex-wrap gap-2">${ads.products.filter((p) => p.kind === kind).map((p) => `<button type="button" data-boost="${esc(p.id)}" ${listingId ? `data-lid="${listingId}"` : ''}
+      class="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-300/90 hover:bg-amber-200 text-dark-900">${active ? 'Add' : kind === 'shop' ? 'Spotlight' : 'Boost'} ${p.days} days · ${money(p.cents)}</button>`).join('')}</div>`;
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-boost]');
+    if (!b || !adsCache) return;
+    const p = adsCache.products.find((x) => x.id === b.dataset.boost);
+    if (!p) return;
+    if (!confirm(`${p.name} for ${money(p.cents)}? Your ${p.kind === 'shop' ? 'shop shows in “Featured shops”' : 'item shows in the Sponsored row at the top of the Shop and on the View Board'}, labeled “Sponsored”, for ${p.days} days. Paid by card through Stripe; not refundable once it starts.`)) return;
+    b.disabled = true;
+    try { location.href = (await api('POST', '/api/ads/boost/checkout', { product: p.id, listingId: b.dataset.lid ? +b.dataset.lid : undefined })).url; }
+    catch (err) { toast(err.message, false); b.disabled = false; }
+  });
+  (() => {
+    const q = new URLSearchParams(location.search);
+    const v = q.get('boost');
+    if (!v) return;
+    q.delete('boost');
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
+    setTimeout(() => toast(v === 'paid' ? 'Payment received. Your boost starts in a moment.' : 'Checkout canceled. You were not charged.', v === 'paid'), 300);
+  })();
 
   // ---------------- Report seller modal ----------------
   function reportSeller(username, { orderId, listingId } = {}) {
@@ -92,13 +125,17 @@ window.POC = window.POC || {};
         <p class="text-slate-400 text-sm">Real items from members, shipped by the seller. Pay securely on Pass or Cash; sellers are paid after they ship with tracking.</p></div></div>
       ${subnav('/shop')}
       ${cfg.sellingOpen ? '' : notice('🛍 <b>Selling opens soon.</b> You can browse and buy now.')}
+      <div data-sponsor="shop_top" class="mb-4" hidden></div>
       <form id="sh-search" class="flex gap-2 mb-3"><input id="sh-q" type="search" placeholder="Search items" value="${esc(state.q)}" class="flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
         <select id="sh-sort" aria-label="Sort" class="bg-dark-900 border border-dark-700 rounded-lg px-2 py-2 text-sm">
           ${[['newest', 'Newest'], ['price_low', 'Price: low'], ['price_high', 'Price: high'], ['popular', 'Most viewed']].map(([v, t]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></form>
       <div id="sh-cats" class="flex gap-2 scroll-x mb-3"></div>
       <label class="inline-flex items-center gap-2 text-sm text-slate-300 mb-4"><input id="sh-adult" type="checkbox" ${state.adult ? 'checked' : ''}> Show Adult items (18+, blurred until you tap)</label>
+      <section id="sh-featured" class="hidden mb-4"></section>
+      <section id="sh-sponsored" class="hidden mb-5"></section>
       <div id="sh-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"></div>
       <div class="text-center mt-5"><button id="sh-more" class="hidden px-5 py-2 rounded-lg bg-dark-700 hover:bg-dark-600">Load more</button></div>`;
+    POC.renderSponsors?.(root());
     const v = $('shop-explainer-video');
     if (v) {
       v.addEventListener('error', () => $('shop-explainer').remove());
@@ -115,7 +152,23 @@ window.POC = window.POC || {};
       const html = r.listings.map(card).join('');
       if (append) g.insertAdjacentHTML('beforeend', html); else g.innerHTML = html || '<p class="col-span-full text-slate-500 text-sm">No items found yet.</p>';
       $('sh-more').classList.toggle('hidden', !r.more);
+      if (!append) loadSponsored().catch(() => {});
       history.replaceState(null, '', '/shop?' + new URLSearchParams(Object.entries({ q: state.q, category: state.category, sort: state.sort === 'newest' ? '' : state.sort }).filter(([, x]) => x)));
+    }
+    // Paid placements: "Featured shops" strip + up to 4 sponsored items, first page only, hidden while searching.
+    async function loadSponsored() {
+      const fs = $('sh-featured'), sp = $('sh-sponsored');
+      if (state.q || state.page) { fs.classList.add('hidden'); sp.classList.add('hidden'); return; }
+      const p = new URLSearchParams({ category: state.category });
+      if (state.adult) p.set('adult', '1');
+      const d = await api('GET', '/api/shop/sponsored?' + p);
+      fs.innerHTML = d.shops.length ? `<div class="flex items-center gap-2 mb-2"><h2 class="font-bold">Featured shops</h2><span class="badge-soft">Sponsored</span></div>
+        <div class="flex gap-2 scroll-x pb-1">${d.shops.map((x) => `<a href="/shop/${encodeURIComponent(x.username)}" data-featured-shop="${esc(x.username)}" class="shrink-0 flex items-center gap-2 rounded-2xl bg-dark-800 border border-amber-200/40 px-3 py-2 hover:border-amber-200/80 max-w-[15rem]">
+          ${avatar(x, 'w-9 h-9 text-lg')}<span class="min-w-0"><span class="block font-bold truncate">$${esc(x.username)}${x.trusted ? ' ✓' : ''}</span><span class="block text-xs text-slate-400 truncate">${x.items} item${x.items === 1 ? '' : 's'}${x.headline ? ' · ' + esc(x.headline) : ''}</span></span></a>`).join('')}</div>` : '';
+      fs.classList.toggle('hidden', !d.shops.length);
+      sp.innerHTML = d.listings.length ? `<div class="flex items-center gap-2 mb-2"><h2 class="font-bold">Sponsored items</h2><span class="text-xs text-slate-400">Paid placement by sellers</span></div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">${d.listings.map(card).join('')}</div>` : '';
+      sp.classList.toggle('hidden', !d.listings.length);
     }
     $('sh-cats').onclick = (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; state.category = b.dataset.cat; state.page = 0; drawCats(); load(); };
     $('sh-search').onsubmit = (e) => { e.preventDefault(); state.q = $('sh-q').value.trim(); state.page = 0; load(); };
@@ -146,7 +199,10 @@ window.POC = window.POC || {};
             <h1 id="it-title" class="text-2xl sm:text-3xl font-extrabold leading-tight"></h1>
             <p class="text-3xl font-extrabold text-amber-200 mt-2">${money(l.priceCents)}</p>
             <p class="text-sm text-slate-300">${l.shippingCents ? money(l.shippingCents) + ' shipping' : 'Free shipping'} · ${l.shipsIntl ? 'Ships to the US and select countries' : 'Ships within the US'} · ${l.soldOut ? '<b class="text-rose-300">Sold out</b>' : `${l.quantity} available`}</p></div>
-          ${l.isMine ? `<div class="rounded-xl bg-dark-800 border border-dark-700 p-4 text-sm">This is your listing. <a class="underline font-semibold" href="/shop/sell?edit=${l.id}">Edit it</a>${l.hidden ? ' · <span class="text-amber-200">Hidden while under review</span>' : ''}</div>`
+          ${l.isMine ? `<div class="rounded-xl bg-dark-800 border border-dark-700 p-4 text-sm space-y-2">
+              <p>This is your listing. <a class="underline font-semibold" href="/shop/sell?edit=${l.id}">Edit it</a>${l.hidden ? ' · <span class="text-amber-200">Hidden while under review</span>' : ''}</p>
+              <div id="it-boost" class="border-t border-dark-700 pt-2 space-y-1.5"><p class="font-semibold">🚀 Boost this item <span class="badge-soft">Sponsored</span></p>
+                <p class="text-xs text-slate-400">Shows in the Sponsored row at the top of the Shop and on the View Board.</p><div id="it-boost-body" class="space-y-1.5"></div></div></div>`
             : `<div class="rounded-2xl bg-dark-800 border border-dark-700 p-4 space-y-3">
               <div class="flex items-center gap-3"><label class="text-sm text-slate-300" for="it-qty">Quantity</label>
                 <select id="it-qty" class="bg-dark-900 border border-dark-700 rounded-lg px-2 py-1.5">${Array.from({ length: Math.max(1, Math.min(l.quantity, cfg.buyQtyMax)) }, (_, i) => `<option>${i + 1}</option>`).join('')}</select>
@@ -162,6 +218,10 @@ window.POC = window.POC || {};
         </div>
       </div>`;
     $('it-title').textContent = l.title;
+    if (l.isMine && $('it-boost-body')) {
+      const ads = await loadAds();
+      $('it-boost-body').innerHTML = boostStatus(ads.listingBoosts[l.id]) + boostButtons(ads, 'listing', l.id, l.status === 'active' && !l.hidden && !l.soldOut && !ads.suspended);
+    }
     $('it-desc').textContent = l.description; // plain text: URLs are never turned into links
     $('it-tags').append(...l.tags.map((t) => el('span', 'badge-soft', '#' + t)));
     root().querySelectorAll('[data-ph]').forEach((b) => b.addEventListener('click', () => { $('it-main').src = l.photos[+b.dataset.ph].url; }));
@@ -282,11 +342,15 @@ window.POC = window.POC || {};
           <h2 class="text-lg font-bold mt-6 mb-2">Recent winners</h2><ul id="bd-awards" class="space-y-1 text-sm text-slate-300"></ul></section>
       </div>`;
     $('bd-adult').onchange = () => { localStorage.setItem('poc_board_adult', $('bd-adult').checked ? '1' : '0'); pageBoard(); };
-    $('bd-items').innerHTML = b.items.map((x) => `<li><a href="/shop/item/${x.listing.id}" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-dark-700 p-2 hover:border-amber-200/60">
+    const spon = (b.sponsored || []).map((l) => `<li><a href="/shop/item/${l.id}" data-sponsored="1" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-amber-200/50 p-2 hover:border-amber-200/80">
+      <span class="sponsored-tag shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-black/60 text-amber-100">Sponsored</span>
+      ${mediaBox(l, photoOf(l) ? `<img src="${esc(photoOf(l))}" alt="" class="w-full h-full object-cover">` : '📦', 'w-14 h-14 rounded-lg overflow-hidden bg-dark-900 shrink-0')}
+      <div class="min-w-0 flex-1"><p class="font-bold truncate">${esc(l.title)}</p><p class="text-xs text-slate-400 truncate">$${esc(l.seller.username)} · ${money(l.priceCents)}</p></div></a></li>`).join('');
+    $('bd-items').innerHTML = spon + b.items.map((x) => `<li><a href="/shop/item/${x.listing.id}" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-dark-700 p-2 hover:border-amber-200/60">
       <span class="w-8 text-center text-xl font-extrabold ${x.rank <= 3 ? 'text-amber-200' : 'text-slate-400'}">${x.rank}</span>
       ${mediaBox(x.listing, photoOf(x.listing) ? `<img src="${esc(photoOf(x.listing))}" alt="" class="w-full h-full object-cover">` : '📦', 'w-14 h-14 rounded-lg overflow-hidden bg-dark-900 shrink-0')}
       <div class="min-w-0 flex-1"><p class="font-bold truncate">${esc(x.listing.title)}</p><p class="text-xs text-slate-400 truncate">$${esc(x.listing.seller.username)} · ${money(x.listing.priceCents)}</p></div>
-      <div class="text-right shrink-0"><p class="font-extrabold">${x.purchases}</p><p class="text-[11px] text-slate-400">sold</p>${x.topSeller ? '<span class="badge-top">🏆 Top Seller</span>' : ''}</div></a></li>`).join('') || '<p class="text-slate-500 text-sm">No sales yet. Be the first!</p>';
+      <div class="text-right shrink-0"><p class="font-extrabold">${x.purchases}</p><p class="text-[11px] text-slate-400">sold</p>${x.topSeller ? '<span class="badge-top">🏆 Top Seller</span>' : ''}</div></a></li>`).join('') || (spon ? '' : '<p class="text-slate-500 text-sm">No sales yet. Be the first!</p>');
     $('bd-sellers').innerHTML = b.sellers.map((x) => `<li><a href="/shop/${encodeURIComponent(x.seller.username)}" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-dark-700 p-2 hover:border-amber-200/60">
       <span class="w-7 text-center font-extrabold ${x.rank <= 3 ? 'text-amber-200' : 'text-slate-400'}">${x.rank}</span>${avatar(x.seller, 'w-9 h-9 text-lg')}
       <span class="font-semibold truncate flex-1">$${esc(x.seller.username)}${x.seller.trusted ? ' ✓' : ''}</span><span class="text-sm text-slate-300 shrink-0">👁 ${x.views}</span></a></li>`).join('') || '<p class="text-slate-500 text-sm">No shop views yet.</p>';
@@ -442,6 +506,7 @@ window.POC = window.POC || {};
   async function listingsTab(canSell, editId) {
     const box = $('sell-tab');
     const mine = (await api('GET', '/api/shop/my/listings')).listings;
+    const ads = await loadAds();
     const editing = editId ? mine.find((l) => String(l.id) === String(editId)) : null;
     const f = editing || {};
     box.innerHTML = `${canSell ? `<form id="lf" class="rounded-2xl bg-dark-800 border border-dark-700 p-4 sm:p-5 space-y-3 mb-8">
@@ -475,12 +540,19 @@ window.POC = window.POC || {};
       <p id="lf-msg" class="text-sm hidden"></p>
       <button id="lf-save" class="match-btn w-full sm:w-auto px-8 py-3 rounded-xl font-extrabold">${editing ? 'Save changes' : 'List item'}</button>
     </form>` : ''}
+      <div id="spotlight" class="rounded-2xl bg-dark-800 border border-amber-200/40 p-4 mb-5 space-y-2">
+        <div class="flex items-center gap-2"><h2 class="text-lg font-bold">🚀 Boost your sales</h2><span class="badge-soft">Sponsored ads</span></div>
+        <p class="text-sm text-slate-300">Boost a listing to show it in the <b>Sponsored</b> row at the top of the Shop and on the View Board, or spotlight your shop in <b>Featured shops</b>. Ads are labeled “Sponsored”. Boosts pause while an item is sold out, removed or hidden; time isn’t paused or refunded.</p>
+        ${boostStatus(ads.shopSpotlight)}
+        ${ads.enabled ? (ads.canSpotlight ? boostButtons(ads, 'shop', null, true) : '<p class="text-xs text-slate-400">List an item to spotlight your shop.</p>') : boostButtons(ads, 'shop', null, false)}
+      </div>
       <h2 class="text-xl font-bold mb-3">My listings (${mine.length})</h2><div id="my-list" class="space-y-2"></div>
       ${canSell ? '' : prohibitedHtml()}`;
-    $('my-list').innerHTML = mine.map((l) => `<div class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-dark-700 p-2">
+    $('my-list').innerHTML = mine.map((l) => `<div class="rounded-2xl bg-dark-800 border border-dark-700 p-2" data-my-listing="${l.id}"><div class="flex items-center gap-3">
       <div class="w-14 h-14 rounded-lg overflow-hidden bg-dark-900 shrink-0">${photoOf(l) ? `<img src="${esc(photoOf(l))}" alt="" class="w-full h-full object-cover">` : ''}</div>
       <a href="/shop/item/${l.id}" class="min-w-0 flex-1"><p class="font-bold truncate">${esc(l.title)}</p><p class="text-xs text-slate-400">${money(l.priceCents)} · ${l.quantity} left · 👁 ${l.views || 0}${l.hidden ? ' · <span class="text-amber-200">hidden for review</span>' : ''}${l.proposedCategory ? ` · category “${esc(l.proposedCategory)}” pending` : ''}</p></a>
-      ${canSell ? `<a href="/shop/sell?edit=${l.id}" class="text-sm underline">Edit</a>` : ''}<button data-del="${l.id}" class="text-sm underline text-rose-300">Remove</button></div>`).join('') || '<p class="text-slate-500 text-sm">Nothing listed yet.</p>';
+      ${canSell ? `<a href="/shop/sell?edit=${l.id}" class="text-sm underline">Edit</a>` : ''}<button data-del="${l.id}" class="text-sm underline text-rose-300">Remove</button></div>
+      <div class="mt-2 pl-1 space-y-1.5">${boostStatus(ads.listingBoosts[l.id])}${boostButtons(ads, 'listing', l.id, l.status === 'active' && !l.hidden && !l.soldOut && !(cfg.seller || {}).suspended)}</div></div>`).join('') || '<p class="text-slate-500 text-sm">Nothing listed yet.</p>';
     $('my-list').querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (!confirm('Remove this listing?')) return; try { await api('DELETE', `/api/shop/listings/${b.dataset.del}`); pageSell(); } catch (e) { toast(e.message, false); } });
     if (!canSell) return;
     const media = { photos: (f.photos || []).map((p) => ({ id: p.id, url: p.url })), video: f.video ? { id: f.video.id, url: f.video.url } : null };

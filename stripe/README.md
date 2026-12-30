@@ -73,3 +73,16 @@ were grandfathered as active by a one-time migration in `db.js`.
    add these events to the three already there: `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`
    (`checkout.session.completed` is already on it; shop orders use it too).
 6. Deploy, then on the site: Sell → *Start selling* walks a seller through Express onboarding.
+
+## Paid advertising (ads.js)
+
+- **Seller boosts** are ordinary platform charges (Stripe Checkout, `mode: payment`, no Connect). Prices live in
+  `BOOST_PRODUCTS` in `ads.js`: Listing boost 3 days $5, Listing boost 7 days $10, Shop spotlight 7 days $15.
+- Fulfilment uses the **existing** platform webhook event `checkout.session.completed` (`metadata.kind = 'boost'`),
+  idempotent by Checkout Session id. **No new webhook events are required.** If `charge.refunded` is on the platform
+  endpoint (already recommended for the Shop), a fully refunded boost stops showing at once; otherwise it runs out on its own.
+- A boost bought while one is running on the same listing (or shop) starts when the current one ends.
+- Refunds: refund the payment in the Stripe dashboard (the /admin Boosts list links to each payment). Suspended or banned
+  sellers' boosts are hidden automatically, with no automatic refund.
+- Without `STRIPE_SECRET_KEY`, sellers see "Boosts coming soon" and the checkout endpoint answers 503.
+- **Sponsor banners** are sold directly by the owner (paid offline) and managed at /admin → Sponsors; they never touch Stripe.

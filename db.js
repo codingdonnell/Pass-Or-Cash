@@ -542,6 +542,47 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       PRIMARY KEY (week, kind)
     );
+    -- ---------- Paid advertising (see ads.js): seller boosts + direct-sold sponsor banners ----------
+    CREATE TABLE IF NOT EXISTS ad_boosts (
+      id SERIAL PRIMARY KEY,
+      stripe_session_id TEXT UNIQUE NOT NULL,
+      payment_intent TEXT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      product TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      listing_id INTEGER,
+      days INTEGER NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      starts_at TIMESTAMPTZ NOT NULL,
+      ends_at TIMESTAMPTZ NOT NULL,
+      refunded_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ad_boosts_window_idx ON ad_boosts (kind, ends_at);
+    CREATE TABLE IF NOT EXISTS sponsor_banners (
+      id SERIAL PRIMARY KEY,
+      image BYTEA,
+      image_mime TEXT,
+      image_ver INTEGER NOT NULL DEFAULT 0,
+      alt TEXT NOT NULL,
+      url TEXT NOT NULL,
+      placement TEXT NOT NULL,
+      start_day TEXT NOT NULL,
+      end_day TEXT NOT NULL,
+      starts_at TIMESTAMPTZ NOT NULL,
+      ends_at TIMESTAMPTZ NOT NULL,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      impressions INTEGER NOT NULL DEFAULT 0,
+      clicks INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS sponsor_events (
+      banner_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      viewer_key TEXT NOT NULL,
+      ny_day TEXT NOT NULL,
+      PRIMARY KEY (banner_id, kind, viewer_key, ny_day)
+    );
   `);
   await backfillCashoutFees();
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.

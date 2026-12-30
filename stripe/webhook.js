@@ -4,6 +4,7 @@ const store = require('./store');
 const mailer = require('../mailer');
 const referrals = require('../referrals');
 const shopPay = require('./shop');
+const ads = require('../ads');
 
 // Tell the referrer their friend joined (only when they actually got the bonus).
 function notifyReferral(ref, notifyUser) {
@@ -17,6 +18,9 @@ function notifyReferral(ref, notifyUser) {
 async function handleEvent(event, { db, notifyUser, stripe }) {
   const obj = event.data.object;
   // Marketplace events (shop orders, Connect accounts, refunds, disputes) are handled in stripe/shop.js.
+  // Paid boosts (metadata.kind 'boost', and charge.refunded for a boost) are handled in ads.js.
+  const adResult = await ads.handleEvent(event, { notifyUser });
+  if (adResult !== null) return adResult;
   const shopResult = await shopPay.handleEvent(event, { stripe, notifyUser });
   if (shopResult !== null) return shopResult;
   switch (event.type) {

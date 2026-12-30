@@ -30,7 +30,7 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
@@ -754,6 +754,8 @@ if (db.enabled) {
 // ---------- Shop: marketplace for physical items (shop.js, shop-routes.js, stripe/shop.js) ----------
 shopRoutes.mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, isAdmin: (u) => challenges.isAdmin(u), notifyUser: (...a) => notifyUser(...a), stripePay, posts });
 stripePay.mountShop(app, { db, requireUser, limited, isMember, notifyUser: (...a) => notifyUser(...a) });
+// ---------- Paid advertising: seller boosts + sponsor banners (ads.js) ----------
+require('./ads').mount(app, { db, requireUser, requireAdmin, viewer, limited, stripePay, clientIp });
 if (db.enabled) {
   // Weekly awards (each Monday, New York; idempotent per week), payout retries, and cleanup of unused uploads.
   const shopJobs = () => {

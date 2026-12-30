@@ -164,7 +164,10 @@ function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, 
   }
 
   // ---------- Board ----------
-  app.get('/api/shop/board', needDb, wrap(async (req, res) => res.json(await shop.board({ adult: req.query.adult === '1' }))));
+  app.get('/api/shop/board', needDb, wrap(async (req, res) => {
+    const adult = req.query.adult === '1';
+    res.json({ ...(await shop.board({ adult })), sponsored: await require('./ads').boardSponsored({ adult }) });
+  }));
 
   // ---------- Orders ----------
   app.get('/api/shop/orders', needDb, requireUser, wrap(async (req, res) => {

@@ -12,7 +12,7 @@
   h1 { font-size: 28px; margin: 0 0 4px; }
   .muted { color: #c7b9b2; font-size: 14px; }
   .card { background: linear-gradient(145deg, rgba(62,37,78,.92), rgba(34,24,58,.92)); border: 1px solid rgba(255,219,154,.22); border-radius: 16px; padding: 20px; margin-top: 20px; }
-  input[type=text], textarea { width: 100%; box-sizing: border-box; background: #1a0f2a; color: #fffaf2; border: 1px solid rgba(255,219,154,.22); border-radius: 10px; padding: 10px 12px; font: inherit; }
+  input[type=text], input[type=url], input[type=date], select, textarea { width: 100%; box-sizing: border-box; background: #1a0f2a; color: #fffaf2; border: 1px solid rgba(255,219,154,.22); border-radius: 10px; padding: 10px 12px; font: inherit; }
   textarea { min-height: 70px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
   button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
@@ -29,12 +29,19 @@
   .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #47305e; margin-left: 4px; }
   .warn { background: #b45309; color: #fff; }
   details summary { cursor: pointer; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label.f { display: block; font-size: 13px; font-weight: 700; margin-top: 10px; }
+  label.f input, label.f select { margin-top: 4px; font-weight: 400; }
+  .banner-thumb { display: block; width: 100%; max-height: 90px; object-fit: cover; border-radius: 10px; margin: 6px 0; border: 1px solid rgba(255,219,154,.22); }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+  .stat { background: #1a0f2a; border-radius: 10px; padding: 8px 10px; font-size: 13px; } .stat b { display: block; font-size: 18px; }
+  .clip { overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#boosts">Boosts</a> · <a href="/">Home</a></p>
   <form id="find" class="card">
     <label for="user"><b>Username</b></label>
     <div class="row"><input id="user" type="text" placeholder="$username" autocomplete="off" required style="flex:1"><button class="go">Look up</button></div>
@@ -60,6 +67,26 @@
   <div class="card"><h2>Pending categories</h2><div id="pc-list" class="status">Loading…</div></div>
   <div class="card"><h2>Reported / hidden listings</h2><div id="hl-list" class="status">Loading…</div></div>
   <p id="shop-msg" class="status"></p>
+
+  <h1 id="sponsors" style="margin-top:40px">Sponsors</h1>
+  <p class="muted">Direct-sold banner ads (you collect payment offline). Banners show labeled “Sponsored” and open the advertiser’s https link in a new tab (rel="sponsored noopener nofollow"). Impressions and clicks count once per viewer per day. If two banners share a placement, they take turns.</p>
+  <form id="sp-form" class="card">
+    <h2 id="sp-form-title">New banner</h2>
+    <label class="f">Image <span class="muted">(JPG, PNG or WebP, 2 MB max; wide, e.g. 1200×300)</span><input id="sp-image" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <label class="f">Alt text <span class="muted">(what the banner says, for screen readers)</span><input id="sp-alt" type="text" maxlength="120" required></label>
+    <label class="f">Destination link<input id="sp-url" type="url" placeholder="https://advertiser.com/offer" maxlength="500" required></label>
+    <label class="f">Placement<select id="sp-placement"></select></label>
+    <div class="grid2"><label class="f">Start date<input id="sp-start" type="date" required></label><label class="f">End date<input id="sp-end" type="date" required></label></div>
+    <label class="row"><input id="sp-enabled" type="checkbox" checked> On</label>
+    <div class="row"><button class="go" id="sp-save">Save banner</button><button class="plain" type="button" id="sp-cancel" hidden>Cancel edit</button></div>
+    <p id="sp-msg" class="status"></p>
+  </form>
+  <div class="card"><h2>Banners</h2><div id="sp-list" class="status">Loading…</div></div>
+
+  <h1 id="boosts" style="margin-top:40px">Boosts</h1>
+  <p class="muted">Seller boosts paid by card (Stripe Checkout on the platform account). To refund one, refund the payment in the Stripe dashboard; the boost stops showing if the charge.refunded event is on the webhook, otherwise it runs out on its own. Suspended or banned sellers’ boosts are hidden automatically.</p>
+  <div class="card"><h2>Revenue</h2><div id="bo-totals" class="status">Loading…</div></div>
+  <div class="card"><h2>All boosts</h2><div id="bo-list" class="status">Loading…</div></div>
 </main>
 <script>
 (() => {
@@ -148,6 +175,73 @@
     catch (err) { shopMsg(err.message, false); }
   });
   loadShop();
+
+  // ---------- Sponsors + Boosts ----------
+  const money = (c) => '$' + (c / 100).toFixed(2);
+  const dt = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+  let ads = null, editing = null;
+  const spMsg = (t, ok) => { $('sp-msg').innerHTML = `<span class="${ok ? 'ok' : 'err'}">${esc(t)}</span>`; };
+  const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  function resetForm() {
+    editing = null; $('sp-form').reset(); $('sp-enabled').checked = true; $('sp-form-title').textContent = 'New banner'; $('sp-cancel').hidden = true;
+    $('sp-start').value = today();
+  }
+  async function loadAds() {
+    try { ads = await api('GET', '/api/admin/ads'); } catch (e) { $('sp-list').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+    if (!$('sp-placement').options.length) $('sp-placement').innerHTML = Object.entries(ads.placements).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('sp-list').innerHTML = ads.banners.map((b) => `<div class="item" data-banner="${b.id}">
+      <b>#${b.id} ${esc(b.alt)}</b> <span class="pill ${b.status === 'live' ? '' : 'warn'}">${esc(b.status)}</span>
+      ${b.imageUrl ? `<img class="banner-thumb" src="${esc(b.imageUrl)}" alt="">` : ''}
+      <div class="muted clip">${esc(b.placementName)} · ${esc(b.startDate)} → ${esc(b.endDate)} · <a href="${esc(b.url)}" target="_blank" rel="noopener nofollow">${esc(b.url)}</a></div>
+      <div class="muted">👁 <b data-imp>${b.impressions}</b> impressions · 🖱 <b data-clicks>${b.clicks}</b> clicks${b.impressions ? ` · ${(100 * b.clicks / b.impressions).toFixed(1)}% CTR` : ''}</div>
+      <div class="row"><button type="button" class="plain small" data-sp="${b.id}" data-a="toggle">${b.enabled ? 'Turn off' : 'Turn on'}</button>
+        <button type="button" class="plain small" data-sp="${b.id}" data-a="edit">Edit</button><button type="button" class="ban small" data-sp="${b.id}" data-a="delete">Delete</button></div></div>`).join('') || '<span class="muted">No banners yet.</span>';
+    const t = ads.totals;
+    $('bo-totals').innerHTML = `${ads.boostsEnabled ? '' : '<p class="err">Stripe is not configured: sellers see “Boosts coming soon”.</p>'}<div class="stats">
+      <div class="stat"><b>${money(t.netCents)}</b>net revenue (all time)</div><div class="stat"><b>${money(t.last30NetCents)}</b>last 30 days</div>
+      <div class="stat"><b>${t.count}</b>boosts sold</div><div class="stat"><b>${t.active}</b>running now</div></div>
+      <p class="muted">${Object.values(t.byProduct).map((g) => `${esc(g.name)}: ${g.count} · ${money(g.cents)}`).join('<br>') || 'No sales yet.'}${t.refundedCents ? `<br>Refunded: ${money(t.refundedCents)}` : ''}</p>
+      <p class="muted">Prices: ${ads.products.map((p) => `${esc(p.name)} ${money(p.cents)}`).join(' · ')}</p>`;
+    $('bo-list').innerHTML = ads.boosts.map((b) => `<div class="item"><b>${esc(b.name)}</b> <span class="pill ${b.status === 'active' ? '' : 'warn'}">${esc(b.status)}</span> ${money(b.amountCents)}
+      <div class="muted">$${esc(b.username)}${b.listingId ? ` · <a href="/shop/item/${b.listingId}">${esc(b.title || 'listing #' + b.listingId)}</a>` : ` · <a href="/shop/${encodeURIComponent(b.username)}">shop</a>`} · ${esc(dt(b.startsAt))} → ${esc(dt(b.endsAt))}</div>
+      ${b.paymentIntent ? `<div class="muted"><a href="https://dashboard.stripe.com/payments/${encodeURIComponent(b.paymentIntent)}" target="_blank" rel="noopener">Open payment in Stripe</a></div>` : ''}</div>`).join('') || '<span class="muted">No boosts yet.</span>';
+  }
+  $('sp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const file = $('sp-image').files[0];
+    if (file && file.size > ads.maxImageBytes) return spMsg('Banner images must be 2 MB or smaller.', false);
+    if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return spMsg('Use a JPG, PNG or WebP image.', false);
+    if (!editing && !file) return spMsg('Choose a banner image.', false);
+    const body = { alt: $('sp-alt').value, url: $('sp-url').value.trim(), placement: $('sp-placement').value, startDate: $('sp-start').value, endDate: $('sp-end').value, enabled: $('sp-enabled').checked };
+    try {
+      let id = editing;
+      if (id) await api('PUT', `/api/admin/sponsors/${id}`, body); else id = (await api('POST', '/api/admin/sponsors', body)).id;
+      if (file) {
+        const r = await fetch(`/api/admin/sponsors/${id}/image`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { editing = id; throw new Error((d.error || 'Image upload failed.') + ' The banner was saved without it; pick another image and save again.'); }
+      }
+      resetForm(); spMsg('Banner saved.', true); loadAds();
+    } catch (err) { spMsg(err.message, false); loadAds(); }
+  });
+  $('sp-cancel').addEventListener('click', resetForm);
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-sp]');
+    if (!b) return;
+    const ban = ads.banners.find((x) => String(x.id) === b.dataset.sp);
+    try {
+      if (b.dataset.a === 'toggle') await api('PUT', `/api/admin/sponsors/${ban.id}`, { enabled: !ban.enabled });
+      if (b.dataset.a === 'delete') { if (!confirm('Delete this banner and its counts?')) return; await api('DELETE', `/api/admin/sponsors/${ban.id}`); }
+      if (b.dataset.a === 'edit') {
+        editing = ban.id; $('sp-form-title').textContent = `Edit banner #${ban.id}`; $('sp-cancel').hidden = false;
+        $('sp-alt').value = ban.alt; $('sp-url').value = ban.url; $('sp-placement').value = ban.placement; $('sp-start').value = ban.startDate; $('sp-end').value = ban.endDate; $('sp-enabled').checked = ban.enabled;
+        $('sp-form').scrollIntoView({ behavior: 'smooth' }); return;
+      }
+      spMsg('Saved.', true); loadAds();
+    } catch (err) { spMsg(err.message, false); }
+  });
+  resetForm();
+  loadAds();
 })();
 </script>
 </body>
