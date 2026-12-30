@@ -120,10 +120,11 @@ window.POC = window.POC || {};
     }
     if (rw) rw.textContent = `Reward tokens (posts, likes, challenges): ${fmt(POC.me.rewardTokens || 0)} (spendable, not cash-out eligible)`;
     $('w-earned-usd').textContent = (POC.me.earned / 10).toFixed(2);
+    renderCashouts();
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 10 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', live_tip: 'Live tip', live_reward: 'Live stream reward', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.kind === 'referral_bonus' ? (h.ref ? `· $${h.ref} joined` : '')
@@ -280,13 +281,73 @@ window.POC = window.POC || {};
       $('send-amt').value = ''; await POC.refresh();
     } catch (err) { msg(err.message, false); }
   });
+  // ---------- Cash-outs: 3% fee, shown before confirming and in the history ----------
+  const usd = (cents) => '$' + (cents / 100).toFixed(2);
+  const feePct = () => POC.me?.cashoutFeePercent ?? 3;
+  // Same math as the server (db.cashoutBreakdown): gross = tokens x $0.10, fee = 3% rounded to the nearest cent.
+  POC.cashoutBreakdown = (tokens) => {
+    const gross = tokens * 10, fee = Math.round(gross * feePct() / 100);
+    return { gross, fee, payout: gross - fee };
+  };
+  function cashoutEls() {
+    const form = $('cashout-form');
+    if (!form) return {};
+    let prev = $('cashout-preview');
+    if (!prev) {
+      prev = document.createElement('div');
+      prev.id = 'cashout-preview'; prev.className = 'text-sm text-slate-300'; prev.setAttribute('aria-live', 'polite');
+      form.querySelector('#cashout-amt').parentElement.insertAdjacentElement('afterend', prev);
+    }
+    let list = $('w-cashouts');
+    if (!list) {
+      list = document.createElement('div');
+      list.id = 'w-cashouts'; list.className = 'text-sm';
+      form.insertAdjacentElement('beforeend', list);
+    }
+    return { form, prev, list };
+  }
+  const statusLabel = { pending: 'Pending review', paid: 'Paid', rejected: 'Rejected', forfeited: 'Forfeited' };
+  function renderCashouts() {
+    const { list } = cashoutEls();
+    if (!list) return;
+    const rows = POC.me?.cashouts || [];
+    list.innerHTML = rows.length ? `<p class="font-semibold mt-2 mb-1">Your cash-outs</p><ul class="space-y-1">${rows.map((c) =>
+      `<li class="flex justify-between gap-2 border-b border-dark-700 py-1"><span>${c.tokens} tokens · ${esc(statusLabel[c.status] || c.status)}</span>
+       <span class="text-right">${usd(c.grossCents)} − ${usd(c.feeCents)} fee = <b class="text-emerald-400">${usd(c.payoutCents)}</b></span></li>`).join('')}</ul>` : '';
+  }
+  let pendingCashout = null; // tokens waiting for the Confirm tap
+  function cashoutPreview() {
+    const { prev } = cashoutEls();
+    if (!prev) return;
+    const t = parseInt($('cashout-amt').value, 10) || 0;
+    pendingCashout = null;
+    $('cashout-form').querySelector('button[type=submit],button:not([type])').textContent = 'Request';
+    if (!t) { prev.textContent = `A ${feePct()}% cash-out fee comes off the payout.`; return; }
+    if (t < 100) { prev.textContent = 'Minimum cash-out is 100 tokens.'; return; }
+    const b = POC.cashoutBreakdown(t);
+    prev.innerHTML = `${t} tokens = ${usd(b.gross)} · ${feePct()}% fee −${usd(b.fee)} · <b class="text-emerald-400">You get ${usd(b.payout)}</b>`;
+  }
+  $('cashout-amt').addEventListener('input', cashoutPreview);
   $('cashout-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const t = parseInt($('cashout-amt').value, 10) || 0;
+    const btn = $('cashout-form').querySelector('button[type=submit],button:not([type])');
+    if (t < 100) { msg('Minimum cash-out is 100 tokens.', false); return; }
+    if (pendingCashout !== t) {
+      // First tap shows the breakdown; the second tap confirms it.
+      cashoutPreview(); pendingCashout = t;
+      const b = POC.cashoutBreakdown(t);
+      btn.textContent = `Confirm ${usd(b.payout)}`;
+      $('cashout-preview').insertAdjacentHTML('beforeend', '<span class="block text-xs text-amber-300 mt-1">Check the amounts, then tap Confirm to request this cash-out.</span>');
+      return;
+    }
+    btn.disabled = true;
     try {
-      const r = await api('/api/cashout', { tokens: $('cashout-amt').value });
-      msg(`Cash-out requested: ${r.tokens} tokens ($${r.usd.toFixed(2)}). We'll review it.`, true);
+      const r = await api('/api/cashout', { tokens: t });
+      msg(`Cash-out requested: ${r.tokens} tokens = ${usd(r.grossCents)} − ${usd(r.feeCents)} fee (${r.feePercent}%) = ${usd(r.payoutCents)} to you. We'll review it.`, true);
       $('cashout-amt').value = ''; await POC.refresh();
     } catch (err) { msg(err.message, false); }
+    finally { btn.disabled = false; cashoutPreview(); }
   });
   $('daily-btn').addEventListener('click', async () => {
     try { const r = await api('/api/daily', {}); msg(`+${r.added} tokens added.`, true); await POC.refresh(); }

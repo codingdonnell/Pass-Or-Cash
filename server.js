@@ -102,7 +102,7 @@ app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
   res.json({ iceServers: [GOOGLE_STUN, ...(await meteredIceServers())] });
 }));
 
-app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP }));
+app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
   const username = String(req.body.username || '').trim();
@@ -150,7 +150,8 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
   res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
-    referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id) }); // private: only ever sent to the account owner
+    referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id),
+    cashouts: await db.listCashouts(id, 10), cashoutFeePercent: db.CASHOUT_FEE_BPS / 100 }); // private: only ever sent to the account owner
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
