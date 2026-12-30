@@ -1,5 +1,6 @@
 // Coarse, IP-based location for public room matching only.
-// Uses the offline geoip-lite database (GeoLite2 data by MaxMind): no outside API calls, no precise location.
+// Uses the offline fast-geoip database (GeoLite data by MaxMind, read from disk on demand so it uses little memory):
+// no outside API calls, no precise location.
 // Per user we keep country, region/state code and lat/lon rounded to 1 decimal (~10 km), refreshed at most daily.
 // Nobody else ever sees these values; other players only see a room label such as "Virginia, US".
 const db = require('./db');
@@ -12,24 +13,24 @@ let geoip = null, geoipTried = false;
 function geoipLookup(ip) {
   if (!geoipTried) {
     geoipTried = true;
-    try { geoip = require('geoip-lite'); } catch (e) { console.error('geoip-lite not available; locations stay unknown:', e.message); }
+    try { geoip = require('fast-geoip'); } catch (e) { console.error('fast-geoip not available; locations stay unknown:', e.message); }
   }
-  return geoip ? geoip.lookup(ip) : null;
+  return geoip ? geoip.lookup(ip) : null; // returns a Promise
 }
 let lookupFn = geoipLookup;
 // Tests swap the lookup for a fake one.
 function setLookup(fn) { lookupFn = fn || geoipLookup; }
-function preload() { if (lookupFn === geoipLookup) geoipLookup('127.0.0.1'); }
+function preload() { if (lookupFn === geoipLookup) Promise.resolve(geoipLookup('8.8.8.8')).catch(() => {}); }
 
 const round1 = (x) => Math.round(x * 10) / 10;
 const isPrivateIp = (ip) => !ip || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|fc|fd|fe80:)/i.test(ip);
 
 // ip -> { country, region, lat, lon } (coarse) or null when unknown.
-function lookupIp(ip) {
+async function lookupIp(ip) {
   ip = String(ip || '').trim().replace(/^::ffff:/i, '');
   if (isPrivateIp(ip)) return null;
   let g;
-  try { g = lookupFn(ip); } catch { g = null; }
+  try { g = await lookupFn(ip); } catch { g = null; }
   if (!g || !/^[A-Z]{2}$/.test(String(g.country || ''))) return null;
   const region = /^[A-Z0-9]{1,3}$/i.test(String(g.region || '')) ? String(g.region).toUpperCase() : null;
   const ll = Array.isArray(g.ll) ? g.ll : null;
@@ -50,7 +51,7 @@ async function refreshUserGeo(userId, ip, force = false) {
   if (!userId) return null;
   const cur = (await db.pool.query('SELECT updated_at, country FROM user_geo WHERE user_id = $1', [userId])).rows[0];
   if (cur && !force && Date.now() - new Date(cur.updated_at).getTime() < REFRESH_MS) return null;
-  const g = lookupIp(ip);
+  const g = await lookupIp(ip);
   if (!g) {
     if (!cur) await db.pool.query('INSERT INTO user_geo (user_id, updated_at) VALUES ($1, now()) ON CONFLICT (user_id) DO NOTHING', [userId]);
     else if (!cur.country) await db.pool.query('UPDATE user_geo SET updated_at = now() WHERE user_id = $1', [userId]);

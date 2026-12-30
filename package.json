@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "express": "^4.21.2",
-    "geoip-lite": "^1.4.10",
+    "fast-geoip": "^1.1.88",
     "pg": "^8.13.1",
     "stripe": "^23.4.0",
     "ws": "^8.18.0"
