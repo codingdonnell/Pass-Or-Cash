@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<title>Reset password | Pass or Cash</title><script src="https://cdn.tailwindcss.com"></script></head>
+<body class="bg-slate-900 text-slate-200 min-h-screen">
+<header class="border-b border-slate-700"><div class="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between">
+<a href="/" class="font-bold">Pass or Cash</a><nav class="text-sm space-x-4 text-slate-400"><a href="/terms" class="hover:text-white">Terms</a><a href="/privacy" class="hover:text-white">Privacy</a></nav></div></header>
+<main class="max-w-md mx-auto px-4 py-10 space-y-6">
+<h1 class="text-3xl font-bold">Reset your password</h1>
+
+<!-- With a token from the email: set a new password -->
+<form id="token-form" class="hidden space-y-3 bg-slate-800 border border-slate-700 rounded-2xl p-6">
+<p class="font-semibold">Choose a new password</p>
+<input id="t-pw" type="password" autocomplete="new-password" minlength="8" placeholder="New password (8+ characters)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2" required>
+<input id="t-pw2" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat new password" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2" required>
+<button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg">Set new password</button>
+<p id="t-msg" class="text-sm"></p>
+</form>
+
+<div id="request-forms" class="space-y-6">
+<form id="email-form" class="space-y-3 bg-slate-800 border border-slate-700 rounded-2xl p-6">
+<p class="font-semibold">Email me a reset link</p>
+<input id="e-id" autocomplete="username" placeholder="Username or email" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2" required>
+<button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg">Send reset link</button>
+<p id="e-msg" class="text-sm"></p>
+</form>
+
+<form id="code-form" class="space-y-3 bg-slate-800 border border-slate-700 rounded-2xl p-6">
+<p class="font-semibold">Use a recovery code</p>
+<p class="text-sm text-slate-400">No email on your account? Enter your username and one of your 8 recovery codes.</p>
+<input id="c-user" autocomplete="username" placeholder="Username" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2" required>
+<input id="c-code" autocomplete="one-time-code" placeholder="Recovery code (XXXXX-XXXXX)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 font-mono uppercase" required>
+<input id="c-pw" type="password" autocomplete="new-password" minlength="8" placeholder="New password (8+ characters)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2" required>
+<button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg">Reset with code</button>
+<p id="c-msg" class="text-sm"></p>
+</form>
+</div>
+<p class="text-sm text-slate-400"><a href="/" class="underline">Back to Pass or Cash</a></p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const say = (id, text, ok) => { const el = $(id); el.textContent = text; el.className = 'text-sm ' + (ok ? 'text-emerald-400' : 'text-rose-400'); };
+  const post = async (path, body) => {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+    return data;
+  };
+  const token = new URLSearchParams(location.search).get('token');
+  if (token) {
+    history.replaceState(null, '', '/reset'); // keep the token out of history and later referrers
+    $('token-form').classList.remove('hidden');
+    $('request-forms').classList.add('hidden');
+  }
+  $('token-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if ($('t-pw').value !== $('t-pw2').value) return say('t-msg', 'Passwords do not match.', false);
+    try {
+      await post('/api/reset', { token, password: $('t-pw').value });
+      e.target.querySelector('button').disabled = true;
+      say('t-msg', 'Password updated and all sessions signed out. You can log in now.', true);
+      setTimeout(() => { location.href = '/'; }, 2500);
+    } catch (err) { say('t-msg', err.message, false); }
+  });
+  $('email-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { const r = await post('/api/forgot', { identifier: $('e-id').value }); say('e-msg', r.message, true); }
+    catch (err) { say('e-msg', err.message, false); }
+  });
+  $('code-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const r = await post('/api/recover', { username: $('c-user').value, code: $('c-code').value, password: $('c-pw').value });
+      e.target.reset();
+      say('c-msg', `Password updated. ${r.codesLeft} recovery code${r.codesLeft === 1 ? '' : 's'} left. Log in with your new password.`, true);
+    } catch (err) { say('c-msg', err.message, false); }
+  });
+})();
+</script>
+</body></html>

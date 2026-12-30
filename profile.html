@@ -119,6 +119,7 @@ justify-between">
 <button id="p-match" class="match-btn px-6 py-3 rounded-xl font-extrabold disabled:opacity-40 disabled:cursor-not-allowed">Match</button>
 <button id="p-send" class="px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Send tokens</button>
 <button id="p-edit-toggle" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Edit page</button>
+<button id="p-settings" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Settings</button>
 </div>
 </div>
 <p id="p-bio" class="px-6 pb-6 text-slate-300 whitespace-pre-line"></p>
@@ -185,10 +186,12 @@ items-center justify-between text-sm text-slate-400">
 <div class="flex justify-between items-center"><h2 id="auth-title" class="text-xl font-bold">Sign up</h2><button type="button" data-close="auth-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
 <input id="auth-user" autocomplete="username" placeholder="Username" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
 <input id="auth-pass" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
+<input id="auth-email" type="email" autocomplete="email" placeholder="Email (optional, for password resets)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
 <label id="auth-adult-row" class="flex items-start gap-2 text-sm"><input id="auth-adult" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the <a href="/terms" class="underline">Terms</a>.</span></label>
 <p id="auth-error" class="text-rose-400 text-sm hidden"></p>
 <button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
 <p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
+<p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
 <p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join for $20 to start matching and get 50 tokens.</p>
 </form>
 </div>
@@ -215,11 +218,12 @@ items-center justify-between text-sm text-slate-400">
 </form>
 <p id="wallet-msg" class="text-sm hidden"></p>
 <div><p class="font-semibold mb-2">Activity</p><ul id="w-history" class="space-y-1 text-sm"></ul></div>
-<div class="flex justify-between text-sm"><a href="/#pricing" class="underline text-slate-400">Buy tokens</a><button id="billing-btn" class="hidden text-slate-400 underline">Manage membership</button><button id="logout-btn" class="text-slate-400 underline">Log out</button></div>
+<div class="flex justify-between text-sm"><a href="/#pricing" class="underline text-slate-400">Buy tokens</a><button id="settings-btn" class="text-slate-400 underline">Account settings</button><button id="billing-btn" class="hidden text-slate-400 underline">Manage membership</button><button id="logout-btn" class="text-slate-400 underline">Log out</button></div>
 </div>
 </div>
 <script src="/wallet.js"></script>
 <script src="/stripe-checkout.js"></script>
+<script src="/account.js"></script>
 <script src="/profile.js"></script>
 </body>
 </html>

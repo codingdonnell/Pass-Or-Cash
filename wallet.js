@@ -23,6 +23,8 @@ window.POC = window.POC || {};
     $('auth-switch').textContent = m === 'signup' ? 'Have an account? Log in' : 'New here? Sign up';
     $('auth-adult-row').classList.toggle('hidden', m !== 'signup');
     $('auth-bonus').classList.toggle('hidden', m !== 'signup');
+    $('auth-email')?.classList.toggle('hidden', m !== 'signup');
+    $('auth-forgot-row')?.classList.toggle('hidden', m !== 'login');
     $('auth-pass').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
     hide('auth-error');
   }
@@ -69,12 +71,15 @@ window.POC = window.POC || {};
   $('auth-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
+      const password = $('auth-pass').value, email = ($('auth-email')?.value || '').trim();
       await api(mode === 'signup' ? '/api/signup' : '/api/login', {
-        username: $('auth-user').value, password: $('auth-pass').value, adult: $('auth-adult').checked
+        username: $('auth-user').value, password, adult: $('auth-adult').checked, ...(mode === 'signup' ? { email } : {})
       });
-      if (mode === 'signup') localStorage.setItem('poc_age_ok', '1');
-      hide('auth-modal'); $('auth-pass').value = '';
+      const wasSignup = mode === 'signup';
+      if (wasSignup) localStorage.setItem('poc_age_ok', '1');
+      hide('auth-modal'); $('auth-pass').value = ''; if ($('auth-email')) $('auth-email').value = '';
       await POC.refresh();
+      if (wasSignup && !email) POC.offerRecovery?.(password); // no email: offer one-time recovery codes
     } catch (err) { $('auth-error').textContent = err.message; show('auth-error'); }
   });
   $('send-amt').addEventListener('input', () => {

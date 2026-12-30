@@ -86,6 +86,23 @@ async function init() {
       tokens INTEGER NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (email);
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT UNIQUE NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS migrations (
       name TEXT PRIMARY KEY,
       ran_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -123,22 +140,23 @@ function checkPassword(pw, stored) {
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 
-async function signup(username, password) {
+async function signup(username, password, email) {
   if (!USERNAME_RE.test(username || '')) throw new Error('Username must be 3-20 letters, numbers or _.');
-  if (!password || password.length < 8) throw new Error('Password must be at least 8 characters.');
+  checkNewPassword(password);
+  email = normalizeEmail(email);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const r = await client.query(
-      'INSERT INTO users (username, password_hash, tokens) VALUES ($1, $2, 0) RETURNING id',
-      [username, hashPassword(password)]
+      'INSERT INTO users (username, password_hash, tokens, email) VALUES ($1, $2, 0, $3) RETURNING id',
+      [username, hashPassword(password), email]
     );
     const id = r.rows[0].id;
     await client.query('COMMIT');
     return createSession(id);
   } catch (e) {
     await client.query('ROLLBACK');
-    if (e.code === '23505') throw new Error('That username is taken.');
+    if (e.code === '23505') throw new Error(/email/.test(e.constraint || e.detail || e.message || '') ? 'That email is already in use.' : 'That username is taken.');
     throw e;
   } finally { client.release(); }
 }
@@ -161,7 +179,7 @@ async function logout(token) { if (token) await pool.query('DELETE FROM sessions
 async function userFromToken(token) {
   if (!enabled || !token) return null;
   const r = await pool.query(
-    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned, u.avatar, u.member_status, u.stripe_customer_id,
+    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned, u.avatar, u.member_status, u.stripe_customer_id, u.email,
             (u.last_daily IS NULL OR u.last_daily < now() - interval '24 hours') AS daily_ready,
             u.last_daily + interval '24 hours' AS daily_next FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.created_at > now() - interval '30 days'`, [token]);
@@ -334,6 +352,137 @@ async function ownedFilters(userId) {
   return r.rows[0]?.filters || [];
 }
 
+// ---------- Account security ----------
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
+const RESET_TTL_MINUTES = 60;
+const RESETS_PER_HOUR = 3;
+const RECOVERY_CODE_COUNT = 8;
+const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+
+function checkNewPassword(pw) {
+  if (typeof pw !== 'string' || pw.length < 8) throw new Error('Password must be at least 8 characters.');
+  if (pw.length > 200) throw new Error('Password is too long.');
+}
+function normalizeEmail(email) {
+  email = String(email ?? '').trim().toLowerCase();
+  if (!email) return null;
+  if (email.length > 254 || !EMAIL_RE.test(email)) throw new Error('Enter a valid email address.');
+  return email;
+}
+
+async function setPasswordAndKillSessions(client, userId, newPassword, keepToken) {
+  await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(newPassword), userId]);
+  if (keepToken) await client.query('DELETE FROM sessions WHERE user_id = $1 AND token <> $2', [userId, keepToken]);
+  else await client.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+  // Any outstanding reset links stop working once the password changes.
+  await client.query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [userId]);
+}
+
+// Logged-in change: needs the current password; signs out every other session.
+async function changePassword(userId, current, next, keepToken) {
+  checkNewPassword(next);
+  const u = (await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId])).rows[0];
+  if (!u || !checkPassword(String(current || ''), u.password_hash)) throw new Error('Current password is wrong.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await setPasswordAndKillSessions(client, userId, next, keepToken);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+
+async function verifyPassword(userId, password) {
+  const u = (await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId])).rows[0];
+  if (!u || !checkPassword(String(password || ''), u.password_hash)) throw new Error('Password is wrong.');
+}
+
+async function setEmail(userId, email) {
+  email = normalizeEmail(email);
+  try {
+    await pool.query('UPDATE users SET email = $1 WHERE id = $2', [email, userId]);
+  } catch (e) {
+    if (e.code === '23505') throw new Error('That email is already in use.');
+    throw e;
+  }
+  return email;
+}
+
+// Forgot password. Returns { user, token } when a reset email should go out; null otherwise
+// (unknown account, no email, banned, or 3 requests already this hour). Callers must answer the same either way.
+async function createPasswordReset(identifier) {
+  identifier = String(identifier || '').trim();
+  if (!identifier) return null;
+  const byEmail = identifier.includes('@');
+  const r = await pool.query(
+    byEmail ? 'SELECT id, username, email, is_banned FROM users WHERE email = $1'
+            : 'SELECT id, username, email, is_banned FROM users WHERE lower(username) = lower($1)',
+    [byEmail ? identifier.toLowerCase() : identifier]);
+  const u = r.rows[0];
+  if (!u || !u.email || u.is_banned) return null;
+  const n = (await pool.query(
+    "SELECT count(*)::int AS n FROM password_resets WHERE user_id = $1 AND created_at > now() - interval '1 hour'", [u.id])).rows[0].n;
+  if (n >= RESETS_PER_HOUR) return null;
+  const token = crypto.randomBytes(32).toString('base64url');
+  await pool.query(
+    `INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '${RESET_TTL_MINUTES} minutes')`,
+    [u.id, sha256(token)]);
+  return { user: { id: u.id, username: u.username, email: u.email }, token };
+}
+
+async function resetPasswordWithToken(token, newPassword) {
+  checkNewPassword(newPassword);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const r = await client.query(
+      `UPDATE password_resets SET used_at = now()
+       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING user_id`, [sha256(String(token || ''))]);
+    if (!r.rows.length) throw new Error('This reset link is invalid or has expired. Request a new one.');
+    await setPasswordAndKillSessions(client, r.rows[0].user_id, newPassword);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+
+// Recovery codes: 8 one-time codes, shown once, stored as SHA-256. Generating a new set replaces the old one.
+const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function newCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+  const bytes = crypto.randomBytes(10);
+  let s = '';
+  for (const b of bytes) s += alphabet[b % 32];
+  return s.slice(0, 5) + '-' + s.slice(5);
+}
+async function generateRecoveryCodes(userId) {
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newCode);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM recovery_codes WHERE user_id = $1', [userId]);
+    for (const c of codes) await client.query('INSERT INTO recovery_codes (user_id, code_hash) VALUES ($1, $2)', [userId, sha256(normCode(c))]);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+  return codes;
+}
+async function recoveryCodesLeft(userId) {
+  return (await pool.query('SELECT count(*)::int AS n FROM recovery_codes WHERE user_id = $1 AND used_at IS NULL', [userId])).rows[0].n;
+}
+async function resetPasswordWithRecoveryCode(username, code, newPassword) {
+  checkNewPassword(newPassword);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const u = (await client.query('SELECT id, is_banned FROM users WHERE lower(username) = lower($1)', [String(username || '').trim()])).rows[0];
+    const r = u && !u.is_banned ? await client.query(
+      `UPDATE recovery_codes SET used_at = now() WHERE id = (
+         SELECT id FROM recovery_codes WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL LIMIT 1) RETURNING id`,
+      [u.id, sha256(normCode(code))]) : { rows: [] };
+    if (!r.rows.length) throw new Error('That username and recovery code do not match.');
+    await setPasswordAndKillSessions(client, u.id, newPassword);
+    await client.query('COMMIT');
+    return { codesLeft: await recoveryCodesLeft(u.id) };
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+
 async function memberStatus(userId) {
   const r = await pool.query('SELECT member_status FROM users WHERE id = $1', [userId]);
   return r.rows[0]?.member_status || 'none';
@@ -344,5 +493,7 @@ async function logReport(reporter, reported, reason) {
   await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1, $2, $3)', [reporter, reported, reason]);
 }
 
-module.exports = { enabled, pool, init, grandfatherMembers, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
+module.exports = { enabled, pool, init, grandfatherMembers,
+  changePassword, verifyPassword, setEmail, createPasswordReset, resetPasswordWithToken, generateRecoveryCodes,
+  recoveryCodesLeft, resetPasswordWithRecoveryCode, RESET_TTL_MINUTES, RESETS_PER_HOUR, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
   requestCashout, claimDaily, getProfile, updateProfile, addVideo, getVideo, deleteVideo, reportVideo, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, MAX_VIDEOS, logReport, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

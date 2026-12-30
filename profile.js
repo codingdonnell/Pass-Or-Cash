@@ -45,6 +45,7 @@
       match.classList.add('hidden');
       $('p-send').classList.add('hidden');
       $('p-edit-toggle').classList.remove('hidden');
+      $('p-settings')?.classList.remove('hidden');
       $('c-new').classList.remove('hidden');
     } else {
       match.disabled = !p.online;
@@ -98,6 +99,7 @@
   });
 
   // ----- Edit page -----
+  $('p-settings')?.addEventListener('click', () => POC.openSettings?.());
   $('p-edit-toggle').addEventListener('click', async () => {
     const box = $('p-edit');
     box.classList.toggle('hidden');

@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const db = require('./db');
 const stripePay = require('./stripe');
+const mailer = require('./mailer');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -13,10 +14,10 @@ const port = process.env.PORT || 3000;
 stripePay.mount(app, { db, notifyUser: (...a) => notifyUser(...a) });
 app.use(express.json());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
-for (const page of ['terms', 'privacy', 'refunds', 'guidelines']) {
+for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js']);
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -59,7 +60,7 @@ async function requireUser(req, res, next) {
 app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
-  setSession(res, await db.signup(String(req.body.username || '').trim(), String(req.body.password || '')));
+  setSession(res, await db.signup(String(req.body.username || '').trim(), String(req.body.password || ''), req.body.email));
   res.json({ ok: true });
 }));
 app.post('/api/login', needDb, wrap(async (req, res) => {
@@ -72,11 +73,12 @@ app.post('/api/logout', needDb, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
-  const { id, username, tokens, earned, daily_ready, daily_next, member_status, stripe_customer_id } = req.user;
+  const { id, username, tokens, earned, daily_ready, daily_next, member_status, stripe_customer_id, email } = req.user;
   const pack15Left = stripePay.enabled
     ? Math.max(0, stripePay.PRICES.pack15DailyLimit - await stripePay.store.pack15CountLast24h(id)) : null;
   res.json({ username, tokens, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
-    memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left });
+    memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
+    email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id) }); // private: only ever sent to the account owner
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
@@ -90,6 +92,60 @@ app.post('/api/daily', needDb, requireUser, wrap(async (req, res) => {
 }));
 app.post('/api/cashout', needDb, requireUser, wrap(async (req, res) => {
   res.json(await db.requestCashout(req.user.id, req.body.tokens));
+}));
+
+// ---------- Account security ----------
+// Simple in-memory fixed-window limiter (per process). Good enough for one Render instance.
+const hits = new Map();
+function limited(key, max, windowMs) {
+  const now = Date.now();
+  const h = hits.get(key);
+  if (!h || h.reset < now) { hits.set(key, { n: 1, reset: now + windowMs }); return false; }
+  h.n += 1;
+  return h.n > max;
+}
+setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.reset < now) hits.delete(k); }, 10 * 60 * 1000).unref();
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://passorcash.com').replace(/\/+$/, '');
+const FORGOT_MESSAGE = 'If that account has an email on file, we sent a link to reset your password. It works once, for 1 hour. No email on file? Use a recovery code instead.';
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+
+app.post('/api/account/password', needDb, requireUser, wrap(async (req, res) => {
+  await db.changePassword(req.user.id, req.body.current, String(req.body.next || ''), cookies(req)[SESSION_COOKIE]);
+  res.json({ ok: true });
+}));
+app.post('/api/account/email', needDb, requireUser, wrap(async (req, res) => {
+  res.json({ ok: true, email: await db.setEmail(req.user.id, req.body.email) });
+}));
+app.post('/api/account/recovery-codes', needDb, requireUser, wrap(async (req, res) => {
+  await db.verifyPassword(req.user.id, req.body.password);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ codes: await db.generateRecoveryCodes(req.user.id) });
+}));
+app.post('/api/forgot', needDb, async (req, res) => {
+  const ip = clientIp(req);
+  if (!limited('forgot-ip:' + ip, 20, 60 * 60 * 1000)) {
+    try {
+      const r = await db.createPasswordReset(req.body?.identifier);
+      if (r) {
+        const link = `${PUBLIC_URL}/reset?token=${encodeURIComponent(r.token)}`;
+        if (mailer.enabled) await mailer.sendPasswordReset(r.user.email, r.user.username, link);
+        else console.log(JSON.stringify({ event: 'password-reset-link', user: r.user.username, link })); // server log only
+      }
+    } catch (e) { console.error('forgot error:', e.message); }
+  }
+  res.json({ ok: true, message: FORGOT_MESSAGE }); // same answer whatever happened: no account enumeration
+});
+app.post('/api/reset', needDb, wrap(async (req, res) => {
+  if (limited('reset-ip:' + clientIp(req), 30, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+  await db.resetPasswordWithToken(req.body.token, String(req.body.password || ''));
+  res.json({ ok: true });
+}));
+app.post('/api/recover', needDb, wrap(async (req, res) => {
+  const name = String(req.body.username || '').trim().toLowerCase();
+  if (limited('recover-ip:' + clientIp(req), 20, 60 * 60 * 1000) || limited('recover-user:' + name, 10, 60 * 60 * 1000)) {
+    return res.status(429).json({ error: 'Too many attempts. Try again in an hour.' });
+  }
+  res.json({ ok: true, ...(await db.resetPasswordWithRecoveryCode(name, req.body.code, String(req.body.password || ''))) });
 }));
 
 // ---------- Profiles, clips, filters ----------
