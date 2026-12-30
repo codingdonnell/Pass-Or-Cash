@@ -90,10 +90,11 @@ justify-between">
 <span class="brand-mark" aria-hidden="true"></span>
 <span class="font-extrabold text-[15px] tracking-tight">Pass or Cash</span>
 </div>
-<nav class="hidden md:flex space-x-6 text-sm text-slate-300">
+<nav class="hidden md:flex md:space-x-4 lg:space-x-6 text-sm text-slate-300">
 <a href="/" class="hover:text-white transition">Home</a>
 <a href="/feed" class="hover:text-white transition">Viewing Room</a>
 <a href="/rooms" class="hover:text-white transition">Rooms</a>
+<a href="/find-friends" class="hover:text-white transition hidden lg:inline">Find friends</a>
 <a href="/challenges" class="hover:text-white transition">Challenges</a>
 <a href="/#pricing" class="hover:text-white transition">Pricing</a>
 </nav>
@@ -139,7 +140,7 @@ justify-between">
 </section>
 
 <section id="p-friends" class="mt-6 rounded-3xl border border-dark-700 bg-dark-800 p-6">
-<h2 class="text-xl font-bold mb-3">Friends <span id="p-friends-count" class="text-slate-400 font-normal text-base"></span></h2>
+<div class="flex items-center justify-between gap-3 mb-3"><h2 class="text-xl font-bold">Friends <span id="p-friends-count" class="text-slate-400 font-normal text-base"></span></h2><a id="p-find-friends" href="/find-friends" class="hidden text-sm font-semibold px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white whitespace-nowrap">Find friends</a></div>
 <ul id="p-friends-list" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2"></ul>
 <p id="p-friends-empty" class="hidden text-slate-500 text-sm">No friends yet.</p>
 </section>

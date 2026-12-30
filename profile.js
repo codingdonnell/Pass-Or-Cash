@@ -120,6 +120,7 @@ function POC_setAvatar(el, p) {
     const list = profile.friends || [];
     $('p-friends-count').textContent = `(${list.length})`;
     $('p-friends-empty').classList.toggle('hidden', list.length > 0);
+    $('p-find-friends')?.classList.toggle('hidden', !profile.isMe);
     $('p-friends-list').innerHTML = list.map((f) => `<li class="bg-dark-900 rounded-xl px-3 py-2">${userLink(f)}</li>`).join('');
   }
 

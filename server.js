@@ -14,6 +14,7 @@ const geo = require('./geo');
 const bans = require('./bans');
 const referrals = require('./referrals');
 const messages = require('./messages');
+const findFriends = require('./findfriends');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -25,11 +26,12 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
+app.get('/find-friends', (req, res) => res.sendFile(path.join(__dirname, 'find-friends.html')));
 app.get(['/messages', '/messages/:username'], (req, res) => res.sendFile(path.join(__dirname, 'messages.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -356,6 +358,14 @@ app.post('/api/friends/requests/:username/accept', needDb, requireUser, frAct, w
 }));
 app.post('/api/friends/requests/:username/decline', needDb, requireUser, frAct, wrap(async (req, res) => res.json(await posts.declineFriendRequest(req.user.id, req.params.username))));
 app.delete('/api/friends/requests/:username', needDb, requireUser, frAct, wrap(async (req, res) => res.json(await posts.cancelFriendRequest(req.user.id, req.params.username))));
+// Find friends: username search (prefix matches first, then contains) and "People you may know".
+app.get('/api/users/search', needDb, requireUser, wrap(async (req, res) => {
+  const q = findFriends.cleanQuery(req.query.q);
+  if (q.length < findFriends.SEARCH_MIN) return res.status(400).json({ error: `Type at least ${findFriends.SEARCH_MIN} characters.`, results: [] });
+  if (limited('user-search:' + req.user.id, 60, 60 * 1000)) return res.status(429).json({ error: 'Too many searches. Wait a moment and try again.' });
+  res.json({ q, results: await findFriends.search(req.user.id, q) });
+}));
+app.get('/api/friends/suggestions', needDb, requireUser, wrap(async (req, res) => res.json({ suggestions: await findFriends.suggestions(req.user.id) })));
 
 // Old clip URLs keep working: clips were moved into posts (public videos).
 app.post('/api/videos', needDb, requireUser, rawMedia, wrap(async (req, res) => handleUpload(req, res, 'public')));

@@ -322,6 +322,9 @@ async function init() {
   `);
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
+  // Find friends: username prefix search (lower(username) LIKE 'ab%') uses this index whatever the database collation.
+  try { await pool.query('CREATE INDEX IF NOT EXISTS users_username_pattern_idx ON users (lower(username) text_pattern_ops)'); }
+  catch (e) { console.warn('users_username_pattern_idx not created:', e.message.split('\n')[0]); }
   await grandfatherMembers();
   await migrateVideosToPosts();
 }

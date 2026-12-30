@@ -86,7 +86,7 @@ window.POC = window.POC || {};
       </form>
       <div id="st-invite" class="border-t border-dark-700 pt-4">${POC.inviteHtml ? POC.inviteHtml(me.referral) : ''}</div>
       <div class="space-y-2 border-t border-dark-700 pt-4">
-        <p class="font-semibold">Friends <span class="text-xs font-normal text-slate-400">(friends see each other's 🔒 locked posts; your friends list shows on your page)</span></p>
+        <div class="flex items-start justify-between gap-3"><p class="font-semibold">Friends <span class="text-xs font-normal text-slate-400">(friends see each other's 🔒 locked posts; your friends list shows on your page)</span></p><a id="st-find-friends" href="/find-friends" class="shrink-0 text-sm font-semibold px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white whitespace-nowrap">Find friends</a></div>
         <form id="st-fr-form" class="flex gap-2"><input id="st-fr-name" placeholder="$username" class="${input}" required><button class="px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg whitespace-nowrap">Send request</button></form>
         <p id="st-fr-msg" class="text-sm"></p>
         <div id="st-fr-in-box" class="hidden"><p class="text-sm font-semibold">Friend requests <span id="st-fr-badge" class="ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white"></span></p><ul id="st-fr-in" class="space-y-1 text-sm mt-1"></ul></div>
