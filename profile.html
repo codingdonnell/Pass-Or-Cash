@@ -79,6 +79,53 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 #p-avatar { border-color: var(--ac, #ff6fb5); box-shadow: 0 0 0 4px rgba(0,0,0,.25), 0 10px 40px var(--ac, #ff6fb5); }
 #p-name { color: var(--ac, #fff); }
 </style>
+<style>
+.chip { white-space: nowrap; padding: 6px 12px; border-radius: 999px; background: #47305e; color: #e6dcef; font-size: 13px; font-weight: 600; }
+.chip.on { background: linear-gradient(100deg, #ff6fb5, #ffb84d); color: #241438; }
+.scroll-x { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; } .scroll-x::-webkit-scrollbar { display: none; }
+.adult-wrap { position: relative; overflow: hidden; }
+.adult-wrap.covered img, .adult-wrap.covered video { filter: blur(28px) saturate(.6); transform: scale(1.1); }
+.adult-cover { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(20,10,35,.55); color: #fff; font-weight: 800; padding: 8px; z-index: 2; }
+.adult-wrap:not(.covered) .adult-cover { display: none; }
+.badge-top { background: linear-gradient(100deg, #ffcf64, #ff9f43); color: #241438; font-weight: 800; font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.badge-soft { background: rgba(255,255,255,.12); font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.modal-bg { position: fixed; inset: 0; z-index: 95; background: rgba(20,10,35,.85); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+/* ---- Seller storefront themes: every value comes from the validated theme (hex colors set as CSS variables, fixed class names) ---- */
+.store { --st-bg: #241438; --st-text: #fffaf2; --st-accent: #ff6fb5; --st-btn: #ff6fb5; --st-btn-text: #000; --st-radius: 12px; --st-font: Inter, sans-serif;
+  background: var(--st-bg); color: var(--st-text); font-family: var(--st-font); border-radius: 24px; overflow: hidden; position: relative; }
+.store .st-accent { color: var(--st-accent); }
+.store .st-btn { background: var(--st-btn); color: var(--st-btn-text); border-radius: var(--st-radius); font-weight: 800; }
+.store .st-muted { opacity: .75; }
+.store.shape-rounded { --st-radius: 12px; } .store.shape-pill { --st-radius: 999px; } .store.shape-square { --st-radius: 4px; } .store.shape-sharp { --st-radius: 0px; }
+.store .st-card { border-radius: calc(var(--st-radius) > 20px ? 20px : var(--st-radius)); border-radius: min(var(--st-radius), 20px); overflow: hidden; background: color-mix(in srgb, var(--st-text) 6%, var(--st-bg)); }
+.store.card-shadow .st-card { box-shadow: 0 14px 34px rgba(0,0,0,.28); }
+.store.card-outline .st-card { border: 2px solid color-mix(in srgb, var(--st-text) 28%, transparent); background: transparent; }
+.store.card-glass .st-card { background: color-mix(in srgb, var(--st-text) 10%, transparent); backdrop-filter: blur(10px); border: 1px solid color-mix(in srgb, var(--st-text) 18%, transparent); }
+.store.pat-dots { background-image: radial-gradient(color-mix(in srgb, var(--st-text) 14%, transparent) 1.5px, transparent 1.6px); background-size: 18px 18px; }
+.store.pat-stripes { background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--st-text) 7%, transparent) 0 10px, transparent 10px 22px); }
+.store.pat-confetti { background-image: radial-gradient(circle at 20% 30%, #ff6fb555 3px, transparent 4px), radial-gradient(circle at 70% 60%, #57d8ff55 3px, transparent 4px), radial-gradient(circle at 40% 80%, #ffcf6455 3px, transparent 4px), radial-gradient(circle at 85% 15%, #72e6a555 3px, transparent 4px); background-size: 90px 90px; }
+.store .st-banner { height: 150px; background-size: cover; background-position: center; }
+@media (min-width: 640px) { .store .st-banner { height: 210px; } }
+.store .st-logo { width: 84px; height: 84px; border-radius: 999px; border: 4px solid var(--st-bg); object-fit: cover; background: var(--st-bg); display: grid; place-items: center; font-size: 42px; margin-top: -42px; }
+.store .st-announce { background: var(--st-accent); color: var(--st-btn-text); font-weight: 800; text-align: center; padding: 6px 12px; font-size: 14px; }
+.store .st-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 768px) { .store .st-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.store.layout-list .st-grid { grid-template-columns: 1fr; } .store.layout-list .st-card { display: flex; } .store.layout-list .st-card .st-img { width: 120px; flex: none; aspect-ratio: 1; }
+.store.layout-big .st-grid { grid-template-columns: 1fr; } @media (min-width: 768px) { .store.layout-big .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.store .st-img { aspect-ratio: 1; background: rgba(0,0,0,.25); } .store .st-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.store .st-sticker { position: absolute; font-size: 30px; pointer-events: none; filter: drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
+.store.entrance .st-card { animation: stIn .5s ease-out both; }
+.store.entrance .st-card:nth-child(2) { animation-delay: .06s; } .store.entrance .st-card:nth-child(3) { animation-delay: .12s; } .store.entrance .st-card:nth-child(n+4) { animation-delay: .18s; }
+@keyframes stIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+.store .st-vibe { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--st-text) 12%, transparent); }
+.store .st-vibe .bars { display: inline-flex; gap: 2px; align-items: end; height: 12px; } .store .st-vibe .bars i { width: 3px; background: var(--st-accent); animation: stBar 1s infinite ease-in-out; }
+.store .st-vibe .bars i:nth-child(2) { animation-delay: .2s; } .store .st-vibe .bars i:nth-child(3) { animation-delay: .4s; }
+@keyframes stBar { 0%,100% { height: 4px; } 50% { height: 12px; } }
+@media (prefers-reduced-motion: reduce) { .store.entrance .st-card, .store .st-vibe .bars i { animation: none; } }
+.store .st-badge { font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--st-accent) 22%, transparent); color: var(--st-text); }
+.swatch { width: 30px; height: 30px; border-radius: 999px; border: 2px solid rgba(255,255,255,.25); }
+.swatch.on { outline: 3px solid #ffcf64; outline-offset: 2px; }
+</style>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -95,6 +142,7 @@ justify-between">
 <a href="/feed" class="hover:text-white transition">Viewing Room</a>
 <a href="/rooms" class="hover:text-white transition">Rooms</a>
 <a href="/live" class="hover:text-white transition">Live</a>
+<a href="/shop" class="hover:text-white transition">Shop</a>
 <a href="/find-friends" class="hover:text-white transition hidden lg:inline">Find friends</a>
 <a href="/challenges" class="hover:text-white transition">Challenges</a>
 <a href="/#pricing" class="hover:text-white transition hidden lg:inline">Pricing</a>
@@ -276,5 +324,8 @@ items-center justify-between text-sm text-slate-400">
 <script src="/notify.js"></script>
 <script src="/posts-ui.js"></script>
 <script src="/profile.js"></script>
+<script src="/shop-theme.js"></script>
+<script src="/shop-ui.js"></script>
+<script src="/shop-profile.js"></script>
 </body>
 </html>

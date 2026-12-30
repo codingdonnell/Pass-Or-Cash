@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex">
-<title>Admin · Accounts · Pass or Cash</title>
+<title>Admin · Pass or Cash</title>
 <style>
   body { margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: #241438; color: #fffaf2; }
   main { max-width: 640px; margin: 0 auto; padding: 32px 16px; }
@@ -22,12 +22,19 @@
   .status { margin-top: 14px; font-size: 15px; line-height: 1.6; }
   .err { color: #fda4af; }
   .ok { color: #6ee7b7; }
+  h2 { margin: 0 0 6px; font-size: 20px; }
+  .item { border-top: 1px solid rgba(255,219,154,.15); padding: 10px 0; font-size: 14px; }
+  .item:first-of-type { border-top: 0; }
+  .small { font-size: 12px; padding: 6px 10px; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #47305e; margin-left: 4px; }
+  .warn { background: #b45309; color: #fff; }
+  details summary { cursor: pointer; }
 </style>
 </head>
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="/">Home</a></p>
   <form id="find" class="card">
     <label for="user"><b>Username</b></label>
     <div class="row"><input id="user" type="text" placeholder="$username" autocomplete="off" required style="flex:1"><button class="go">Look up</button></div>
@@ -43,6 +50,16 @@
     </div>
     <p id="msg" class="status"></p>
   </div>
+
+  <h1 id="shop" style="margin-top:40px">Shop</h1>
+  <p class="muted">Approve new categories, review reported listings and sellers. Trusted sellers can hand off orders without tracking when the buyer also trusts them. Suspending selling hides all their listings, blocks new ones and holds their payouts.</p>
+  <div class="card"><h2>Trusted sellers</h2>
+    <div class="row"><input id="tr-user" type="text" placeholder="$username" autocomplete="off" style="flex:1"><button id="tr-add" class="go" type="button">Mark Trusted</button><button id="tr-remove" class="plain" type="button">Remove Trusted</button></div>
+    <p id="tr-list" class="status muted"></p></div>
+  <div class="card"><h2>Seller reports</h2><div id="sr-list" class="status">Loading…</div></div>
+  <div class="card"><h2>Pending categories</h2><div id="pc-list" class="status">Loading…</div></div>
+  <div class="card"><h2>Reported / hidden listings</h2><div id="hl-list" class="status">Loading…</div></div>
+  <p id="shop-msg" class="status"></p>
 </main>
 <script>
 (() => {
@@ -81,6 +98,56 @@
     try { show(await api('POST', `/api/admin/users/${encodeURIComponent(current.username)}/unban`)); $('msg').innerHTML = '<span class="ok">Unbanned.</span>'; }
     catch (err) { $('msg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
   });
+
+  // ---------- Shop admin ----------
+  const shopMsg = (t, ok) => { $('shop-msg').innerHTML = `<span class="${ok ? 'ok' : 'err'}">${esc(t)}</span>`; };
+  async function loadShop() {
+    let d;
+    try { d = await api('GET', '/api/admin/shop'); } catch (e) { $('sr-list').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+    $('tr-list').textContent = d.trusted.length ? 'Trusted: ' + d.trusted.map((u) => '$' + u).join(', ') : 'No Trusted sellers yet.';
+    $('pc-list').innerHTML = d.pendingCategories.map((c) => `<div class="item"><b>${esc(c.name)}</b> <span class="muted">by $${esc(c.proposedBy || '?')} · ${c.listings} listing(s)</span>
+      <div class="row"><button class="go small" data-cat="${c.id}" data-a="approve">Approve</button><button class="plain small" data-cat="${c.id}" data-a="reject">Reject</button></div></div>`).join('') || '<span class="muted">Nothing waiting.</span>';
+    $('hl-list').innerHTML = d.listings.map((l) => `<div class="item"><a href="/shop/item/${l.id}">#${l.id} ${esc(l.title)}</a> <span class="muted">by $${esc(l.seller)} · ${esc(l.category)} · ${l.reports} report(s)</span>
+      ${l.reportHidden ? '<span class="pill warn">hidden by reports</span>' : ''}${l.adminHidden ? '<span class="pill warn">hidden by you</span>' : ''}
+      <div class="row"><button class="ban small" data-lst="${l.id}" data-a="hide">Hide</button><button class="plain small" data-lst="${l.id}" data-a="restore">Restore & clear reports</button></div></div>`).join('') || '<span class="muted">No reported listings.</span>';
+    $('sr-list').innerHTML = d.sellerReports.map((g) => `<div class="item"><b><a href="/shop/${encodeURIComponent(g.username)}">$${esc(g.username)}</a></b>
+      <span class="pill">${g.open} open / ${g.total} total</span>${g.trusted ? '<span class="pill">Trusted</span>' : ''}${g.suspended ? '<span class="pill warn">selling suspended</span>' : ''}${g.banned ? '<span class="pill warn">banned</span>' : ''}${g.warnedAt ? '<span class="pill">warned</span>' : ''}
+      ${g.suspendedReason ? `<div class="muted">${esc(g.suspendedReason)}</div>` : ''}
+      <details><summary class="muted">Reports</summary>${g.reports.map((r) => `<div class="muted" style="margin:6px 0">${esc(new Date(r.at).toLocaleString())} · $${esc(r.reporter)} · <b>${esc(r.reasonText)}</b>${r.orderId ? ` · order #${r.orderId}` : ''}${r.listingId ? ` · <a href="/shop/item/${r.listingId}">listing #${r.listingId}</a>` : ''} · ${esc(r.status)}${r.details ? `<br>“${esc(r.details)}”` : ''}</div>`).join('')}</details>
+      <div class="row">
+        <button class="plain small" data-sel="${esc(g.username)}" data-a="dismiss">Dismiss</button>
+        <button class="plain small" data-sel="${esc(g.username)}" data-a="warn">Warn</button>
+        ${g.trusted ? `<button class="plain small" data-sel="${esc(g.username)}" data-a="untrust">Remove Trusted</button>` : ''}
+        ${g.suspended ? `<button class="go small" data-sel="${esc(g.username)}" data-a="unsuspend">Lift suspension</button>` : `<button class="ban small" data-sel="${esc(g.username)}" data-a="suspend">Suspend selling</button>`}
+        ${g.banned ? '' : `<button class="ban small" data-banuser="${esc(g.username)}">Ban account</button>`}
+      </div></div>`).join('') || '<span class="muted">No seller reports.</span>';
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-cat],[data-lst],[data-sel],[data-banuser]');
+    if (!b) return;
+    try {
+      if (b.dataset.cat) await api('POST', `/api/admin/shop/categories/${b.dataset.cat}/${b.dataset.a}`);
+      else if (b.dataset.lst) await api('POST', `/api/admin/shop/listings/${b.dataset.lst}/${b.dataset.a}`);
+      else if (b.dataset.sel) {
+        let body = {};
+        if (b.dataset.a === 'suspend') { const why = prompt('Reason (kept with the account):', 'Under review after reports'); if (why === null) return; body = { reason: why }; }
+        const r = await api('POST', `/api/admin/shop/sellers/${encodeURIComponent(b.dataset.sel)}/${b.dataset.a}`, body);
+        if (r.retriedPayouts) shopMsg(`${r.retriedPayouts} held payout(s) released.`, true);
+      } else if (b.dataset.banuser) {
+        if (!confirm(`Ban $${b.dataset.banuser}? They are logged out everywhere.`)) return;
+        await api('POST', `/api/admin/users/${encodeURIComponent(b.dataset.banuser)}/ban`, { permanent: false, reason: 'Shop: seller reports' });
+      }
+      shopMsg('Saved.', true);
+      loadShop();
+    } catch (err) { shopMsg(err.message, false); }
+  });
+  for (const [id, a] of [['tr-add', 'trust'], ['tr-remove', 'untrust']]) $(id).addEventListener('click', async () => {
+    const u = $('tr-user').value.trim().replace(/^\$/, '');
+    if (!u) return;
+    try { await api('POST', `/api/admin/shop/sellers/${encodeURIComponent(u)}/${a}`); shopMsg(a === 'trust' ? `$${u} is now a Trusted seller.` : `$${u} is no longer Trusted (affects new releases only).`, true); loadShop(); }
+    catch (err) { shopMsg(err.message, false); }
+  });
+  loadShop();
 })();
 </script>
 </body>

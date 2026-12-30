@@ -17,6 +17,8 @@ const messages = require('./messages');
 const findFriends = require('./findfriends');
 const live = require('./live');
 const sfu = require('./sfu');
+const shop = require('./shop');
+const shopRoutes = require('./shop-routes');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -747,6 +749,21 @@ app.post('/api/live/:id/report', needDb, requireUser, liveLimit('live-report', 3
 }));
 if (db.enabled) {
   setInterval(() => { live.sweep().catch((e) => console.error('live sweep failed:', e.message)); }, 15 * 1000).unref();
+}
+
+// ---------- Shop: marketplace for physical items (shop.js, shop-routes.js, stripe/shop.js) ----------
+shopRoutes.mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, isAdmin: (u) => challenges.isAdmin(u), notifyUser: (...a) => notifyUser(...a), stripePay, posts });
+stripePay.mountShop(app, { db, requireUser, limited, isMember, notifyUser: (...a) => notifyUser(...a) });
+if (db.enabled) {
+  // Weekly awards (each Monday, New York; idempotent per week), payout retries, and cleanup of unused uploads.
+  const shopJobs = () => {
+    shop.runWeeklyAwards().then((r) => { for (const p of r.paid) { console.log(JSON.stringify({ event: 'shop-award', ...p })); notifyUser(p.userId, { type: 'tokens-received' }); } })
+      .catch((e) => console.error('shop awards failed:', e.message));
+    shop.retryPendingPayouts().catch((e) => console.error('shop payout retry failed:', e.message));
+    shop.sweepDraftMedia().catch((e) => console.error('shop media sweep failed:', e.message));
+  };
+  setTimeout(shopJobs, 20 * 1000).unref();
+  setInterval(shopJobs, 60 * 60 * 1000).unref();
 }
 
 stripePay.mountCheckout(app, { db, requireUser });

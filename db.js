@@ -385,6 +385,163 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS live_blocks_user_idx ON live_blocks (user_id, until);
+    -- ---------- Shop (marketplace for physical items; see shop.js and stripe/shop.js) ----------
+    CREATE TABLE IF NOT EXISTS shop_sellers (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      stripe_connect_id TEXT UNIQUE,
+      charges_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      payouts_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      transfers_active BOOLEAN NOT NULL DEFAULT FALSE,
+      details_submitted BOOLEAN NOT NULL DEFAULT FALSE,
+      theme TEXT,
+      banner BYTEA,
+      banner_mime TEXT,
+      banner_ver INTEGER NOT NULL DEFAULT 0,
+      logo BYTEA,
+      logo_mime TEXT,
+      logo_ver INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS shop_listings (
+      id SERIAL PRIMARY KEY,
+      seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      price_cents INTEGER NOT NULL,
+      shipping_cents INTEGER NOT NULL DEFAULT 0,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      condition TEXT NOT NULL,
+      category TEXT NOT NULL,
+      proposed_category TEXT,
+      tags TEXT NOT NULL DEFAULT '[]',
+      ships_intl BOOLEAN NOT NULL DEFAULT FALSE,
+      attested BOOLEAN NOT NULL DEFAULT FALSE,
+      status TEXT NOT NULL DEFAULT 'active',
+      reports INTEGER NOT NULL DEFAULT 0,
+      report_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+      admin_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+      views INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS shop_listings_seller_idx ON shop_listings (seller_id, status);
+    CREATE TABLE IF NOT EXISTS shop_media (
+      id SERIAL PRIMARY KEY,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      listing_id INTEGER,
+      kind TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS shop_media_listing_idx ON shop_media (listing_id);
+    CREATE TABLE IF NOT EXISTS shop_categories (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      slug TEXT UNIQUE NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      proposed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      decided_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS shop_orders (
+      id SERIAL PRIMARY KEY,
+      order_ref TEXT UNIQUE NOT NULL,
+      stripe_session_id TEXT UNIQUE NOT NULL,
+      listing_id INTEGER NOT NULL,
+      seller_id INTEGER NOT NULL REFERENCES users(id),
+      buyer_id INTEGER NOT NULL REFERENCES users(id),
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      quantity INTEGER NOT NULL,
+      unit_cents INTEGER NOT NULL,
+      subtotal_cents INTEGER NOT NULL,
+      shipping_cents INTEGER NOT NULL,
+      total_cents INTEGER NOT NULL,
+      fee_bps INTEGER NOT NULL,
+      fee_cents INTEGER NOT NULL,
+      payout_cents INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'paid',
+      payout_status TEXT NOT NULL DEFAULT 'held',
+      payment_intent TEXT,
+      charge_id TEXT,
+      transfer_id TEXT,
+      transferred_at TIMESTAMPTZ,
+      payout_error TEXT,
+      refund_id TEXT,
+      refund_reason TEXT,
+      refunded_at TIMESTAMPTZ,
+      ship_name TEXT,
+      ship_address TEXT,
+      carrier TEXT,
+      carrier_other TEXT,
+      tracking TEXT UNIQUE,
+      shipped_at TIMESTAMPTZ,
+      delivered_at TIMESTAMPTZ,
+      oversold BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS shop_orders_buyer_idx ON shop_orders (buyer_id);
+    CREATE INDEX IF NOT EXISTS shop_orders_seller_idx ON shop_orders (seller_id);
+    CREATE TABLE IF NOT EXISTS shop_order_messages (
+      id SERIAL PRIMARY KEY,
+      order_id INTEGER NOT NULL REFERENCES shop_orders(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS shop_reports (
+      listing_id INTEGER NOT NULL REFERENCES shop_listings(id) ON DELETE CASCADE,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (listing_id, reporter_id)
+    );
+    CREATE TABLE IF NOT EXISTS shop_views (
+      kind TEXT NOT NULL,
+      target_id INTEGER NOT NULL,
+      seller_id INTEGER NOT NULL,
+      viewer_id INTEGER NOT NULL,
+      ny_day TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (kind, target_id, viewer_id, ny_day)
+    );
+    CREATE INDEX IF NOT EXISTS shop_views_seller_idx ON shop_views (seller_id, created_at);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_trusted BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_suspended BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_suspended_reason TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_suspended_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_warned_at TIMESTAMPTZ;
+    ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS buyer_trusted_at TIMESTAMPTZ;
+    ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS release_reason TEXT;
+    ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS released_by INTEGER;
+    ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS release_requested_at TIMESTAMPTZ;
+    CREATE TABLE IF NOT EXISTS shop_seller_reports (
+      id SERIAL PRIMARY KEY,
+      seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      order_id INTEGER,
+      listing_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'open',
+      action TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      resolved_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS shop_seller_reports_seller_idx ON shop_seller_reports (seller_id, created_at);
+    CREATE TABLE IF NOT EXISTS shop_awards (
+      week TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      user_id INTEGER,
+      listing_id INTEGER,
+      score INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (week, kind)
+    );
   `);
   await backfillCashoutFees();
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.

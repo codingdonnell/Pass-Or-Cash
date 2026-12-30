@@ -6,6 +6,7 @@ try { Stripe = require('stripe'); } catch (e) { console.warn('stripe package not
 
 const SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
 const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
+const CONNECT_WEBHOOK_SECRET = process.env.STRIPE_CONNECT_WEBHOOK_SECRET || ''; // Connect endpoint (account.updated)
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://passorcash.com').replace(/\/+$/, '');
 
 const client = Stripe && SECRET_KEY ? new Stripe(SECRET_KEY) : null;
@@ -20,7 +21,7 @@ const PRICES = {
   pack15DailyLimit: 2 // the $3 / 15-token pack: at most 2 per user per rolling 24 hours
 };
 
-function config() { return { enabled, client, WEBHOOK_SECRET, PUBLIC_URL, PRICES }; }
+function config() { return { enabled, client, WEBHOOK_SECRET, CONNECT_WEBHOOK_SECRET, PUBLIC_URL, PRICES }; }
 
 // Mount on the Express app. Call BEFORE app.use(express.json()) so the webhook gets the raw body.
 function mount(app, deps) {
@@ -30,6 +31,11 @@ function mount(app, deps) {
 function mountCheckout(app, deps) {
   require('./checkout').mount(app, { ...deps, stripe: config() });
 }
+// Marketplace payments (Connect onboarding, Buy now). Needs express.json(); deps add limited + isMember.
+function mountShop(app, deps) {
+  require('./shop').mount(app, { ...deps, stripe: config() });
+}
 
-module.exports = { enabled, client, PUBLIC_URL, PRICES, config, mount, mountCheckout,
+module.exports = { enabled, client, PUBLIC_URL, PRICES, config, mount, mountCheckout, mountShop,
+  sellingOpen: () => require('./shop').sellingOpen(config()),
   store: require('./store'), notifyReferral: (...a) => require('./webhook').notifyReferral(...a) };

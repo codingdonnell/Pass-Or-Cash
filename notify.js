@@ -67,6 +67,13 @@ window.POC = window.POC || {};
         window.dispatchEvent(new CustomEvent('poc:dm', { detail: msg }));
         if (msg.from) { POC.refresh?.(); if (!location.pathname.startsWith('/messages')) dmToast(msg); }
       }
+      // Shop: new sale / order updates / order messages / owner warning.
+      if (/^shop-/.test(msg.type)) {
+        window.dispatchEvent(new CustomEvent('poc:shop', { detail: msg }));
+        const text = msg.type === 'shop-sale' ? '🛍 New sale! Ship it and add tracking to get paid.' : msg.type === 'shop-message' ? `💬 $${msg.from} sent a message about an order`
+          : msg.type === 'shop-warning' ? msg.text : null;
+        if (text && POC.toast) POC.toast(text, msg.type !== 'shop-warning');
+      }
       if (msg.type === 'dm-read') { POC.refresh?.(); window.dispatchEvent(new CustomEvent('poc:dm-read')); }
     };
     ws.onclose = () => { if (!stopped) { setTimeout(connect, delay); delay = Math.min(delay * 2, 60000); } };

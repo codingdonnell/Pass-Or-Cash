@@ -3,6 +3,7 @@ const express = require('express');
 const store = require('./store');
 const mailer = require('../mailer');
 const referrals = require('../referrals');
+const shopPay = require('./shop');
 
 // Tell the referrer their friend joined (only when they actually got the bonus).
 function notifyReferral(ref, notifyUser) {
@@ -15,6 +16,9 @@ function notifyReferral(ref, notifyUser) {
 
 async function handleEvent(event, { db, notifyUser, stripe }) {
   const obj = event.data.object;
+  // Marketplace events (shop orders, Connect accounts, refunds, disputes) are handled in stripe/shop.js.
+  const shopResult = await shopPay.handleEvent(event, { stripe, notifyUser });
+  if (shopResult !== null) return shopResult;
   switch (event.type) {
     case 'checkout.session.completed': {
       const paid = obj.payment_status === 'paid' || (obj.mode === 'subscription' && obj.status === 'complete');
@@ -68,23 +72,28 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
 
 function mount(app, deps) {
   const { stripe, db } = deps;
-  app.post('/api/stripe/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
-    if (!stripe.enabled || !stripe.WEBHOOK_SECRET || !db.enabled) return res.status(503).json({ error: 'Payments are not set up.' });
+  // Two endpoints, same handler: the platform endpoint (STRIPE_WEBHOOK_SECRET) and the Connect endpoint for events from
+  // sellers' connected accounts such as account.updated (STRIPE_CONNECT_WEBHOOK_SECRET; falls back to the platform secret).
+  const endpoint = (path, secretOf) => app.post(path, express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
+    const secret = secretOf();
+    if (!stripe.enabled || !secret || !db.enabled) return res.status(503).json({ error: 'Payments are not set up.' });
     let event;
     try {
-      event = stripe.client.webhooks.constructEvent(req.body, req.headers['stripe-signature'], stripe.WEBHOOK_SECRET);
+      event = stripe.client.webhooks.constructEvent(req.body, req.headers['stripe-signature'], secret);
     } catch (e) {
       return res.status(400).json({ error: 'Bad signature.' });
     }
     try {
       const result = await handleEvent(event, deps);
-      console.log(JSON.stringify({ event: 'stripe', type: event.type, id: event.id, result }));
+      console.log(JSON.stringify({ event: 'stripe', type: event.type, id: event.id, account: event.account || undefined, result }));
       res.json({ received: true });
     } catch (e) {
       console.error('stripe webhook error:', event.type, e.message);
       res.status(500).json({ error: 'Webhook handling failed.' }); // Stripe retries
     }
   });
+  endpoint('/api/stripe/webhook', () => stripe.WEBHOOK_SECRET);
+  endpoint('/api/stripe/connect-webhook', () => stripe.CONNECT_WEBHOOK_SECRET || stripe.WEBHOOK_SECRET);
 }
 
 module.exports = { mount, handleEvent, notifyReferral };
