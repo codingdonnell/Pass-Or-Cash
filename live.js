@@ -329,4 +329,4 @@ async function sweep() {
 module.exports = { limits, TITLE_MAX, CATEGORIES, MAX_MS, HOST_GONE_MS, VIEWER_TTL_MS, VIEWER_MIN_MS, REWARD_MS, REWARD_VIEWERS, REWARD_TOKENS,
   REPORTS_TO_END, BLOCK_MS, CHAT_MAX, TIP_PRESETS, clock, shapeUser, getStream, activeStreamOf, blockedUntil, isKicked, watchers, qualifiedViewers,
   progress, list, goLive, hostSession, hostPublish, hostHeartbeat, maybeReward, endStream, endForHost, kick, watchSession, watchSubscribe,
-  watchAnswer, viewerHeartbeat, report, chat, reportChat, pushEvent, eventsAfter, sweep };
+  watchAnswer, viewerHeartbeat, report, chat, reportChat, pushEvent, eventsAfter, sweep, cleanTitle };

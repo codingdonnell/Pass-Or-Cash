@@ -22,7 +22,9 @@ function mount(app, { requireUser, requireAdmin, viewer, limited, isAdmin }) {
     res.json(await comments.list(id(req), me ? me.id : null, { admin: isAdmin(me) }));
   }));
   app.post('/api/posts/:id/comments', needDb, requireUser, joined('comment'), rate('comment-burst', 10, 60 * 1000), wrap(async (req, res) => {
-    res.json(await comments.create(req.user.id, id(req), { text: req.body?.text, parentId: req.body?.parentId }));
+    const c = await comments.create(req.user.id, id(req), { text: req.body?.text, parentId: req.body?.parentId });
+    if (c && c.comment) require('./explore').indexComment(c.comment.id).catch(() => {}); // wave 2: #hashtags in comments
+    res.json(c);
   }));
   app.put('/api/posts/:id/comments-off', needDb, requireUser, wrap(async (req, res) => res.json(await comments.setCommentsOff(req.user.id, id(req), !!req.body?.off))));
   app.delete('/api/comments/:id', needDb, requireUser, wrap(async (req, res) => res.json(await comments.remove(req.user.id, id(req), { admin: isAdmin(req.user) }))));

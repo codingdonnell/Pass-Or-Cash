@@ -759,6 +759,89 @@ async function init() {
     );
     CREATE INDEX IF NOT EXISTS reposts_user_idx ON reposts (user_id, created_at);
   `);
+  // Wave 2: stories (24 h, close friends), hashtags, polls, scheduled lives, duets / stitches.
+  await pool.query(`
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS duets_allowed BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS remix_of INTEGER;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS remix_kind TEXT;
+    CREATE TABLE IF NOT EXISTS stories (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      duration_ms INTEGER,
+      overlay TEXT NOT NULL DEFAULT '[]',
+      audience TEXT NOT NULL DEFAULT 'all',
+      view_count INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS stories_user_idx ON stories (user_id, expires_at);
+    CREATE TABLE IF NOT EXISTS story_views (
+      story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reaction TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (story_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS close_friends (
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      friend_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (owner_id, friend_id)
+    );
+    CREATE TABLE IF NOT EXISTS hashtags (
+      tag TEXT NOT NULL,
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      comment_id INTEGER NOT NULL DEFAULT 0,
+      user_id INTEGER NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (tag, post_id, comment_id)
+    );
+    CREATE INDEX IF NOT EXISTS hashtags_time_idx ON hashtags (created_at);
+    CREATE TABLE IF NOT EXISTS polls (
+      id SERIAL PRIMARY KEY,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+      story_id INTEGER REFERENCES stories(id) ON DELETE CASCADE,
+      question TEXT NOT NULL,
+      options TEXT NOT NULL,
+      ends_at TIMESTAMPTZ NOT NULL,
+      ended_notified BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS poll_votes (
+      poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      choice INTEGER NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (poll_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS live_schedules (
+      id SERIAL PRIMARY KEY,
+      host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      category TEXT,
+      starts_at TIMESTAMPTZ NOT NULL,
+      cover BYTEA,
+      cover_mime TEXT,
+      cover_ver INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'scheduled',
+      stream_id INTEGER,
+      reminded_15 BOOLEAN NOT NULL DEFAULT FALSE,
+      reminded_start BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS live_schedules_time_idx ON live_schedules (status, starts_at);
+    CREATE TABLE IF NOT EXISTS live_reminders (
+      schedule_id INTEGER NOT NULL REFERENCES live_schedules(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (schedule_id, user_id)
+    );
+  `);
   await backfillCashoutFees();
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");

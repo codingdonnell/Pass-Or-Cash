@@ -18,14 +18,17 @@ const GROUPS = {
   tips:            { label: 'Tips and tokens you receive', types: ['tip'] },
   unlocks:         { label: 'Unlocks of your paid posts', types: ['unlock'] },
   friend_requests: { label: 'Friend requests', types: ['friend_request', 'friend_accept'] },
-  live:            { label: 'Someone you follow went live', types: ['live'] },
+  live:            { label: 'Someone you follow went live, and live reminders', types: ['live', 'live_reminder'] },
+  stories:         { label: 'Reactions to your stories', types: ['story_reaction'] },
+  polls:           { label: 'Your polls ended', types: ['poll_end'] },
+  remixes:         { label: 'Duets and stitches of your reels', types: ['remix'] },
   challenges:      { label: 'Challenges completed', types: ['challenge'] },
   cashouts:        { label: 'Cash-out updates', types: ['cashout'] },
   orders:          { label: 'Shop order updates', types: ['order'] }
 };
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, x]) => x.types.map((t) => [t, g])));
 const ICON = { like: '❤️', comment_like: '❤️', comment: '💬', reply: '↩️', mention: '@', follow: '➕', follow_request: '🔐', follow_accept: '✅', repost: '↻',
-  tip: '🪙', unlock: '💰', friend_request: '👋', friend_accept: '🤝', live: '🔴', challenge: '🏆', cashout: '💵', order: '🛍' };
+  tip: '🪙', unlock: '💰', friend_request: '👋', friend_accept: '🤝', live: '🔴', live_reminder: '⏰', story_reaction: '✨', poll_end: '📊', remix: '🎭', challenge: '🏆', cashout: '💵', order: '🛍' };
 const KEEP = 300; // newest notifications kept per player
 const PAGE = 30;
 

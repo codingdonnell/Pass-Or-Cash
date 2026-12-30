@@ -26,6 +26,8 @@ const notifications = require('./notifications'); // wave 1: bell + Web Push
 const social = require('./social');
 const push = require('./push');
 const access = require('./access');
+const explore = require('./explore'); // wave 2
+const schedule = require('./schedule');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -45,12 +47,13 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js', '/stories-ui.js', '/wave2-ui.js', '/explore-ui.js', '/duet-ui.js']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.get('/reels', (req, res) => res.sendFile(path.join(__dirname, 'reels.html')));
+app.get(['/explore', '/explore/tags/:tag'], (req, res) => res.sendFile(path.join(__dirname, 'explore.html'))); // wave 2 search & explore
 app.get('/find-friends', (req, res) => res.sendFile(path.join(__dirname, 'find-friends.html')));
 app.get('/pricing', (req, res) => res.redirect(301, '/#pricing'));
 app.get('/advertise', (req, res) => res.sendFile(path.join(__dirname, 'advertise.html')));
@@ -368,9 +371,16 @@ async function handleUpload(req, res, visibility) {
   const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience, key, price,
     postType: String(req.headers['x-post-type'] || '').toLowerCase(), title: hdr(req, 'x-title'),
     rightsConfirmed: req.headers['x-music-rights'], contentConfirmed: req.headers['x-content-confirm'],
-    durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null, origin: String(req.headers['x-origin'] || '').toLowerCase() });
+    durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null, origin: String(req.headers['x-origin'] || '').toLowerCase(),
+    // Wave 2: duets / stitches (X-Remix-Of = the original reel's id, X-Remix-Kind = duet | stitch) and the owner's toggle.
+    remixOf: req.headers['x-remix-of'] || null, remixKind: req.headers['x-remix-kind'] || null, duetsAllowed: req.headers['x-duets-allowed'] });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
   social.notifyPostMentions(req.user.id, r.id).catch(() => {});
+  explore.indexPost(r.id).catch(() => {});
+  if (r.remix) {
+    notifications.notify(r.remix.creatorId, 'remix', { actorId: req.user.id, postId: r.id, text: `made a ${r.remix.kind} with your reel`, link: `/reels?r=${r.id}`, dedupe: `remix:${r.id}` });
+    delete r.remix.creatorId;
+  }
   res.json(r);
 }
 const rawMediaSmall = express.raw({ type: ['image/*', 'video/*', 'audio/*', 'application/octet-stream'], limit: '16mb' });
@@ -396,6 +406,7 @@ app.post('/api/posts/link', needDb, requireUser, postWrap(async (req, res) => {
   const b = req.body || {};
   const lp = await posts.createLinkPost(req.user.id, { url: b.url, caption: b.caption, visibility: b.visibility, audience: b.audience, key: b.key });
   social.notifyPostMentions(req.user.id, lp.id).catch(() => {});
+  explore.indexPost(lp.id).catch(() => {});
   res.json(lp);
 }));
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
@@ -899,6 +910,7 @@ app.post('/api/live', needDb, liveOn, requireUser, liveLimit('live-go', 10, 60 *
   if (tiers.locked(req.user, 'goLive')) return res.status(403).json(tiers.upgradeError('goLive'));
   const lr = await live.goLive(req.user, req.body || {});
   if (lr.id && !lr.resumed) notifyFollowersLive(req.user, lr.id).catch(() => {});
+  if (lr.id && !lr.resumed) schedule.onGoLive(req.user.id, lr.id, notifications).catch((e) => console.error('schedule link failed:', e.message));
   res.json(lr);
 }));
 app.get('/api/live/:id', needDb, liveWrap(async (req, res) => {
@@ -984,6 +996,9 @@ shopRoutes.mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember
 stripePay.mountShop(app, { db, requireUser, limited, isMember, notifyUser: (...a) => notifyFromStripe(...a) });
 // Wave 1 social: comments, follows, blocks, mentions, saved, reposts, notifications, Web Push.
 require('./social-routes').mount(app, { requireUser, requireAdmin, viewer, limited, isAdmin: (u) => challenges.isAdmin(u) });
+// Wave 2: stories, search & explore, polls, scheduled lives, duets / stitches.
+require('./wave2-routes').mount(app, { requireUser, viewer, limited, isAdmin: (u) => challenges.isAdmin(u), notifyUser: (...a) => notifyUser(...a), publicUrl: PUBLIC_URL });
+require('./wave2-routes').startJobs();
 // ---------- Paid advertising: seller boosts + sponsor banners (ads.js) ----------
 require('./ads').mount(app, { db, requireUser, requireAdmin, viewer, limited, stripePay, clientIp });
 require('./advertise').mount(app, { db, requireAdmin, viewer, limited, stripePay, clientIp });

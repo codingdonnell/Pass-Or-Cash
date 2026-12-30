@@ -405,6 +405,57 @@ function linkView(m) {
   return { url: m.url, host: m.host, title: m.title, description: m.description, image: m.image, siteName: m.siteName, embed: m.embed || null };
 }
 
+// ---------- Wave 2: media storage used (posts + stories), duets / stitches, poll posts ----------
+async function mediaUsed(client = pool()) {
+  const a = Number((await client.query('SELECT COALESCE(sum(size), 0)::bigint AS b FROM posts')).rows[0].b);
+  let b = 0;
+  try { b = Number((await client.query('SELECT COALESCE(sum(size), 0)::bigint AS b FROM stories')).rows[0].b); } catch { /* table not there yet */ }
+  return a + b;
+}
+const REMIX_KINDS = ['duet', 'stitch'];
+// The reel a duet / stitch is made from: public, free, duets allowed by its owner, a visible (not private) account,
+// and nobody in a block. Returns { id, user_id, username, kind }.
+async function remixSource(userId, postId, kind) {
+  kind = String(kind || '').toLowerCase();
+  if (!REMIX_KINDS.includes(kind)) throw new Error('Pick Duet or Stitch.');
+  const id = parseInt(postId, 10) || 0;
+  const r = await pool().query(`SELECT p.id, p.user_id, p.kind, p.visibility, p.price, p.removed, p.duets_allowed, u.username, u.is_banned, u.private_account
+    FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = $1`, [id]);
+  const p = r.rows[0];
+  if (!p || p.removed || p.is_banned || p.kind !== 'reel') throw notFound();
+  if (await access.isBlocked(p.user_id, userId)) throw notFound();
+  if (p.price > 0) throw Object.assign(new Error("Paid reels can't be dueted or stitched."), { status: 403 });
+  if (p.visibility !== 'public' || p.private_account) throw Object.assign(new Error('Only public reels can be dueted or stitched.'), { status: 403 });
+  if (!p.duets_allowed) throw Object.assign(new Error(`$${p.username} turned off duets and stitches for this reel.`), { status: 403 });
+  return { id: p.id, user_id: p.user_id, username: p.username, kind };
+}
+async function setDuetsAllowed(ownerId, postId, allowed) {
+  const r = await pool().query("UPDATE posts SET duets_allowed = $3 WHERE id = $1 AND user_id = $2 AND kind = 'reel' AND NOT removed RETURNING id, duets_allowed", [postId, ownerId, !!allowed]);
+  if (!r.rows[0]) throw notFound();
+  return { id: r.rows[0].id, duetsAllowed: r.rows[0].duets_allowed };
+}
+// Poll posts: kind 'poll', the question is the caption; options + end time live in polls (polls.js). No media, so they
+// don't count toward the beta post cap; no post reward (like links); up to 20 a day.
+const POLL_POSTS_PER_DAY = 20;
+async function createPollPost(userId, { question, options, days, visibility, audience } = {}, polls) {
+  const q = polls.cleanPoll({ question, options, days });
+  visibility = ['public', 'locked', 'private'].includes(visibility) ? visibility : 'public';
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const recent = (await pool().query("SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND kind = 'poll' AND created_at > $2", [userId, since])).rows[0].n;
+  if (recent >= POLL_POSTS_PER_DAY) throw Object.assign(new Error(`You can post up to ${POLL_POSTS_PER_DAY} polls a day. Try again tomorrow.`), { status: 429 });
+  return tx(async (client) => {
+    const audienceIds = visibility === 'private' ? await resolveAudience(client, userId, audience) : null;
+    const r = await client.query(
+      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility) VALUES ($1, 'poll', $2, 'application/x-poll', 0, $3, $4) RETURNING id`,
+      [userId, q.question, Buffer.alloc(0), visibility]);
+    const id = r.rows[0].id;
+    if (audienceIds) await setAudienceRows(client, id, audienceIds);
+    const pollId = (await client.query('INSERT INTO polls (owner_id, post_id, question, options, ends_at) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [userId, id, q.question, JSON.stringify(q.options), q.endsAt])).rows[0].id;
+    return { id, kind: 'poll', visibility, pollId, endsAt: q.endsAt, reward: 0, rewardNote: 'Polls earn no post reward.', ...(audienceIds ? { audienceCount: audienceIds.length } : {}) };
+  });
+}
+
 function replayDuration(buf, clientMs) {
   const fromFile = media.videoDurationMs(buf);
   const c = Number(clientMs);
@@ -416,8 +467,14 @@ function replayDuration(buf, clientMs) {
   return ms;
 }
 
-async function createPost(userId, buf, { caption, visibility, audience, key, postType, title, rightsConfirmed, price, contentConfirmed, durationMs, origin } = {}) {
+async function createPost(userId, buf, { caption, visibility, audience, key, postType, title, rightsConfirmed, price, contentConfirmed, durationMs, origin, remixOf, remixKind, duetsAllowed } = {}) {
   if (postType === 'link') throw new Error('Share links with POST /api/posts/link.');
+  // Wave 2 duets / stitches: a reel made from another public reel (checked before the upload is stored).
+  let remix = null;
+  if (remixOf != null && String(remixOf) !== '') {
+    if (postType !== 'reel') throw new Error('Duets and stitches are reels.');
+    remix = await remixSource(userId, remixOf, remixKind);
+  }
   const asMusic = postType === 'music', asReel = postType === 'reel', asReplay = postType === 'replay';
   const up = media.prepareUpload(buf, { asMusic, asReel, asReplay });
   const duration = up.kind === 'reel' ? reelDuration(up.data, durationMs) : asReplay ? replayDuration(up.data, durationMs) : null;
@@ -442,7 +499,7 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
   return tx(async (client) => {
     const audienceIds = visibility === 'private' ? await resolveAudience(client, userId, audience) : null;
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]); // serialize this user's posts
-    const n = (await client.query("SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed AND kind <> 'link'", [userId])).rows[0].n;
+    const n = (await client.query("SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed AND kind <> 'link' AND kind <> 'poll'", [userId])).rows[0].n;
     if (n >= MAX_POSTS) throw new Error(`You can have up to ${MAX_POSTS} posts during the beta. Delete one first.`);
     const firstPost = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1', [userId])).rows[0].n === 0;
     if (asReplay) {
@@ -451,7 +508,7 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
     }
     const mcap = mediaStorageCap();
     if (mcap) {
-      const used = Number((await client.query('SELECT COALESCE(sum(size), 0)::bigint AS b FROM posts')).rows[0].b);
+      const used = await mediaUsed(client);
       if (used + up.data.length > mcap) throw Object.assign(new Error('Media storage is full during the beta. Try again later.'), { status: 507 });
     }
     if (up.kind === 'reel') {
@@ -464,9 +521,10 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
       }
     }
     const r = await client.query(
-      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version, title, rights_confirmed, price, content_confirmed, duration_ms, origin)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility, postKey, postKey ? 1 : 0, title, up.kind === 'music', price, price > 0, duration, origin]);
+      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version, title, rights_confirmed, price, content_confirmed, duration_ms, origin, remix_of, remix_kind, duets_allowed)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility, postKey, postKey ? 1 : 0, title, up.kind === 'music', price, price > 0, duration, origin,
+        remix ? remix.id : null, remix ? remix.kind : null, duetsAllowed === undefined || duetsAllowed === null || duetsAllowed === '' ? true : yes(duetsAllowed)]);
     const id = r.rows[0].id;
     if (audienceIds) await setAudienceRows(client, id, audienceIds);
     let reward = 0, rewardNote = visibility === 'locked' ? 'Friends-only posts earn no reward.' : visibility === 'private' ? 'Private posts earn no reward.'
@@ -477,7 +535,7 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
         await client.query('UPDATE posts SET reward_halves = $1 WHERE id = $2', [reward, id]);
       } else rewardNote = `Reward limit reached (${REWARDED_POSTS_PER_DAY} rewarded posts per 24 hours).`;
     }
-    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(firstPost ? { firstPost: true } : {}), ...(origin ? { origin } : {}), ...(duration != null ? { durationMs: duration } : {}), ...(title ? { title } : {}), ...(price ? { price } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
+    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(remix ? { remix: { kind: remix.kind, of: remix.id, creatorId: remix.user_id, username: remix.username } } : {}), ...(firstPost ? { firstPost: true } : {}), ...(origin ? { origin } : {}), ...(duration != null ? { durationMs: duration } : {}), ...(title ? { title } : {}), ...(price ? { price } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
   });
 }
 
@@ -646,7 +704,7 @@ async function getPostMedia(id, viewerId, opts = {}) {
   }
   if (!(await canView(meta, viewerId, opts))) return { status: 403 };
   const d = (await pool().query('SELECT data, kind FROM posts WHERE id = $1', [id])).rows[0];
-  if (!d || d.kind === 'link') return { status: 404 }; // link posts have no media of their own
+  if (!d || d.kind === 'link' || d.kind === 'poll') return { status: 404 }; // link and poll posts have no media of their own
   return { status: 200, post: { ...meta, data: d.data } };
 }
 
@@ -686,7 +744,7 @@ async function react(userId, postId, reaction) {
     const row = (await client.query('SELECT reaction, applied_halves FROM post_reactions WHERE post_id = $1 AND user_id = $2', [postId, userId])).rows[0];
     const prev = row ? row.reaction : null;
     let applied = row ? row.applied_halves : 0;
-    const diff = (p.kind === 'link' ? 0 : target) - applied; // shared links: likes count, but move no reward tokens
+    const diff = (p.kind === 'link' || p.kind === 'poll' ? 0 : target) - applied; // shared links and polls: likes count, but move no reward tokens
     if (diff > 0) applied += await creditReward(client, p.user_id, diff, next === 'like' ? 'like_reward' : 'dislike_reversal');
     else if (diff < 0) applied -= await debitReward(client, p.user_id, -diff, next === 'dislike' ? 'dislike_penalty' : 'reward_reversal');
     if (row) await client.query('UPDATE post_reactions SET reaction = $1, applied_halves = $2, updated_at = now() WHERE post_id = $3 AND user_id = $4', [next, applied, postId, userId]);
@@ -730,7 +788,7 @@ async function reportPost(reporterId, postId, reason) {
 const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at, p.post_key, p.key_version,
   p.title, p.price, p.sales_paused, p.review_status, p.sale_count, p.sale_cash, p.sale_reward, p.cover_ver, p.preview_ver,
   (p.cover IS NOT NULL) AS has_cover, (p.preview IS NOT NULL) AS has_preview, p.view_count, p.duration_ms, p.origin, p.link_meta,
-  p.comment_count, p.comments_off, p.repost_count, u.private_account,
+  p.comment_count, p.comments_off, p.repost_count, u.private_account, p.duets_allowed, p.remix_of, p.remix_kind,
   u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo`;
 
 async function myReactions(viewerId, ids) {
@@ -755,6 +813,9 @@ function shape(p, { visible, mine, myReaction, audienceCount, unlocks, bought, a
   const base = { id: p.id, kind: p.kind, visibility: p.visibility, created_at: p.created_at, mine,
     ...(p.kind === 'music' && (visible || paid) ? { title: p.title } : {}),
     ...(p.kind === 'reel' && (visible || paid) ? { reel: true, views: p.view_count || 0, durationMs: p.duration_ms ?? null } : {}),
+    // Wave 2 duets / stitches: who may remix this reel, and the reel a remix credits.
+    ...(p.kind === 'reel' && visible ? { duetsAllowed: p.duets_allowed !== false, canRemix: p.duets_allowed !== false && p.visibility === 'public' && !paid && !p.private_account } : {}),
+    ...(p.remix_of && visible ? { remix: { kind: p.remix_kind, of: p.remix_of } } : {}),
     ...(p.origin === 'live' ? { origin: 'live', ...(p.kind === 'video' && p.duration_ms != null ? { durationMs: p.duration_ms } : {}) } : {}),
     // Paid posts: price and status for everyone; sales and tokens earned only for the creator (and admins).
     ...(paid ? { paid: true, price: p.price, salesPaused: !!p.sales_paused, purchased: !!bought } : {}),
@@ -768,6 +829,9 @@ function shape(p, { visible, mine, myReaction, audienceCount, unlocks, bought, a
   // Wave 1 social: comment count / comments off, reposts (public posts only can be reposted).
   Object.assign(base, { commentCount: p.comment_count || 0, commentsOff: !!p.comments_off, repostCount: p.repost_count || 0,
     canRepost: p.visibility === 'public' && !mine && !p.private_account });
+  if (p.kind === 'poll') { // the poll itself (options, votes) is attached by decorate()
+    return { ...base, locked: false, caption: p.caption, media: null, likes: p.like_count, dislikes: p.dislike_count, myReaction: myReaction || null, canReact: p.visibility === 'public' && !mine };
+  }
   if (p.kind === 'link') {
     let m = null; try { m = JSON.parse(p.link_meta || 'null'); } catch {}
     return { ...base, locked: false, caption: p.caption, media: null, link: linkView(m),
@@ -835,6 +899,7 @@ async function decorate(viewerId, list) {
     fol = new Map(r.rows.map((x) => [x.n, x.status === 'active' ? 'following' : 'requested']));
   }
   for (const p of list) if (!p.mine) p.author.follow = fol.get(p.author.username.toLowerCase()) || 'none';
+  await decorateWave2(viewerId, list);
   if (!viewerId || !ids.length) return list;
   const ph = ids.map((_, i) => '$' + (i + 2)).join(',');
   const [sv, rp] = await Promise.all([
@@ -843,6 +908,24 @@ async function decorate(viewerId, list) {
   const saved = new Set(sv.rows.map((x) => x.post_id)), rep = new Set(rp.rows.map((x) => x.post_id));
   for (const p of list) if (ids.includes(p.id)) { p.saved = saved.has(p.id); p.reposted = rep.has(p.id); }
   return list;
+}
+// Wave 2: attach poll results (polls.js) and the creator a duet / stitch credits.
+async function decorateWave2(viewerId, list) {
+  const pollIds = list.filter((p) => p.kind === 'poll' && !p.locked).map((p) => p.id);
+  if (pollIds.length) {
+    const polls = require('./polls');
+    const byPost = await polls.forPosts(pollIds, viewerId);
+    for (const p of list) if (byPost[p.id]) p.poll = byPost[p.id];
+  }
+  const rem = [...new Set(list.filter((p) => p.remix).map((p) => p.remix.of))];
+  if (rem.length) {
+    const r = await pool().query(`SELECT p.id, p.removed, u.username, u.is_banned FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id IN (${rem.map((_, i) => '$' + (i + 1)).join(',')})`, rem);
+    const m = new Map(r.rows.map((x) => [x.id, x]));
+    for (const p of list) if (p.remix) {
+      const o = m.get(p.remix.of);
+      if (o && !o.is_banned) { p.remix.username = o.username; p.remix.available = !o.removed; } else p.remix.available = false;
+    }
+  }
 }
 // Shape arbitrary rows (LIST_COLS) for one viewer, checking each post's own visibility. Rows the viewer may not see
 // are dropped, except paid storefronts. Used by Saved and the Following feed's reposts.
@@ -1009,7 +1092,7 @@ async function postIdForLegacyVideo(videoId) {
   return r.rows[0]?.id || null;
 }
 
-module.exports = { decorate, shapeRows, followeeIds, followingFeed, LIST_COLS, getPostMeta, createLinkPost, LINK_POSTS_PER_DAY, REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
+module.exports = { mediaUsed, remixSource, setDuetsAllowed, createPollPost, POLL_POSTS_PER_DAY, REMIX_KINDS, shape, myReactions, myPurchases, decorate, shapeRows, followeeIds, followingFeed, LIST_COLS, getPostMeta, createLinkPost, LINK_POSTS_PER_DAY, REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
   TITLE_MAX, PRICE_MIN, PRICE_MAX, PAID_REPORTS_TO_HIDE, parsePrice, splitPrice, setCover, setPreview, getPostImage, buyPost, hasPurchase,
   setSalesPaused, adminRefundPurchase, adminRefundPost, adminRestorePost, adminSetSalesPaused, adminListPaid, adminPurchases, MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,
