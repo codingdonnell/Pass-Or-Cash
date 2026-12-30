@@ -134,6 +134,7 @@
         case 'tokens-received': window.POC?.refresh(); break;
         case 'tip-error': toast(msg.error); break;
         case 'login-required': end(); window.POC?.openAuth('login'); break;
+        case 'join-required': end(); window.POC?.showJoin?.(); break;
         case 'removed': alert('You were removed after multiple reports.'); end(); break;
       }
     };
@@ -195,6 +196,7 @@
   startBtn.addEventListener('click', () => {
     if (!verified()) { gate.classList.remove('hidden'); return; }
     if (window.POC?.accounts && !window.POC.me) { window.POC.openAuth('signup'); return; }
+    if (window.POC?.needsMembership?.()) { window.POC.showJoin(); return; }
     start();
   });
   tipBtn.addEventListener('click', () => tipMenu.classList.toggle('hidden'));

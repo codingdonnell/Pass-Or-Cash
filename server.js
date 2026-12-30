@@ -4,16 +4,19 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const db = require('./db');
+const stripePay = require('./stripe');
 
 const app = express();
 const port = process.env.PORT || 3000;
 
+// Stripe webhook needs the raw body, so it is mounted before the JSON parser.
+stripePay.mount(app, { db, notifyUser: (...a) => notifyUser(...a) });
 app.use(express.json());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js']);
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -53,7 +56,7 @@ async function requireUser(req, res, next) {
   next();
 }
 
-app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS }));
+app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
   setSession(res, await db.signup(String(req.body.username || '').trim(), String(req.body.password || '')));
@@ -69,8 +72,11 @@ app.post('/api/logout', needDb, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
-  const { id, username, tokens, earned, daily_ready, daily_next } = req.user;
-  res.json({ username, tokens, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id) });
+  const { id, username, tokens, earned, daily_ready, daily_next, member_status, stripe_customer_id } = req.user;
+  const pack15Left = stripePay.enabled
+    ? Math.max(0, stripePay.PRICES.pack15DailyLimit - await stripePay.store.pack15CountLast24h(id)) : null;
+  res.json({ username, tokens, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
+    memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left });
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
@@ -146,6 +152,8 @@ app.post('/api/filters/:key/buy', needDb, requireUser, wrap(async (req, res) => 
   res.json(await db.buyFilter(req.user.id, req.params.key));
 }));
 
+stripePay.mountCheckout(app, { db, requireUser });
+
 app.get('/healthz', (req, res) => res.json({ ok: true, online: clients.size, waiting: queue.length }));
 
 const server = http.createServer(app);
@@ -205,6 +213,22 @@ function match(id, target) {
   send(otherId, { type: 'matched', initiator: false, seconds: 60, partner: c.user?.username || 'Guest' });
 }
 
+// Membership gate: while Stripe is configured, only active members can join the video queue.
+const membershipRequired = () => db.enabled && stripePay.enabled;
+async function canMatch(c) {
+  if (!membershipRequired()) return true;
+  if (!c.user) return false;
+  const status = await db.memberStatus(c.user.id).catch(() => 'none');
+  if (status === 'active') return true;
+  send(c.id, { type: 'join-required', status });
+  return false;
+}
+function gatedMatch(id, target) {
+  const c = clients.get(id);
+  if (!c) return;
+  canMatch(c).then((ok) => { if (ok && clients.has(id)) match(id, target); });
+}
+
 function notifyUser(userId, msg) {
   for (const c of clients.values()) if (c.user && c.user.id === userId) send(c.id, msg);
 }
@@ -228,7 +252,7 @@ wss.on('connection', async (ws, req) => {
     switch (msg.type) {
       case 'find':
         unpair(id, 'next');
-        match(id, msg.target);
+        gatedMatch(id, msg.target);
         break;
       case 'signal':
         if (c.partner) send(c.partner, { type: 'signal', data: msg.data });
@@ -245,7 +269,7 @@ wss.on('connection', async (ws, req) => {
       case 'pass':
       case 'next':
         unpair(id, msg.type);
-        match(id);
+        gatedMatch(id);
         break;
       case 'report': {
         const reported = c.partner;
@@ -259,7 +283,7 @@ wss.on('connection', async (ws, req) => {
         unpair(id, 'reported');
         send(id, { type: 'report-received' });
         if (r && r.reports >= 3) { send(reported, { type: 'removed' }); r.ws.close(); }
-        match(id);
+        gatedMatch(id);
         break;
       }
       case 'tip': {

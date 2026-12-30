@@ -3,7 +3,8 @@ const crypto = require('crypto');
 const { Pool } = require('pg');
 
 const FEE_BPS = 2000; // 20% platform fee on every token transfer
-const SIGNUP_BONUS = 20;
+const SIGNUP_BONUS = 0; // creating an account is free and gives no tokens; tokens come with the $20 join
+const JOIN_TOKENS = 50; // credited after the $20 join payment (not cash-out eligible)
 const MIN_CASHOUT = 200; // tokens ($20)
 const DAILY_BONUS = 15;
 
@@ -73,7 +74,40 @@ async function init() {
       reason TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS member_status TEXT NOT NULL DEFAULT 'none';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
+    CREATE TABLE IF NOT EXISTS payments (
+      id SERIAL PRIMARY KEY,
+      stripe_session_id TEXT UNIQUE NOT NULL,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      kind TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL DEFAULT 0,
+      tokens INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS migrations (
+      name TEXT PRIMARY KEY,
+      ran_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
   `);
+  await grandfatherMembers();
+}
+
+// One-time: everyone who signed up before paid membership existed is grandfathered in as an active member.
+async function grandfatherMembers() {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("INSERT INTO migrations (name) VALUES ('grandfather_members_2026_12')");
+    await client.query("UPDATE users SET member_status = 'active'");
+    await client.query('COMMIT');
+    return true;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    if (e.code === '23505') return false; // already ran
+    throw e;
+  } finally { client.release(); }
 }
 
 function hashPassword(pw) {
@@ -96,11 +130,10 @@ async function signup(username, password) {
   try {
     await client.query('BEGIN');
     const r = await client.query(
-      'INSERT INTO users (username, password_hash, tokens) VALUES ($1, $2, $3) RETURNING id',
-      [username, hashPassword(password), SIGNUP_BONUS]
+      'INSERT INTO users (username, password_hash, tokens) VALUES ($1, $2, 0) RETURNING id',
+      [username, hashPassword(password)]
     );
     const id = r.rows[0].id;
-    await client.query("INSERT INTO ledger (kind, to_user, amount, net) VALUES ('signup_bonus', $1, $2, $2)", [id, SIGNUP_BONUS]);
     await client.query('COMMIT');
     return createSession(id);
   } catch (e) {
@@ -128,7 +161,7 @@ async function logout(token) { if (token) await pool.query('DELETE FROM sessions
 async function userFromToken(token) {
   if (!enabled || !token) return null;
   const r = await pool.query(
-    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned, u.avatar,
+    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned, u.avatar, u.member_status, u.stripe_customer_id,
             (u.last_daily IS NULL OR u.last_daily < now() - interval '24 hours') AS daily_ready,
             u.last_daily + interval '24 hours' AS daily_next FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.created_at > now() - interval '30 days'`, [token]);
@@ -301,10 +334,15 @@ async function ownedFilters(userId) {
   return r.rows[0]?.filters || [];
 }
 
+async function memberStatus(userId) {
+  const r = await pool.query('SELECT member_status FROM users WHERE id = $1', [userId]);
+  return r.rows[0]?.member_status || 'none';
+}
+
 async function logReport(reporter, reported, reason) {
   if (!enabled) return;
   await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1, $2, $3)', [reporter, reported, reason]);
 }
 
-module.exports = { enabled, init, signup, login, logout, userFromToken, history, transfer, userIdByName,
+module.exports = { enabled, pool, init, grandfatherMembers, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
   requestCashout, claimDaily, getProfile, updateProfile, addVideo, getVideo, deleteVideo, reportVideo, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, MAX_VIDEOS, logReport, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };
