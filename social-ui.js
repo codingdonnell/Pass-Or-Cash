@@ -280,8 +280,17 @@ window.POC = window.POC || {};
       bell = document.createElement('button'); bell.type = 'button'; bell.id = 'soc-bell'; bell.className = 'soc-bell';
       bell.innerHTML = '<span aria-hidden="true">🔔</span><span class="soc-badge hidden"></span>';
       bell.addEventListener('click', openBell);
-      const mp = document.getElementById('messages-btn') || document.getElementById('mypage-btn');
-      if (mp) mp.insertAdjacentElement('beforebegin', bell); else area.prepend(bell);
+      // Desktop: in the account buttons. Phone (account buttons live in the ☰ menu): right before the ☰ button.
+      const mq = matchMedia('(max-width: 767.98px)');
+      const place = () => {
+        if (!bell) return;
+        if (mq.matches) { const menu = document.getElementById('menu-btn'); if (menu) { menu.insertAdjacentElement('beforebegin', bell); bell.classList.add('soc-bell-phone'); return; } }
+        bell.classList.remove('soc-bell-phone');
+        const mp = document.getElementById('messages-btn') || document.getElementById('mypage-btn');
+        if (mp) mp.insertAdjacentElement('beforebegin', bell); else area.prepend(bell);
+      };
+      place(); setTimeout(place, 0);
+      mq.addEventListener?.('change', place);
     }
     setUnread(me.notifUnread || 0);
   }

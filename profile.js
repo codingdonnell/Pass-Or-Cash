@@ -128,7 +128,7 @@ function POC_setAvatar(el, p) {
     fb.classList.toggle('on', p.follow !== 'none');
     fb.title = p.follow === 'following' ? 'Tap to unfollow' : p.follow === 'requested' ? 'Waiting for approval. Tap to cancel.' : p.privateAccount ? 'Private account: they approve followers' : 'See their posts in your Following feed';
     const blk = $('p-block');
-    blk.classList.toggle('hidden', !!p.isMe || !window.POC?.me);
+    blk.classList.toggle('hidden', !!p.isMe);
     blk.textContent = p.blocked ? 'Unblock' : 'Block';
     const ln = $('p-locked-note'), tabs = $('p-tab-posts').closest('section');
     if (p.blocked) ln.innerHTML = `<div class="text-5xl mb-2">🚫</div><p class="text-xl font-extrabold">You blocked $${esc(p.username)}</p><p class="text-slate-400 text-sm mt-1">You won't see each other's posts, comments or notifications, and neither of you can follow or mention the other.</p><button type="button" class="soc-act mt-4" data-unblock>Unblock</button>`;
@@ -136,6 +136,7 @@ function POC_setAvatar(el, p) {
     ln.classList.toggle('hidden', !p.blocked && !p.privateLocked);
     ln.querySelector('[data-unblock]')?.addEventListener('click', () => blk.click());
     tabs.classList.toggle('hidden', !!p.blocked || !!p.privateLocked);
+    if (!p.isMe) for (const id of ['p-match', 'p-send', 'p-friend', 'p-message', 'p-friend-decline']) { if (p.blocked) $(id)?.classList.add('hidden'); else if (id === 'p-match' || id === 'p-send') $(id)?.classList.remove('hidden'); }
     $('p-tab-saved').classList.toggle('hidden', !p.isMe);
     $('e-private')?.setAttribute('aria-checked', String(!!p.privateAccount));
     // Own page: follow requests (private accounts)
@@ -257,7 +258,7 @@ function POC_setAvatar(el, p) {
     for (const [k, grid] of [['posts', 'c-grid'], ['reels', 'c-reels'], ['saved', 'c-saved']]) {
       const b = $('p-tab-' + k), on = k === t;
       b.setAttribute('aria-selected', String(on));
-      b.className = 'px-4 py-2 rounded-xl text-lg font-bold ' + (on ? 'bg-dark-700 text-white' : 'text-slate-400 hover:text-white');
+      b.className = 'px-3 sm:px-4 py-2 rounded-xl text-base sm:text-lg font-bold whitespace-nowrap ' + (on ? 'bg-dark-700 text-white' : 'text-slate-400 hover:text-white') + (k === 'saved' && !profile?.isMe ? ' hidden' : '');
       $(grid).classList.toggle('hidden', !on);
     }
     if (t !== 'saved') $('c-saved-empty').classList.add('hidden');
