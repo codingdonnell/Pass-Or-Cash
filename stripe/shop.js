@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 // Shop payments with Stripe Connect, "separate charges and transfers" (owner rule 2026-12-30):
 //   1. Checkout charges the buyer on the PLATFORM account (transfer_group = the order reference). The money is held.
 //   2. The seller's share (item total + shipping − 10% fee, 15% for Adult) is transferred to their Express account only when
@@ -22,6 +23,31 @@ function sellingOpen(stripe) {
   return true;
 }
 function markConnect(ok, reason) { connect.available = ok; connect.checkedAt = Date.now(); connect.reason = reason || null; }
+
+const onboarding = new Set(); // user ids with a "Start selling" request in flight
+
+// Full Stripe error detail for the owner's logs (Render). Users only ever see the friendly text.
+function logStripeError(what, e, user) {
+  const r = (e && e.raw) || {};
+  console.error(`[shop/stripe] ${what}:`, JSON.stringify({
+    user: user ? `${user.username}#${user.id}` : undefined,
+    type: e && e.type, code: (e && e.code) || r.code, param: (e && e.param) || r.param, status: e && e.statusCode,
+    message: r.message || (e && e.message), requestId: (e && e.requestId) || r.request_id || (e && e.headers && e.headers['request-id']),
+    idempotentReplayed: !!(e && e.headers && e.headers['idempotent-replayed'] === 'true')
+  }));
+}
+
+// Express account this platform already created for the user (metadata.userId), or null. Checks at most 500 accounts.
+async function findAccountForUser(client, userId) {
+  try {
+    let seen = 0, found = null;
+    await client.accounts.list({ limit: 100 }).autoPagingEach((a) => {
+      if (a && a.metadata && String(a.metadata.userId) === String(userId)) { found = a.id; return false; }
+      if (++seen >= 500) return false;
+    });
+    return found;
+  } catch (e) { logStripeError('account lookup failed (will create a new account)', e); return null; }
+}
 
 function install(stripe) {
   const client = stripe.client;
@@ -65,18 +91,37 @@ function mount(app, { db, requireUser, stripe, limited, isMember, notifyUser }) 
     if (limited('shop-onboard:' + req.user.id, 20, 60 * 60 * 1000)) throw Object.assign(new Error('Slow down a little. Try again soon.'), { status: 429 });
     const s = await shop.sellerRow(req.user.id);
     if (s.shop_suspended) throw Object.assign(new Error('Selling suspended — under review.'), { status: 403 });
+    // One onboarding at a time per user, so a double tap can't create two Express accounts.
+    if (onboarding.has(req.user.id)) throw Object.assign(new Error('Setting up your seller account — give it a moment.'), { status: 409 });
+    onboarding.add(req.user.id);
     let acct = s.stripe_connect_id;
     try {
+      // A saved account id is always reused. If Stripe no longer knows it (deleted / wrong mode), fall through and find or create one.
+      if (acct) {
+        try { await client.accounts.retrieve(acct); }
+        catch (e) {
+          if (e && (e.code === 'resource_missing' || e.statusCode === 404 || /No such account/i.test(e.message || ''))) {
+            logStripeError('saved Connect account not found; will look up or create a new one', e, req.user);
+            acct = null;
+          } else throw e;
+        }
+      }
+      // No usable saved id: look for an Express account this platform already made for this user (metadata.userId)
+      // before creating one, so an earlier attempt whose id never got saved is picked up instead of duplicated.
+      if (!acct) acct = await findAccountForUser(client, req.user.id);
       if (!acct) {
+        // Idempotency key is unique per attempt: Stripe caches a key's first response for 24 h (errors included),
+        // so a fixed "shop-acct-<userId>" key replayed an old 400 on every retry. Duplicates are prevented by the
+        // saved id, the metadata lookup above and the per-user lock instead.
         const a = await client.accounts.create({
           type: 'express', country: 'US', email: req.user.email || undefined,
           capabilities: { transfers: { requested: true } },
           business_profile: { product_description: 'Sells physical items on the Pass or Cash marketplace', url: `${PUBLIC_URL}/shop/${encodeURIComponent(req.user.username)}`, mcc: '5999' },
           metadata: { userId: String(req.user.id), username: req.user.username }
-        }, { idempotencyKey: `shop-acct-${req.user.id}` });
+        }, { idempotencyKey: `shop-acct-${req.user.id}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}` });
         acct = a.id;
-        await shop.setConnectId(req.user.id, acct);
       }
+      if (acct !== s.stripe_connect_id) await shop.setConnectId(req.user.id, acct);
       const link = await client.accountLinks.create({
         account: acct, type: 'account_onboarding',
         refresh_url: `${PUBLIC_URL}/shop/sell?onboard=refresh`, return_url: `${PUBLIC_URL}/shop/sell?onboard=done`
@@ -84,9 +129,11 @@ function mount(app, { db, requireUser, stripe, limited, isMember, notifyUser }) 
       markConnect(true);
       res.json({ url: link.url });
     } catch (e) {
-      if (isConnectSetupError(e)) { markConnect(false, 'connect_not_enabled'); console.error('Stripe Connect is not enabled on the platform yet:', e.message); throw soon(); }
-      throw e;
-    }
+      if (isConnectSetupError(e)) { markConnect(false, 'connect_not_enabled'); logStripeError('Stripe Connect is not enabled on the platform yet', e, req.user); throw soon(); }
+      if (e && e.status) throw e; // our own friendly errors
+      logStripeError('Start selling failed', e, req.user);
+      throw Object.assign(new Error("We couldn't start seller setup right now. Please try again in a few minutes."), { status: 502 });
+    } finally { onboarding.delete(req.user.id); }
   }));
   // After returning from onboarding (or any time): pull the account's flags from Stripe.
   app.post('/api/shop/seller/refresh', requireUser, wrap(async (req, res) => {
