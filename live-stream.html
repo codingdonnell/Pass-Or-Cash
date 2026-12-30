@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live stream · Pass or Cash</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+darkMode: 'class',
+theme: {
+extend: {
+colors: {
+dark: {
+900: '#241438',
+800: '#2e1a45',
+700: '#47305e',
+600: '#5a3f74'
+},
+indigo: {
+300: '#ffb3d8',
+400: '#ff8fc4',
+500: '#ff6fb5',
+600: '#ec4f9c',
+700: '#c93c83'
+},
+slate: {
+100: '#fffaf2',
+300: '#e6dcef',
+400: '#c7b9b2',
+500: '#9d8fa8'
+}
+}
+}
+}
+}
+</script>
+<style>
+body {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(circle at 82% 20%, rgba(255, 111, 181, 0.22), transparent 22rem),
+    radial-gradient(circle at 12% 82%, rgba(87, 216, 255, 0.16), transparent 24rem),
+    radial-gradient(circle at 55% 48%, rgba(255, 184, 77, 0.08), transparent 20rem),
+    #241438 !important;
+  background-attachment: fixed !important;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0.11; z-index: 0;
+  background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+header { background: rgba(8, 13, 29, 0.72) !important; border-color: rgba(255, 219, 154, 0.22) !important; }
+.brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgba(255, 206, 105, 0.55); border-radius: 12px;
+  background: linear-gradient(145deg, rgba(255,111,181,.34), rgba(87,216,255,.14)); box-shadow: 0 10px 30px rgba(255,111,181,.18); }
+.brand-mark::before { content: ""; width: 12px; height: 12px; border: 3px solid #ffd76a; border-right-color: #ff79ba; border-radius: 50%; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; color: #ffe0a3; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow-dot { width: 8px; height: 8px; border-radius: 50%; background: #72e6a5; box-shadow: 0 0 18px rgba(114,230,165,.75); }
+.hero-title { font-size: clamp(48px, 7vw, 88px); line-height: .96; letter-spacing: -.06em; font-weight: 800; }
+.hero-title span { color: transparent; background: linear-gradient(100deg, #fff 4%, #ffcf64 38%, #ff79ba 66%, #57d8ff 96%); -webkit-background-clip: text; background-clip: text; }
+.bg-dark-800 { background: linear-gradient(145deg, rgba(62, 37, 78, .92), rgba(34, 24, 58, .92)) !important; }
+.border-dark-700 { border-color: rgba(255, 219, 154, 0.22) !important; }
+.rounded-2xl.bg-dark-800 { box-shadow: 0 24px 64px rgba(10, 5, 25, .28); }
+#start-room-button { background: linear-gradient(100deg, #ff6fb5, #ffb84d) !important; color: #241438 !important; font-weight: 800; box-shadow: 0 14px 34px rgba(255,111,181,.32); }
+#start-room-button:hover { filter: brightness(1.08); }
+.ptab { color: #c7b9b2; } .ptab.on { background: linear-gradient(100deg, #ff6fb5, #ffb84d); color: #241438; font-weight: 700; }
+input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,207,100,.18); outline: none; }
+</style>
+<style>
+.match-btn { background: linear-gradient(100deg, #ff6fb5, #ffb84d); color: #241438; box-shadow: 0 14px 34px rgba(255,111,181,.32); }
+.match-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.match-btn:disabled { background: #47305e; color: #c7b9b2; box-shadow: none; opacity: 1; }
+.bn-sunset { background: linear-gradient(120deg, #ff6fb5, #ffb84d); }
+.bn-ocean { background: linear-gradient(120deg, #0ea5e9, #57d8ff 50%, #14b8a6); }
+.bn-neon { background: linear-gradient(120deg, #a855f7, #ff6fb5 50%, #57d8ff); }
+.bn-forest { background: linear-gradient(120deg, #14532d, #22c55e 60%, #bef264); }
+.bn-galaxy { background: radial-gradient(circle at 30% 40%, #7c3aed, transparent 40%), radial-gradient(circle at 70% 60%, #ec4899, transparent 45%), #1e1033; }
+.bn-fire { background: linear-gradient(120deg, #7f1d1d, #ef4444 50%, #f59e0b); }
+.ac-pink { --ac: #ff6fb5; } .ac-cyan { --ac: #57d8ff; } .ac-gold { --ac: #ffcf64; } .ac-green { --ac: #72e6a5; } .ac-violet { --ac: #a78bfa; } .ac-red { --ac: #f87171; }
+#p-avatar { border-color: var(--ac, #ff6fb5); box-shadow: 0 0 0 4px rgba(0,0,0,.25), 0 10px 40px var(--ac, #ff6fb5); }
+#p-name { color: var(--ac, #fff); }
+</style>
+<style>
+.live-badge { background: #ef4444; color: #fff; font-weight: 800; font-size: 11px; letter-spacing: .08em; padding: 2px 8px; border-radius: 999px; }
+.live-badge::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #fff; margin-right: 5px; vertical-align: middle; animation: livePulse 1.2s infinite; }
+@keyframes livePulse { 50% { opacity: .25; } }
+.tip-btn { background: linear-gradient(100deg, #ffcf64, #ff6fb5); color: #241438; font-weight: 800; }
+.tip-pop { position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  background: rgba(36,20,56,.85); border: 1px solid rgba(255,207,100,.6); color: #ffe0a3; font-weight: 800; padding: 6px 14px; border-radius: 999px;
+  animation: tipFloat 3.2s ease-out forwards; }
+@keyframes tipFloat { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.08); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90px) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .tip-pop { animation: none; } .live-badge::before { animation: none; } }
+</style>
+</head>
+<body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
+selection:bg-indigo-500 selection:text-white">
+<!-- Main Content Header & Hero -->
+<header class="border-b border-dark-700 bg-dark-800/50 backdrop-blur sticky top-0 z-40">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center
+justify-between">
+<div class="flex items-center space-x-3">
+<span class="brand-mark" aria-hidden="true"></span>
+<span class="font-extrabold text-[15px] tracking-tight">Pass or Cash</span>
+</div>
+<nav class="hidden md:flex md:space-x-4 lg:space-x-6 text-sm text-slate-300">
+<a href="/" class="hover:text-white transition">Home</a>
+<a href="/feed" class="hover:text-white transition">Viewing Room</a>
+<a href="/rooms" class="hover:text-white transition">Rooms</a>
+<a href="/live" class="text-white transition">Live</a>
+<a href="/find-friends" class="hover:text-white transition hidden lg:inline">Find friends</a>
+<a href="/challenges" class="hover:text-white transition">Challenges</a>
+<a href="/#pricing" class="hover:text-white transition hidden lg:inline">Pricing</a>
+</nav>
+<div id="account-area" class="flex items-center gap-3 text-sm">
+<button id="login-btn" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">Log in</button>
+<button id="signup-btn" class="hidden px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500">Sign up</button>
+<a id="mypage-btn" href="#" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">My page</a>
+<button id="wallet-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 font-semibold"><span id="hdr-user"></span> · <span id="hdr-tokens">0</span> tokens</button>
+</div>
+</div>
+</header>
+<main id="main" class="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-5 flex-grow w-full relative z-10">
+<div id="ls-msg" class="hidden mb-4 rounded-xl border border-dark-700 bg-dark-800 p-4 text-sm"></div>
+<div id="ls-app" class="hidden">
+<div class="flex items-start justify-between gap-3 mb-3">
+<div class="flex items-center gap-3 min-w-0">
+<a id="ls-host-link" href="#" class="shrink-0"><span id="ls-host-avatar"></span></a>
+<div class="min-w-0">
+<h1 id="ls-title" class="text-lg sm:text-2xl font-extrabold tracking-tight truncate"></h1>
+<p class="text-xs text-slate-400 truncate"><a id="ls-host-name" href="#" class="hover:underline"></a> <span id="ls-cat"></span></p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0 text-sm"><span id="ls-badge" class="live-badge hidden">LIVE</span><span id="ls-viewers" class="text-slate-300" aria-live="polite"></span></div>
+</div>
+<div class="grid lg:grid-cols-[1fr_340px] gap-4">
+<div class="space-y-3 min-w-0">
+<div class="relative rounded-2xl overflow-hidden bg-black border border-dark-700 aspect-video">
+<video id="ls-video" autoplay playsinline muted class="w-full h-full object-contain bg-black"></video>
+<div id="ls-overlay" class="absolute inset-0 grid place-items-center text-center p-4 bg-black/60 text-slate-100 text-sm"></div>
+<div id="ls-tips-layer" class="absolute inset-0 pointer-events-none" aria-live="polite"></div>
+<span id="ls-time" class="absolute top-2 left-2 text-xs font-semibold bg-black/60 rounded-md px-2 py-0.5 hidden"></span>
+<button id="ls-sound" type="button" class="hidden absolute bottom-2 right-2 text-xs font-semibold bg-black/70 hover:bg-black/90 rounded-lg px-3 py-1.5">🔊 Tap for sound</button>
+</div>
+<div id="ls-host-panel" class="hidden rounded-2xl bg-dark-800 border border-dark-700 p-4 space-y-3">
+<div class="flex flex-wrap items-center justify-between gap-2">
+<p class="font-semibold">You're live</p>
+<div class="flex gap-2">
+<button id="ls-mic" type="button" class="px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Mute mic</button>
+<button id="ls-cam" type="button" class="px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Camera off</button>
+<button id="ls-start" type="button" class="hidden match-btn px-3 py-1.5 rounded-lg text-sm font-semibold">Start camera</button>
+<button id="ls-end" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold">End stream</button>
+</div>
+</div>
+<div>
+<p class="text-sm"><span class="text-slate-400">Live reward:</span> <span id="ls-progress" class="font-semibold"></span></p>
+<div class="h-2 rounded-full bg-dark-900 mt-1 overflow-hidden"><div id="ls-progress-bar" class="h-full bg-emerald-400" style="width:0%"></div></div>
+<p id="ls-progress-note" class="text-xs text-slate-400 mt-1"></p>
+</div>
+<div><p class="text-sm font-semibold mb-1">Watching now</p><ul id="ls-viewer-list" class="text-sm divide-y divide-dark-700"></ul></div>
+</div>
+<div id="ls-viewer-panel" class="hidden rounded-2xl bg-dark-800 border border-dark-700 p-4 space-y-3">
+<div class="flex items-center justify-between gap-2"><p class="font-semibold">Tip $<span id="ls-tip-host"></span></p><button id="ls-report" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">⚑ Report</button></div>
+<div id="ls-tip-row" class="grid grid-cols-4 gap-2"></div>
+<form id="ls-tip-form" class="flex gap-2"><input id="ls-tip-amt" type="number" min="5" placeholder="Custom amount" aria-label="Custom tip amount" class="flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2"><button class="tip-btn px-4 rounded-lg">Tip</button></form>
+<p id="ls-tip-note" class="text-xs text-slate-400"></p>
+<p id="ls-tip-msg" class="text-sm hidden" aria-live="polite"></p>
+<div id="ls-report-box" class="hidden rounded-xl border border-dark-700 bg-dark-900 p-3 space-y-2">
+<p class="text-sm font-semibold">Report this stream</p>
+<select id="ls-report-reason" class="w-full bg-dark-800 border border-dark-700 rounded-lg px-3 py-2 text-sm">
+<option>Nudity or sexual content</option><option>Gambling</option><option>Harassment or hate</option><option>Looks under 18</option><option>Violence or illegal activity</option><option>Spam or scam</option><option>Other</option></select>
+<div class="flex gap-2"><button id="ls-report-send" type="button" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg py-2 text-sm font-semibold">Send report</button><button id="ls-report-cancel" type="button" class="px-4 bg-dark-700 rounded-lg text-sm">Cancel</button></div>
+</div>
+</div>
+<p class="text-xs text-slate-500">No nudity or sexual content, no gambling, nothing illegal. Tips are voluntary gifts and never payment for any act. See the <a href="/guidelines" class="underline">Community Guidelines</a>.</p>
+</div>
+<aside class="rounded-2xl bg-dark-800 border border-dark-700 flex flex-col min-h-[280px] lg:max-h-[640px]">
+<p class="font-semibold px-4 pt-3 pb-2 border-b border-dark-700">Chat</p>
+<ul id="ls-chat" class="flex-1 overflow-y-auto px-4 py-2 space-y-1.5 text-sm" aria-live="polite"></ul>
+<form id="ls-chat-form" class="hidden border-t border-dark-700 p-3 flex gap-2"><input id="ls-chat-input" maxlength="200" placeholder="Say something nice" aria-label="Chat message" class="flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm"><button class="px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold">Send</button></form>
+<p id="ls-chat-note" class="hidden border-t border-dark-700 p-3 text-xs text-slate-400"></p>
+</aside>
+</div>
+</div>
+</main>
+<!-- Footer -->
+<footer class="border-t border-dark-700 bg-dark-800/80 mt-auto">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row
+items-center justify-between text-sm text-slate-400">
+<p><img src="/ai-logo.webp" alt="Ancient Intelligenz logo" width="18" height="28" style="display:inline-block;vertical-align:middle;margin-right:6px">&copy; 2026 Ancient Intelligenz LLC. 18+ only. <a href="/terms" class="underline hover:text-white">Terms</a> · <a href="/privacy" class="underline hover:text-white">Privacy</a> · <a href="/refunds" class="underline hover:text-white">Refunds</a> · <a href="/guidelines" class="underline hover:text-white">Community Guidelines</a> · <a href="mailto:codingdonnell@gmail.com" class="underline hover:text-white">Contact</a></p>
+<p class="mt-2 sm:mt-0 font-medium text-slate-300">Ancient Intelligenz</p>
+</div>
+</footer>
+
+<!-- 18+ Age Gate -->
+<div id="age-gate" class="fixed inset-0 z-[100] bg-dark-900/95 backdrop-blur flex items-center justify-center p-6 hidden">
+<div class="max-w-lg w-full max-h-[92vh] overflow-y-auto bg-dark-800 border border-dark-700 rounded-2xl p-5 text-center shadow-2xl">
+<video src="/explainer.mp4" poster="/explainer-poster.jpg" autoplay muted loop playsinline controls preload="metadata" class="w-full rounded-xl mb-4 border border-dark-700" aria-label="How Pass or Cash works (40-second video with voiceover)"></video>
+<p class="text-xs text-slate-400 -mt-2 mb-3">🔊 Tap the video for sound</p>
+<h2 class="text-2xl font-bold mb-2">You must be 18 or older</h2>
+<p class="text-sm text-slate-400 mb-4">Pass or Cash is a live video chat service for adults. Live video with strangers can include unexpected content. By entering, you confirm you are at least 18 years old and agree to our <a href="/terms" class="underline">Terms</a>, <a href="/privacy" class="underline">Privacy Policy</a> and <a href="/guidelines" class="underline">Community Guidelines</a>.</p>
+<label class="flex items-start gap-2 text-left text-sm mb-4"><input id="age-check" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the Terms and Community Guidelines.</span></label>
+<div class="flex gap-3 justify-center">
+<button id="age-yes" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-medium px-5 py-2 rounded-xl" disabled>Enter</button>
+<a href="https://www.google.com" class="bg-dark-700 hover:bg-dark-600 text-white font-medium px-5 py-2 rounded-xl">Leave</a>
+</div>
+</div>
+</div>
+
+<!-- Auth modal -->
+<div id="auth-modal" class="fixed inset-0 z-[90] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6 hidden">
+<form id="auth-form" class="max-w-sm w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-3">
+<div class="flex justify-between items-center"><h2 id="auth-title" class="text-xl font-bold">Sign up</h2><button type="button" data-close="auth-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
+<input id="auth-user" autocomplete="username" placeholder="Username" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
+<input id="auth-pass" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
+<input id="auth-email" type="email" autocomplete="email" placeholder="Email (optional, for password resets)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
+<label id="auth-adult-row" class="flex items-start gap-2 text-sm"><input id="auth-adult" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the <a href="/terms" class="underline">Terms</a>.</span></label>
+<p id="auth-error" class="text-rose-400 text-sm hidden"></p>
+<button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
+<p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
+<p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join for $20 to start matching and get 50 tokens.</p>
+</form>
+</div>
+<!-- Wallet modal -->
+<div id="wallet-modal" class="fixed inset-0 z-[90] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6 hidden">
+<div class="max-w-md w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+<div class="flex justify-between items-center"><h2 class="text-xl font-bold">Wallet</h2><button type="button" data-close="wallet-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
+<div class="bg-gradient-to-br from-emerald-600 to-emerald-800 rounded-2xl p-5">
+<p class="text-sm text-emerald-100">Balance</p>
+<p class="text-4xl font-extrabold"><span id="w-tokens">0</span> <span class="text-lg font-medium">tokens</span></p>
+<p class="text-sm text-emerald-100 mt-1">Earned (cash-out eligible): <span id="w-earned">0</span> tokens ≈ $<span id="w-earned-usd">0.00</span></p>
+</div>
+<button id="daily-btn" class="w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-lg disabled:opacity-40">Claim daily 10 tokens</button>
+<form id="send-form" class="space-y-2">
+<p class="font-semibold">Send tokens</p>
+<div class="flex gap-2"><input id="send-to" placeholder="$username" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><input id="send-amt" type="number" min="5" placeholder="Amount" class="w-28 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required></div>
+<p id="send-preview" class="text-xs text-slate-400">They receive 80% after the 20% platform fee.</p>
+<button class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded-lg">Send</button>
+</form>
+<form id="cashout-form" class="space-y-2">
+<p class="font-semibold">Cash out earnings</p>
+<div class="flex gap-2"><input id="cashout-amt" type="number" min="100" placeholder="Tokens (min 100 = $10)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><button class="px-4 bg-dark-700 hover:bg-dark-600 rounded-lg">Request</button></div>
+<p class="text-xs text-slate-400">Earned tokens cash out at $0.10 each, minus a 3% cash-out fee (100 earned = $10.00, $0.30 fee, you get $9.70; minimum 100). Save them up or cash out anytime. Requests are reviewed and paid to verified earners.</p>
+</form>
+<p id="wallet-msg" class="text-sm hidden"></p>
+<div><div class="flex justify-between items-center mb-2"><p class="font-semibold">Today's challenges</p><a href="/challenges" class="text-sm underline text-slate-400">All challenges</a></div><div id="w-challenges" class="text-sm"></div></div>
+<div><p class="font-semibold mb-2">Activity</p><ul id="w-history" class="space-y-1 text-sm"></ul></div>
+<div class="flex justify-between text-sm"><a href="/#pricing" class="underline text-slate-400">Buy tokens</a><button id="settings-btn" class="text-slate-400 underline">Account settings</button><button id="billing-btn" class="hidden text-slate-400 underline">Manage membership</button><button id="logout-btn" class="text-slate-400 underline">Log out</button></div>
+</div>
+</div>
+<script src="/wallet.js"></script>
+<script src="/stripe-checkout.js"></script>
+<script src="/account.js"></script>
+<script src="/challenges-ui.js"></script>
+<script src="/notify.js"></script>
+<script src="/live-stream.js"></script>
+<script>
+(() => {
+  const gate = document.getElementById('age-gate'), ageCheck = document.getElementById('age-check'), ageYes = document.getElementById('age-yes');
+  if (gate && localStorage.getItem('poc_age_ok') !== '1') gate.classList.remove('hidden');
+  ageCheck?.addEventListener('change', () => { ageYes.disabled = !ageCheck.checked; });
+  ageYes?.addEventListener('click', () => { localStorage.setItem('poc_age_ok', '1'); gate.classList.add('hidden'); });
+})();
+</script>
+</body>
+</html>

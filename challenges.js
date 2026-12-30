@@ -234,8 +234,8 @@ async function progressFor(userId, c) {
         WHERE user_id = $1 AND kind = 'match' AND created_at >= $2 AND created_at < $3`);
     case 'send_gift':
       return c.variant === 'tokens'
-        ? q(`SELECT COALESCE(SUM(amount), 0)::int AS n FROM ledger WHERE from_user = $1 AND kind IN ('transfer', 'tip') AND created_at >= $2 AND created_at < $3`)
-        : q(`SELECT count(*)::int AS n FROM ledger WHERE from_user = $1 AND kind IN ('transfer', 'tip') AND created_at >= $2 AND created_at < $3`);
+        ? q(`SELECT COALESCE(SUM(amount), 0)::int AS n FROM ledger WHERE from_user = $1 AND kind IN ('transfer', 'tip', 'live_tip') AND created_at >= $2 AND created_at < $3`)
+        : q(`SELECT count(*)::int AS n FROM ledger WHERE from_user = $1 AND kind IN ('transfer', 'tip', 'live_tip') AND created_at >= $2 AND created_at < $3`);
     case 'claim_daily':
       return q(`SELECT count(*)::int AS n FROM ledger WHERE to_user = $1 AND kind = 'daily_bonus' AND created_at >= $2 AND created_at < $3`);
     default: return 0;

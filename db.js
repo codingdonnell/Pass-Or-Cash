@@ -330,6 +330,61 @@ async function init() {
       PRIMARY KEY (post_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS post_audience_user_idx ON post_audience (user_id);
+    CREATE TABLE IF NOT EXISTS live_streams (
+      id SERIAL PRIMARY KEY,
+      host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      category TEXT,
+      status TEXT NOT NULL DEFAULT 'starting',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      started_at TIMESTAMPTZ,
+      ended_at TIMESTAMPTZ,
+      end_reason TEXT,
+      host_seen_at TIMESTAMPTZ,
+      sfu_session TEXT,
+      sfu_tracks TEXT,
+      pub_version INTEGER NOT NULL DEFAULT 0,
+      reward_paid BOOLEAN NOT NULL DEFAULT FALSE -- reward settled (paid, or skipped because one was paid that NY day)
+    );
+    CREATE INDEX IF NOT EXISTS live_streams_status_idx ON live_streams (status, host_id);
+    CREATE TABLE IF NOT EXISTS live_viewers (
+      stream_id INTEGER NOT NULL REFERENCES live_streams(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      sfu_session TEXT,
+      subscribed_at TIMESTAMPTZ,
+      first_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+      watched_ms INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (stream_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS live_rewards (
+      host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      ny_day TEXT NOT NULL,
+      stream_id INTEGER NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (host_id, ny_day)
+    );
+    CREATE TABLE IF NOT EXISTS live_reports (
+      stream_id INTEGER NOT NULL REFERENCES live_streams(id) ON DELETE CASCADE,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (stream_id, reporter_id)
+    );
+    CREATE TABLE IF NOT EXISTS live_bans (
+      stream_id INTEGER NOT NULL REFERENCES live_streams(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (stream_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS live_blocks (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      until TIMESTAMPTZ NOT NULL,
+      reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS live_blocks_user_idx ON live_blocks (user_id, until);
   `);
   await backfillCashoutFees();
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.

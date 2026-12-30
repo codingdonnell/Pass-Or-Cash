@@ -15,6 +15,8 @@ const bans = require('./bans');
 const referrals = require('./referrals');
 const messages = require('./messages');
 const findFriends = require('./findfriends');
+const live = require('./live');
+const sfu = require('./sfu');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -26,12 +28,14 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.get('/find-friends', (req, res) => res.sendFile(path.join(__dirname, 'find-friends.html')));
+app.get('/live', (req, res) => res.sendFile(path.join(__dirname, 'live.html')));
+app.get('/live/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'live-stream.html')));
 app.get(['/messages', '/messages/:username'], (req, res) => res.sendFile(path.join(__dirname, 'messages.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -102,7 +106,7 @@ app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
   res.json({ iceServers: [GOOGLE_STUN, ...(await meteredIceServers())] });
 }));
 
-app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP }));
+app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled() }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
   const username = String(req.body.username || '').trim();
@@ -508,6 +512,7 @@ app.post('/api/admin/users/:username/ban', needDb, requireAdmin, adminWrap(async
   if (id === req.user.id) throw new Error("You can't ban your own account.");
   const u = await bans.ban(id, { permanent: !!req.body?.permanent, reason: req.body?.reason });
   dropUser(id);
+  await live.endForHost(id, 'banned').catch(() => {});
   res.json(shapeBan(u));
 }));
 app.post('/api/admin/users/:username/unban', needDb, requireAdmin, adminWrap(async (req, res) => {
@@ -642,6 +647,107 @@ app.post('/api/rooms/:id/decline', needDb, requireUser, roomLimit('room-act', 30
   await rooms.uninvite(idParam(req), req.user.id);
   res.json({ ok: true, declined: true });
 }));
+
+
+// ---------- Go Live: one-to-many live video (Metered Global Cloud SFU) ----------
+// Watching needs a login; going live, tipping and chat need membership while paid membership is on (same gate as matching).
+const isMember = (u) => !stripePay.enabled || u?.member_status === 'active';
+const liveOn = (req, res, next) => (db.enabled && sfu.enabled() ? next() : res.status(503).json({ error: "Live streaming isn't set up yet." }));
+const liveWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
+const liveLimit = (key, max, ms) => (req, res, next) => (limited(key + ':' + req.user.id, max, ms)
+  ? res.status(429).json({ error: 'Slow down a little. Try again soon.' }) : next());
+const sfuLimit = liveLimit('live-sfu', 120, 10 * 60 * 1000);
+const liveId = (req) => parseInt(req.params.id, 10) || 0;
+app.get('/api/live', needDb, liveWrap(async (req, res) => {
+  const me = await viewer(req);
+  const enabled = sfu.enabled();
+  const mine = me && enabled ? await live.activeStreamOf(me.id) : null;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ enabled, streams: enabled ? await live.list() : [], categories: live.CATEGORIES, titleMax: live.TITLE_MAX,
+    loggedIn: !!me, member: !!me && isMember(me), membersOnly: stripePay.enabled, canGoLive: enabled && !!me && isMember(me),
+    blockedUntil: me ? await live.blockedUntil(me.id) : null, myStream: mine ? { id: mine.id, status: mine.status, title: mine.title } : null,
+    rewardTokens: live.REWARD_TOKENS, rewardMinutes: live.REWARD_MS / 60000, rewardViewers: live.REWARD_VIEWERS, maxHours: live.MAX_MS / 3600000 });
+}));
+app.post('/api/live', needDb, liveOn, requireUser, liveLimit('live-go', 10, 60 * 60 * 1000), liveWrap(async (req, res) => {
+  if (!isMember(req.user)) return res.status(403).json({ error: 'Join to go live.' });
+  res.json(await live.goLive(req.user, req.body || {}));
+}));
+app.get('/api/live/:id', needDb, liveWrap(async (req, res) => {
+  const s = await live.getStream(liveId(req));
+  if (!s) return res.status(404).json({ error: 'No such stream.' });
+  const me = await viewer(req);
+  res.setHeader('Cache-Control', 'no-store');
+  const base = { id: s.id, title: s.title, category: s.category, status: s.status, endReason: s.end_reason, host: live.shapeUser(s),
+    startedAt: s.started_at, enabled: sfu.enabled(), stun: sfu.STUN, loggedIn: !!me };
+  if (!me) return res.json({ ...base, loginRequired: true });
+  const isHost = me.id === s.host_id;
+  const w = s.status === 'live' ? await live.watchers(s) : [];
+  res.json({ ...base, isHost, viewers: w.length, pubVersion: s.pub_version, kicked: !isHost && await live.isKicked(s.id, me.id),
+    ...live.eventsAfter(s.id, req.query.after), member: isMember(me), membersOnly: stripePay.enabled, canTip: !isHost && isMember(me),
+    tipPresets: live.TIP_PRESETS, feePercent: db.FEE_BPS / 100, chatMax: live.CHAT_MAX, titleMax: live.TITLE_MAX,
+    ...(isHost ? { progress: await live.progress(s), viewerList: w.map((x) => live.shapeUser(x)) } : {}) });
+}));
+app.post('/api/live/:id/host/session', needDb, liveOn, requireUser, sfuLimit, liveWrap(async (req, res) => res.json(await live.hostSession(req.user.id, liveId(req), req.body?.offer))));
+app.post('/api/live/:id/host/publish', needDb, liveOn, requireUser, sfuLimit, liveWrap(async (req, res) => res.json(await live.hostPublish(req.user.id, liveId(req), req.body?.offer, req.body?.tracks))));
+app.post('/api/live/:id/host/heartbeat', needDb, requireUser, liveWrap(async (req, res) => {
+  if (limited('live-hbeat:' + req.user.id, live.limits.beatsPerMinute, 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  const r = await live.hostHeartbeat(req.user.id, liveId(req));
+  if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
+  res.json(r);
+}));
+app.post('/api/live/:id/end', needDb, requireUser, liveWrap(async (req, res) => {
+  const s = await live.getStream(liveId(req));
+  if (!s || s.host_id !== req.user.id) return res.status(403).json({ error: 'Only the host can end the stream.' });
+  await live.endStream(s.id, 'host');
+  res.json({ ok: true, ended: true });
+}));
+app.post('/api/live/:id/kick', needDb, requireUser, liveLimit('live-act', 300, 60 * 60 * 1000), liveWrap(async (req, res) => {
+  const r = await live.kick(req.user.id, liveId(req), req.body?.username);
+  notifyUser(r.userId, { type: 'live-kicked', stream: liveId(req) });
+  res.json({ ok: true, removed: true });
+}));
+app.post('/api/live/:id/watch/session', needDb, liveOn, requireUser, sfuLimit, liveWrap(async (req, res) => res.json(await live.watchSession(req.user.id, liveId(req), req.body?.offer))));
+app.post('/api/live/:id/watch/subscribe', needDb, liveOn, requireUser, sfuLimit, liveWrap(async (req, res) => res.json(await live.watchSubscribe(req.user.id, liveId(req)))));
+app.post('/api/live/:id/watch/answer', needDb, liveOn, requireUser, sfuLimit, liveWrap(async (req, res) => res.json(await live.watchAnswer(req.user.id, liveId(req), req.body?.answer))));
+app.post('/api/live/:id/heartbeat', needDb, requireUser, liveWrap(async (req, res) => {
+  if (limited('live-beat:' + req.user.id, live.limits.beatsPerMinute, 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  res.json(await live.viewerHeartbeat(req.user.id, liveId(req)));
+}));
+app.post('/api/live/:id/tip', needDb, requireUser, liveWrap(async (req, res) => {
+  if (!isMember(req.user)) return res.status(403).json({ error: 'Join to tip.' });
+  if (limited('live-tip:' + req.user.id, 10, 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. You can tip 10 times a minute.' });
+  const s = await live.getStream(liveId(req));
+  if (!s || s.status !== 'live') return res.status(409).json({ error: 'This stream is not live.' });
+  if (s.host_id === req.user.id) return res.status(400).json({ error: "You can't tip yourself." });
+  if (await live.isKicked(s.id, req.user.id)) return res.status(403).json({ error: 'The host removed you from this stream.' });
+  // Same rules as every tip: the tipper pays the full amount, the host receives 80% (cash-out eligible as usual), 20% platform fee.
+  const r = await db.transfer(req.user.id, s.host_id, req.body?.amount, 'live_tip');
+  live.pushEvent(s.id, { kind: 'tip', user: req.user.username, amount: r.amount });
+  notifyUser(s.host_id, { type: 'tokens-received', from: req.user.username, net: r.net });
+  res.json(r);
+}));
+app.post('/api/live/:id/chat', needDb, requireUser, liveWrap(async (req, res) => {
+  if (!isMember(req.user)) return res.status(403).json({ error: 'Join to chat.' });
+  if (limited('live-chat:' + req.user.id, 5, 10 * 1000) || limited('live-chat10:' + req.user.id, 60, 10 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again in a few seconds.' });
+  const s = await live.getStream(liveId(req));
+  if (!s || s.status !== 'live') return res.status(409).json({ error: 'This stream is not live.' });
+  if (await live.isKicked(s.id, req.user.id)) return res.status(403).json({ error: 'The host removed you from this stream.' });
+  res.json({ ok: true, event: live.chat(s.id, req.user, req.body?.text) });
+}));
+app.post('/api/live/:id/chat/:eid/report', needDb, requireUser, liveLimit('live-report', 30, 60 * 60 * 1000), liveWrap(async (req, res) => {
+  const r = live.reportChat(liveId(req), req.params.eid, req.user.id);
+  const uid = await db.userIdByName(r.user);
+  await db.logReport(req.user.id, uid, '[live chat] ' + String(req.body?.reason || 'message').slice(0, 150)).catch(() => {});
+  res.json({ ok: true, hidden: r.hidden });
+}));
+app.post('/api/live/:id/report', needDb, requireUser, liveLimit('live-report', 30, 60 * 60 * 1000), liveWrap(async (req, res) => {
+  const r = await live.report(req.user.id, liveId(req), req.body?.reason);
+  console.log(JSON.stringify({ event: 'live-report', at: new Date().toISOString(), stream: liveId(req), reporter: req.user.id, reports: r.reports, ended: r.ended }));
+  res.json({ ok: true, ended: r.ended });
+}));
+if (db.enabled) {
+  setInterval(() => { live.sweep().catch((e) => console.error('live sweep failed:', e.message)); }, 15 * 1000).unref();
+}
 
 stripePay.mountCheckout(app, { db, requireUser });
 
