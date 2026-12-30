@@ -72,7 +72,7 @@ function storyDuration(buf, clientMs) {
   return ms;
 }
 
-async function create(userId, buf, { overlay, audience, durationMs } = {}) {
+async function create(userId, buf, { overlay, audience, durationMs, moderation } = {}) {
   if (!buf || !Buffer.isBuffer(buf) || !buf.length) throw httpErr(400, 'Take a photo or record a video for your story.');
   const t = media.sniff(buf);
   if (!t || (t.kind !== 'photo' && t.kind !== 'video')) throw httpErr(400, 'Stories can be a JPEG, PNG, WebP or GIF photo, or a WebM, MP4 or MOV video.');
@@ -80,7 +80,9 @@ async function create(userId, buf, { overlay, audience, durationMs } = {}) {
   if (t.kind === 'video' && buf.length > VIDEO_MAX_BYTES) throw httpErr(400, 'Story videos must be under 8 MB (about 15 seconds).');
   const duration = t.kind === 'video' ? storyDuration(buf, durationMs) : PHOTO_SHOW_MS;
   const data = t.kind === 'photo' ? media.stripMetadata(buf, t.mime) : buf;
-  const aud = audience === 'close' ? 'close' : 'all';
+  const aud = audience === 'close' ? 'close' : audience === 'subs' ? 'subs' : 'all';
+  if (aud === 'subs') await posts.assertSubsOffer(userId); // wave 3: subscribers-only stories
+  const mod = moderation && moderation.status === 'pending' ? moderation : null; // wave 3: hidden until an admin approves it
   const ov = cleanOverlay(overlay);
   return tx(async (client) => {
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
@@ -91,13 +93,13 @@ async function create(userId, buf, { overlay, audience, durationMs } = {}) {
     if (cap && (await posts.mediaUsed(client)) + data.length > cap) throw httpErr(507, 'Media storage is full during the beta. Try again later.');
     const expires = new Date(now.getTime() + TTL_MS);
     const r = await client.query(
-      `INSERT INTO stories (user_id, kind, mime, size, data, duration_ms, overlay, audience, created_at, expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [userId, t.kind, t.mime, data.length, data, duration, JSON.stringify(ov.items), aud, now, expires]);
+      `INSERT INTO stories (user_id, kind, mime, size, data, duration_ms, overlay, audience, created_at, expires_at, mod_status, mod_reason)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [userId, t.kind, t.mime, data.length, data, duration, JSON.stringify(ov.items), aud, now, expires, mod ? 'pending' : 'ok', mod ? mod.reason : null]);
     const id = r.rows[0].id;
     let pollId = null;
     if (ov.poll) pollId = await polls.createForStory(client, userId, id, ov.poll, expires);
-    return { id, kind: t.kind, audience: aud, durationMs: duration, expiresAt: expires, ...(pollId ? { pollId } : {}) };
+    return { id, kind: t.kind, audience: aud, durationMs: duration, expiresAt: expires, ...(pollId ? { pollId } : {}), ...(mod ? { underReview: true } : {}) };
   });
 }
 
@@ -143,13 +145,18 @@ async function canSeeOwner(ownerId, viewerId, { admin = false } = {}) {
   if (!u || u.is_banned) return false;
   return access.canSeeAccount(ownerId, viewerId, { admin, ownerPrivate: u.private_account });
 }
-const visibleSql = (alias = 's') => `${alias}.expires_at > $2 AND (${alias}.user_id = $1 OR ${alias}.audience = 'all' OR ${alias}.user_id IN (SELECT owner_id FROM close_friends WHERE friend_id = $1))`;
+// Wave 3: stories under moderation review show only to their owner; 'subs' stories only to current fan subscribers.
+const visibleSql = (alias = 's') => `${alias}.expires_at > $2 AND (${alias}.user_id = $1 OR (${alias}.mod_status = 'ok' AND (${alias}.audience = 'all'
+  OR (${alias}.audience = 'close' AND ${alias}.user_id IN (SELECT owner_id FROM close_friends WHERE friend_id = $1))
+  OR (${alias}.audience = 'subs' AND ${alias}.user_id IN (SELECT creator_id FROM fan_subs WHERE fan_id = $1 AND status IN ('active','grace') AND access_until > $2)))))`;
 async function canSeeStory(storyId, viewerId) {
   if (!viewerId) return false;
-  const s = (await pool().query('SELECT id, user_id, audience, expires_at FROM stories WHERE id = $1', [parseInt(storyId, 10) || 0])).rows[0];
+  const s = (await pool().query('SELECT id, user_id, audience, expires_at, mod_status FROM stories WHERE id = $1', [parseInt(storyId, 10) || 0])).rows[0];
   if (!s || new Date(s.expires_at).getTime() <= clock.now()) return false;
   if (s.user_id === viewerId) return true;
+  if (s.mod_status !== 'ok') return false;
   if (!(await canSeeOwner(s.user_id, viewerId))) return false;
+  if (s.audience === 'subs') return require('./subs').isSubscriber(viewerId, s.user_id);
   return s.audience === 'all' || isCloseFriend(s.user_id, viewerId);
 }
 
@@ -189,7 +196,7 @@ async function forUser(username, viewerId, { admin = false } = {}) {
   if (!u || u.is_banned) throw httpErr(404, 'No player with that username.');
   if (!(await canSeeOwner(u.id, viewerId, { admin }))) return { user: shapeUser(u), stories: [], hidden: true };
   const now = new Date(clock.now());
-  const r = await pool().query(`SELECT s.id, s.user_id, s.kind, s.mime, s.duration_ms, s.overlay, s.audience, s.view_count, s.created_at, s.expires_at,
+  const r = await pool().query(`SELECT s.id, s.user_id, s.kind, s.mime, s.duration_ms, s.overlay, s.audience, s.view_count, s.created_at, s.expires_at, s.mod_status,
       v.user_id AS seen, v.reaction FROM stories s LEFT JOIN story_views v ON v.story_id = s.id AND v.user_id = $1
       WHERE s.user_id = $3 AND ${visibleSql()} ORDER BY s.id`, [viewerId, now, u.id]);
   const mine = viewerId === u.id;
@@ -199,7 +206,7 @@ async function forUser(username, viewerId, { admin = false } = {}) {
   return { user: shapeUser(u), mine, canReply, reactions: REACTIONS, stories: r.rows.map((s) => {
     let overlay = []; try { overlay = JSON.parse(s.overlay || '[]'); } catch {}
     return { id: s.id, kind: s.kind, media: `/api/stories/${s.id}/media`, durationMs: s.duration_ms || PHOTO_SHOW_MS, overlay, createdAt: s.created_at, expiresAt: s.expires_at,
-      seen: mine || !!s.seen, myReaction: s.reaction || null, ...(mine ? { audience: s.audience, views: s.view_count } : s.audience === 'close' ? { audience: 'close' } : {}),
+      seen: mine || !!s.seen, myReaction: s.reaction || null, ...(mine ? { audience: s.audience, views: s.view_count, ...(s.mod_status === 'pending' ? { underReview: true } : {}) } : s.audience === 'close' || s.audience === 'subs' ? { audience: s.audience } : {}),
       ...(pollsBy[s.id] ? { poll: pollsBy[s.id] } : {}) };
   }) };
 }

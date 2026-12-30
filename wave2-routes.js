@@ -37,7 +37,10 @@ function mount(app, { requireUser, viewer, limited, isAdmin, notifyUser, publicU
     res.json(await stories.tray(me.id));
   }));
   app.post('/api/stories', needDb, requireUser, rate('story', 40), rawStory, wrap(async (req, res) => {
-    const r = await stories.create(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, {
+    const sbuf = Buffer.isBuffer(req.body) ? req.body : null;
+    // Wave 3: the browser's nudity check (X-Mod-Token); without a valid one the story waits for admin review.
+    const modDecision = sbuf ? require('./moderation').decide(req.user.id, sbuf, String(req.headers['x-mod-token'] || '')) : { status: 'ok' };
+    const r = await stories.create(req.user.id, sbuf, { moderation: modDecision,
       overlay: hdr(req, 'x-overlay') || '[]', audience: String(req.headers['x-audience'] || 'all'),
       durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null });
     res.json(r);

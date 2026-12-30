@@ -16,6 +16,7 @@ const PAID_ONLY = {
   sell:           'Sell in the Shop (Start selling and listings)',
   boosts:         'Boost your listings and spotlight your shop',
   sellPosts:      'Sell locked posts',
+  fanSubs:        'Fan subscriptions (offer a monthly token subscription; anyone who has joined can subscribe)',
   premiumFilters: 'Unlock premium camera filters',
   reactions:      'Like and dislike posts',
   commentLikes:   'Like comments'

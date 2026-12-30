@@ -28,6 +28,8 @@ const push = require('./push');
 const access = require('./access');
 const explore = require('./explore'); // wave 2
 const schedule = require('./schedule');
+const twofa = require('./twofa'); // wave 3
+const moderation = require('./moderation'); // wave 3
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -178,9 +180,12 @@ app.post('/api/login', needDb, wrap(async (req, res) => {
     return res.status(403).json({ error: e.message, banned: true, permanent: e.permanent, reinstateUsd: bans.REINSTATE_CENTS / 100,
       reinstateToken: canPay ? bans.issueReinstateToken(e.userId) : null, paymentsOpen: stripePay.enabled });
   }
+  // Wave 3: two-factor login. Right password + 2FA on → no session yet, a 10-minute challenge for the code step.
+  const u0 = await db.userFromToken(token).catch(() => null);
+  if (u0 && await twofa.isEnabled(u0.id)) { await db.logout(token); return res.json(await twofa.startChallenge(u0.id)); }
   setSession(res, token);
   // Coarse IP-based location, used only to match public rooms (see geo.js).
-  const u = await db.userFromToken(token).catch(() => null);
+  const u = u0;
   if (u) await geo.refreshUserGeo(u.id, clientIp(req), true).catch((e) => console.error('geo refresh failed:', e.message));
   res.json({ ok: true });
 }));
@@ -202,7 +207,8 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
     referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id),
     notifUnread: await notifications.unreadCount(id), privateAccount: !!req.user.private_account, followRequests: (await social.followRequests(id)).length,
-    cashouts: await db.listCashouts(id, 10), cashoutFeePercent: db.CASHOUT_FEE_BPS / 100 }); // private: only ever sent to the account owner
+    cashouts: await db.listCashouts(id, 10), cashoutFeePercent: db.CASHOUT_FEE_BPS / 100,
+    ...(await require('./wave3-routes').meExtras(req.user)) }); // private: only ever sent to the account owner
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
@@ -309,6 +315,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
     friendRequests: isMe ? await posts.incomingRequestCount(p.id) : undefined,
     referral: isMe ? await referrals.stats(p.id, p.username) : undefined, // private: only on your own page
     links: await profileLinks.get(p.id), // social / website / custom links, always https (profile-links.js)
+    ...(await require('./wave3-routes').profileExtras(p.id, me, isMe)), // wave 3: verified ✓, fan subscription offer
     posts: seeAll ? await posts.listForProfile(p.id, me ? me.id : null, { admin: challenges.isAdmin(me) }) : []
   });
 }));
@@ -368,13 +375,18 @@ async function handleUpload(req, res, visibility) {
   const key = hdr(req, 'x-post-key');
   const price = posts.parsePrice(req.headers['x-price']);
   if (price > 0 && tiers.locked(req.user, 'sellPosts')) return res.status(403).json(tiers.upgradeError('sellPosts'));
-  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience, key, price,
+  // Wave 3: the browser's nudity check token (X-Mod-Token). Missing / invalid / borderline → stored hidden for admin review.
+  const upBuf = Buffer.isBuffer(req.body) ? req.body : null;
+  const sniffed = upBuf ? media.sniff(upBuf) : null;
+  const modDecision = upBuf ? moderation.decide(req.user.id, upBuf, String(req.headers['x-mod-token'] || ''), { mime: sniffed ? sniffed.mime : '' }) : { status: 'ok' };
+  const r = await posts.createPost(req.user.id, upBuf, { caption, visibility, audience, key, price, moderation: modDecision,
     postType: String(req.headers['x-post-type'] || '').toLowerCase(), title: hdr(req, 'x-title'),
     rightsConfirmed: req.headers['x-music-rights'], contentConfirmed: req.headers['x-content-confirm'],
     durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null, origin: String(req.headers['x-origin'] || '').toLowerCase(),
     // Wave 2: duets / stitches (X-Remix-Of = the original reel's id, X-Remix-Kind = duet | stitch) and the owner's toggle.
     remixOf: req.headers['x-remix-of'] || null, remixKind: req.headers['x-remix-kind'] || null, duetsAllowed: req.headers['x-duets-allowed'] });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
+  if (r.underReview) { console.log(JSON.stringify({ event: 'upload-review', at: new Date().toISOString(), user: req.user.id, post: r.id, reason: modDecision.reason })); res.json(r); return; }
   social.notifyPostMentions(req.user.id, r.id).catch(() => {});
   explore.indexPost(r.id).catch(() => {});
   if (r.remix) {
@@ -415,6 +427,11 @@ app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   if (r.status === 403) return res.status(403).json({ error: 'Locked. Only people the poster shared it with can see this post.' });
   if (r.status !== 200) return res.status(404).end();
   const p = r.post;
+  // Wave 3 creator stats: a view per viewer per day (reels keep their own view call).
+  if (p.kind !== 'reel' && !p.removed && !(req.headers.range && !/^bytes=0-/.test(req.headers.range))) {
+    const vk = me ? 'u' + me.id : 'a' + crypto.createHash('sha256').update(`${VIEW_SALT}|${clientIp(req)}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 32);
+    posts.recordMediaView(p.id, vk, p.user_id, me ? me.id : null).catch(() => {});
+  }
   media.sendBytes(req, res, p.data, p.mime, p.visibility === 'public' && !(p.price > 0) ? 'public, max-age=3600' : 'private, no-store');
 }));
 // Music cover art and paid-post previews (small images). Owner uploads them right after creating the post.
@@ -424,7 +441,10 @@ for (const which of ['cover', 'preview']) {
     if (limited('post-img:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
     const buf = Buffer.isBuffer(req.body) ? req.body : null;
     const id = parseInt(req.params.id, 10) || 0;
-    res.json(which === 'cover' ? await posts.setCover(req.user.id, id, buf) : await posts.setPreview(req.user.id, id, buf));
+    const out = which === 'cover' ? await posts.setCover(req.user.id, id, buf) : await posts.setPreview(req.user.id, id, buf);
+    // Wave 3: music cover art is checked in the browser too; one without a valid token sends its post to review.
+    if (which === 'cover' && buf && moderation.decide(req.user.id, buf, String(req.headers['x-mod-token'] || '')).status !== 'ok') await moderation.flagPost(id, 'Cover art without a passing browser check');
+    res.json(out);
   }));
   app.get(`/api/posts/:id/${which}`, needDb, wrap(async (req, res) => {
     const me = await viewer(req);
@@ -999,6 +1019,9 @@ require('./social-routes').mount(app, { requireUser, requireAdmin, viewer, limit
 // Wave 2: stories, search & explore, polls, scheduled lives, duets / stitches.
 require('./wave2-routes').mount(app, { requireUser, viewer, limited, isAdmin: (u) => challenges.isAdmin(u), notifyUser: (...a) => notifyUser(...a), publicUrl: PUBLIC_URL });
 require('./wave2-routes').startJobs();
+// Wave 3: fan subscriptions, creator stats, verified badges, two-factor login, privacy & safety, upload moderation.
+require('./wave3-routes').mount(app, { requireUser, requireAdmin, viewer, limited, setSession, clientIp, notifyUser: (...a) => notifyUser(...a), isAdmin: (u) => challenges.isAdmin(u), dropUser: (id) => dropUser(id) });
+require('./wave3-routes').startJobs();
 // ---------- Paid advertising: seller boosts + sponsor banners (ads.js) ----------
 require('./ads').mount(app, { db, requireUser, requireAdmin, viewer, limited, stripePay, clientIp });
 require('./advertise').mount(app, { db, requireAdmin, viewer, limited, stripePay, clientIp });

@@ -842,6 +842,79 @@ async function init() {
       PRIMARY KEY (schedule_id, user_id)
     );
   `);
+  // Wave 3: fan subscriptions (tokens), verified badges, two-factor login, privacy & safety, upload moderation, post views.
+  await pool.query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS sub_price INTEGER;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS sub_perks TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_words TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS mod_status TEXT NOT NULL DEFAULT 'ok';
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS mod_reason TEXT;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS mod_scores TEXT;
+    ALTER TABLE stories ADD COLUMN IF NOT EXISTS mod_status TEXT NOT NULL DEFAULT 'ok';
+    ALTER TABLE stories ADD COLUMN IF NOT EXISTS mod_reason TEXT;
+    ALTER TABLE stories ADD COLUMN IF NOT EXISTS mod_scores TEXT;
+    CREATE TABLE IF NOT EXISTS fan_subs (
+      id SERIAL PRIMARY KEY,
+      fan_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      price INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+      period_end TIMESTAMPTZ NOT NULL,
+      grace_until TIMESTAMPTZ,
+      access_until TIMESTAMPTZ NOT NULL,
+      started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      ended_at TIMESTAMPTZ,
+      UNIQUE (fan_id, creator_id)
+    );
+    CREATE INDEX IF NOT EXISTS fan_subs_creator_idx ON fan_subs (creator_id, status);
+    CREATE TABLE IF NOT EXISTS fan_sub_payments (
+      id SERIAL PRIMARY KEY,
+      sub_id INTEGER NOT NULL,
+      fan_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      fee INTEGER NOT NULL,
+      cash_net INTEGER NOT NULL,
+      reward_net INTEGER NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS fan_sub_payments_creator_idx ON fan_sub_payments (creator_id, created_at);
+    CREATE TABLE IF NOT EXISTS verification_requests (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      links TEXT NOT NULL DEFAULT '[]',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      note TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      decided_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS twofa_backup_codes (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      used_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS login_challenges (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      email_code_hash TEXT,
+      email_sent_at TIMESTAMPTZ,
+      emails INTEGER NOT NULL DEFAULT 0
+    );
+  `);
   await backfillCashoutFees();
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
@@ -1292,7 +1365,7 @@ async function logReport(reporter, reported, reason) {
   await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1, $2, $3)', [reporter, reported, reason]);
 }
 
-module.exports = { enabled, pool, init, grandfatherMembers, signupFull,
+module.exports = { enabled, pool, init, grandfatherMembers, signupFull, createSession,
   changePassword, verifyPassword, setEmail, createPasswordReset, resetPasswordWithToken, generateRecoveryCodes,
   recoveryCodesLeft, resetPasswordWithRecoveryCode, RESET_TTL_MINUTES, RESETS_PER_HOUR, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
   requestCashout, listCashouts, backfillCashoutFees, cashoutBreakdown, CASHOUT_FEE_BPS, TOKEN_CENTS, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, avatarUrl, setAvatarPhoto, clearAvatarPhoto, getAvatarPhoto, AVATAR_PHOTO_MAX, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

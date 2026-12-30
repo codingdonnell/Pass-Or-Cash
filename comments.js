@@ -14,6 +14,8 @@ const posts = require('./posts');
 const notifications = require('./notifications');
 const social = require('./social');
 const pool = () => db.pool;
+const privacy = require('./privacy'); // wave 3: who can comment, muted words
+const subsMod = () => require('./subs'); // wave 3: subscriber badge
 
 const BODY_MAX = 500;
 const PER_HOUR = 60;
@@ -43,7 +45,7 @@ function shape(c, { viewerId, ownerId, likedSet }) {
   return { id: c.id, parentId: c.parent_id || null, text: c.body, mentions, likes: c.like_count, liked: likedSet.has(c.id), at: c.created_at,
     author: { username: c.username, avatar: c.avatar, avatarUrl: db.avatarUrl(c.username, c.has_photo, c.avatar_ver) },
     mine: c.user_id === viewerId, canDelete: c.user_id === viewerId || ownerId === viewerId, canHide: ownerId === viewerId && c.user_id !== viewerId,
-    canReport: !!viewerId && c.user_id !== viewerId, ...(c.hidden ? { hidden: true, hiddenBy: c.hidden_reason === 'reports' ? 'reports' : 'owner' } : {}), replies: [] };
+    canReport: !!viewerId && c.user_id !== viewerId, ...(c.subscriber ? { subscriber: true } : {}), ...(c.hidden ? { hidden: true, hiddenBy: c.hidden_reason === 'reports' ? 'reports' : 'owner' } : {}), replies: [] };
 }
 
 async function list(postId, viewerId, { admin = false } = {}) {
@@ -55,7 +57,12 @@ async function list(postId, viewerId, { admin = false } = {}) {
     `SELECT c.*, u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo FROM comments c JOIN users u ON u.id = c.user_id
      WHERE c.post_id = $1 AND NOT u.is_banned${notIn} ORDER BY c.id LIMIT ${LIST_MAX * 3}`, params);
   const isOwner = !!viewerId && viewerId === meta.user_id;
-  const rows = r.rows.filter((c) => !c.hidden || isOwner || c.user_id === viewerId || admin);
+  // Wave 3: comments with the post owner's muted words are shown only to the person who wrote them.
+  const muted = await privacy.mutedWordsOf(meta.user_id);
+  const rows = r.rows.filter((c) => (!c.hidden || isOwner || c.user_id === viewerId || admin)
+    && (c.user_id === viewerId || c.user_id === meta.user_id || !privacy.mutedHit(c.body, muted)));
+  const subbed = await subsMod().subscribersAmong(meta.user_id, rows.map((c) => c.user_id));
+  for (const c of rows) if (subbed.has(c.user_id)) c.subscriber = true;
   let likedSet = new Set();
   if (viewerId && rows.length) {
     const ids = rows.map((c) => c.id);
@@ -68,8 +75,14 @@ async function list(postId, viewerId, { admin = false } = {}) {
   for (const c of rows) if (c.parent_id && top.has(c.parent_id)) top.get(c.parent_id).replies.push(shape(c, ctx)); // replies under a hidden/blocked parent stay out
   const comments = [...top.values()].reverse().slice(0, LIST_MAX); // newest threads first; replies oldest first
   const count = (await pool().query('SELECT comment_count FROM posts WHERE id = $1', [postId])).rows[0].comment_count;
-  return { postId, comments, count, commentsOff: !!meta.comments_off, isOwner, max: BODY_MAX,
-    canComment: !!viewerId && !meta.comments_off && !(await access.isBlocked(viewerId, meta.user_id)) };
+  let canComment = !!viewerId && !meta.comments_off && !(await access.isBlocked(viewerId, meta.user_id));
+  let commentLimit = null;
+  if (canComment && !(await privacy.allows('comments', meta.user_id, viewerId))) {
+    canComment = false;
+    const lvl = privacy.parse((await pool().query('SELECT privacy FROM users WHERE id = $1', [meta.user_id])).rows[0]?.privacy).comments;
+    commentLimit = lvl === 'off' ? 'Comments are turned off by the poster.' : `Only $${meta.username}'s ${lvl} can comment.`;
+  }
+  return { postId, comments, count, commentsOff: !!meta.comments_off, isOwner, max: BODY_MAX, canComment, ...(commentLimit ? { commentLimit } : {}) };
 }
 
 async function create(userId, postId, { text, parentId } = {}) {
@@ -79,6 +92,7 @@ async function create(userId, postId, { text, parentId } = {}) {
   const meta = await postFor(postId, userId);
   if (meta.comments_off) throw err('Comments are turned off for this post.', 403);
   if (await access.isBlocked(userId, meta.user_id)) throw err('Post not found.', 404);
+  await privacy.check('comments', meta.user_id, userId, meta.username); // wave 3: who can comment
   const since = new Date(Date.now() - 3600 * 1000);
   const n = (await pool().query('SELECT count(*)::int AS n FROM comments WHERE user_id = $1 AND created_at > $2', [userId, since])).rows[0].n;
   if (n >= PER_HOUR) throw err(`You can post up to ${PER_HOUR} comments an hour. Take a breather and try again soon.`, 429);
@@ -102,6 +116,8 @@ async function create(userId, postId, { text, parentId } = {}) {
   const link = linkFor(meta, c.id);
   const snippet = body.length > 80 ? body.slice(0, 79) + '…' : body;
   if (parent && !told.has(parent.user_id)) { told.add(parent.user_id); await notifications.notify(parent.user_id, 'reply', { actorId: userId, postId, commentId: c.id, text: `replied to your comment: “${snippet}”`, link }); }
+  const mutedForOwner = privacy.mutedHit(body, await privacy.mutedWordsOf(meta.user_id)); // muted words: no notification either
+  if (mutedForOwner) told.add(meta.user_id);
   if (!told.has(meta.user_id)) { told.add(meta.user_id); await notifications.notify(meta.user_id, 'comment', { actorId: userId, postId, commentId: c.id, text: `commented on your ${what(meta.kind)}: “${snippet}”`, link }); }
   for (const u of people) {
     if (told.has(u.id) || !(await posts.canView(meta, u.id))) continue;
@@ -110,7 +126,8 @@ async function create(userId, postId, { text, parentId } = {}) {
   }
   const u = (await pool().query('SELECT username, avatar, avatar_ver, (avatar_photo IS NOT NULL) AS has_photo FROM users WHERE id = $1', [userId])).rows[0];
   const count = (await pool().query('SELECT comment_count FROM posts WHERE id = $1', [postId])).rows[0].comment_count;
-  return { comment: shape({ ...c, ...u }, { viewerId: userId, ownerId: meta.user_id, likedSet: new Set() }), count };
+  const sub = (await subsMod().subscribersAmong(meta.user_id, [userId])).has(userId);
+  return { comment: shape({ ...c, ...u, subscriber: sub }, { viewerId: userId, ownerId: meta.user_id, likedSet: new Set() }), count };
 }
 
 async function commentWithPost(commentId) {

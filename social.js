@@ -40,7 +40,10 @@ async function resolveMentions(actorId, text) {
   if (!names.length) return [];
   const r = await pool().query(`SELECT u.id, u.username FROM users u WHERE NOT u.is_banned AND lower(u.username) IN (${names.map((_, i) => '$' + (i + 1)).join(',')})`, names);
   const blocked = new Set(await access.blockedIds(actorId));
-  return r.rows.filter((u) => u.id !== actorId && !blocked.has(u.id));
+  const privacy = require('./privacy'); // wave 3: "who can mention me"
+  const out = [];
+  for (const u of r.rows) if (u.id !== actorId && !blocked.has(u.id) && await privacy.allows('mentions', u.id, actorId)) out.push(u);
+  return out;
 }
 // Notify people mentioned in a post's caption, but only those who may see the post.
 async function notifyPostMentions(actorId, postId) {

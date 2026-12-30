@@ -17,6 +17,8 @@ const GROUPS = {
   reposts:         { label: 'Reposts of your posts', types: ['repost'] },
   tips:            { label: 'Tips and tokens you receive', types: ['tip'] },
   unlocks:         { label: 'Unlocks of your paid posts', types: ['unlock'] },
+  subscriptions:   { label: 'Fan subscriptions (new, renewed, canceled, payment problems)', types: ['sub_new', 'sub_renewed', 'sub_canceled', 'sub_failed', 'sub_lapsed', 'sub_ended'] },
+  account:         { label: 'Verification and post reviews', types: ['verified', 'mod_review'] },
   friend_requests: { label: 'Friend requests', types: ['friend_request', 'friend_accept'] },
   live:            { label: 'Someone you follow went live, and live reminders', types: ['live', 'live_reminder'] },
   stories:         { label: 'Reactions to your stories', types: ['story_reaction'] },
@@ -28,7 +30,7 @@ const GROUPS = {
 };
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, x]) => x.types.map((t) => [t, g])));
 const ICON = { like: '❤️', comment_like: '❤️', comment: '💬', reply: '↩️', mention: '@', follow: '➕', follow_request: '🔐', follow_accept: '✅', repost: '↻',
-  tip: '🪙', unlock: '💰', friend_request: '👋', friend_accept: '🤝', live: '🔴', live_reminder: '⏰', story_reaction: '✨', poll_end: '📊', remix: '🎭', challenge: '🏆', cashout: '💵', order: '🛍' };
+  tip: '🪙', unlock: '💰', sub_new: '⭐', sub_renewed: '⭐', sub_canceled: '⭐', sub_failed: '⚠️', sub_lapsed: '⭐', sub_ended: '⭐', verified: '✔️', mod_review: '🛡', friend_request: '👋', friend_accept: '🤝', live: '🔴', live_reminder: '⏰', story_reaction: '✨', poll_end: '📊', remix: '🎭', challenge: '🏆', cashout: '💵', order: '🛍' };
 const KEEP = 300; // newest notifications kept per player
 const PAGE = 30;
 

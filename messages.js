@@ -34,6 +34,7 @@ async function sendProblem(meId, other) {
   if (b.iBlocked) return `You blocked $${other.username}. Unblock to message them.`;
   if (b.theyBlocked) return `You can't message $${other.username}.`;
   if (!(await posts.areFriends(meId, other.id))) return `You can only message friends. Send $${other.username} a friend request first.`;
+  if (require('./privacy').parse((await pool().query('SELECT privacy FROM users WHERE id = $1', [other.id])).rows[0]?.privacy).messages === 'off') return `$${other.username} isn't taking messages right now.`; // wave 3
   return null;
 }
 
