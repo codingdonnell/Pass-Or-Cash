@@ -1,6 +1,7 @@
 // Sponsor banners (direct-sold ads managed at /admin). Any element with data-sponsor="home|live|shop_top" gets the
 // active banner for that placement, labeled "Sponsored". The link goes through /api/sponsors/:id/click (counts the click,
 // then redirects) and opens in a new tab with rel="sponsored noopener nofollow". Nothing shows when no banner is live.
+// The "Sponsored" label links to /advertise.
 window.POC = window.POC || {};
 (() => {
   async function render(box, placement) {
@@ -12,13 +13,26 @@ window.POC = window.POC || {};
     const wrap = document.createElement('div');
     wrap.className = 'poc-sponsor';
     wrap.style.cssText = 'max-width:100%;margin:0 auto';
+    // "Sponsored" label; it links to /advertise so anyone can see how to advertise here.
     const label = document.createElement('div');
-    label.textContent = 'Sponsored';
-    label.style.cssText = 'font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#c7b9b2;margin:0 0 4px 2px';
+    label.className = 'poc-sponsor-label';
+    label.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#c7b9b2;margin:0 0 4px 2px';
+    const tag = document.createElement('a');
+    tag.href = '/advertise?placement=' + encodeURIComponent(placement);
+    tag.textContent = 'Sponsored';
+    tag.title = 'Advertise with us';
+    tag.style.cssText = 'color:inherit;text-decoration:none';
+    const more = document.createElement('a');
+    more.href = tag.href;
+    more.textContent = 'Advertise here';
+    more.className = 'poc-advertise-link';
+    more.style.cssText = 'color:inherit;opacity:.75;text-decoration:underline;font-weight:600;letter-spacing:.04em;text-transform:none';
+    label.append(tag, more);
     const a = document.createElement('a');
     a.href = b.clickUrl;
     a.target = '_blank';
     a.rel = 'sponsored noopener nofollow';
+    a.className = 'poc-sponsor-link';
     a.setAttribute('aria-label', 'Sponsored: ' + b.alt);
     a.style.cssText = 'display:block;border-radius:16px;overflow:hidden;border:1px solid rgba(255,219,154,.22);background:#1a0f2a';
     const img = document.createElement('img');

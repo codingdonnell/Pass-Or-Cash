@@ -41,7 +41,7 @@
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#boosts">Boosts</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="/">Home</a></p>
   <form id="find" class="card">
     <label for="user"><b>Username</b></label>
     <div class="row"><input id="user" type="text" placeholder="$username" autocomplete="off" required style="flex:1"><button class="go">Look up</button></div>
@@ -69,7 +69,10 @@
   <p id="shop-msg" class="status"></p>
 
   <h1 id="sponsors" style="margin-top:40px">Sponsors</h1>
-  <p class="muted">Direct-sold banner ads (you collect payment offline). Banners show labeled “Sponsored” and open the advertiser’s https link in a new tab (rel="sponsored noopener nofollow"). Impressions and clicks count once per viewer per day. If two banners share a placement, they take turns.</p>
+  <p class="muted">Banner ads: direct-sold ones you add below (payment offline) and paid self-serve ads you approve under Ad requests. Banners show labeled “Sponsored” and open the advertiser’s https link in a new tab (rel="sponsored noopener nofollow"). Impressions and clicks count once per viewer per day. If two banners share a placement, they take turns.</p>
+  <div class="card" id="ad-requests"><h2>Ad requests</h2>
+    <p class="muted">Paid self-serve ads from <a href="/advertise">/advertise</a>. Nothing runs until you approve it. Approve turns it into a banner for the paid dates (if its start date already passed, it starts today and keeps its full length). Reject refunds the full charge automatically and emails the advertiser your reason.</p>
+    <div id="ar-list" class="status">Loading…</div><p id="ar-msg" class="status"></p></div>
   <form id="sp-form" class="card">
     <h2 id="sp-form-title">New banner</h2>
     <label class="f">Image <span class="muted">(JPG, PNG or WebP, 2 MB max; wide, e.g. 1200×300)</span><input id="sp-image" type="file" accept="image/jpeg,image/png,image/webp"></label>
@@ -240,8 +243,54 @@
       spMsg('Saved.', true); loadAds();
     } catch (err) { spMsg(err.message, false); }
   });
+  // ---------- Ad requests (self-serve, paid at /advertise) ----------
+  let reqs = [];
+  const arMsg = (t, ok) => { $('ar-msg').innerHTML = `<span class="${ok ? 'ok' : 'err'}">${esc(t)}</span>`; };
+  const day = (ymd) => ymd ? new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '';
+  async function loadRequests() {
+    let d;
+    try { d = await api('GET', '/api/admin/ad-requests'); } catch (e) { $('ar-list').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+    reqs = d.requests;
+    const pill = (r) => r.status === 'pending' ? '<span class="pill warn">pending review</span>' : r.status === 'approved' ? '<span class="pill">approved</span>'
+      : r.status === 'rejected' ? `<span class="pill">rejected${r.refunded ? ' · refunded' : ''}</span>${r.refunded ? '' : '<span class="pill warn">refund not done</span>'}` : `<span class="pill">${esc(r.status)}</span>`;
+    $('ar-list').innerHTML = (d.enabled ? '' : '<p class="err">Stripe is not configured: /advertise shows “Advertising opens soon”.</p>') + (reqs.map((r) => `<div class="item" data-req="${r.id}">
+      <b>#${r.id} ${esc(r.business)}</b> ${pill(r)} <b>${money(r.amountCents)}</b>
+      <img class="banner-thumb" src="${esc(r.imageUrl)}" alt="">
+      <div class="clip">“${esc(r.headline)}”</div>
+      <div class="muted clip"><a href="${esc(r.url)}" target="_blank" rel="noopener nofollow">${esc(r.url)}</a></div>
+      <div class="muted">${esc(r.placementName)} · ${esc(r.packageName)} · ${r.runStart ? `runs ${esc(day(r.runStart))} → ${esc(day(r.runEnd))}` : `${esc(day(r.startDate))} → ${esc(day(r.endDate))}`}</div>
+      <div class="muted clip"><a href="mailto:${esc(r.email)}">${esc(r.email)}</a>${r.paidAt ? ` · paid ${esc(dt(r.paidAt))}` : ''}${r.paymentIntent ? ` · <a href="https://dashboard.stripe.com/payments/${encodeURIComponent(r.paymentIntent)}" target="_blank" rel="noopener">Stripe</a>` : ''}</div>
+      ${r.status === 'approved' ? `<div class="muted">Banner #${r.bannerId || '—'} · 👁 ${r.impressions} · 🖱 ${r.clicks}</div>` : ''}
+      ${r.rejectReason ? `<div class="muted">Reason: ${esc(r.rejectReason)}</div>` : ''}
+      ${r.refundError ? `<div class="err">Refund error: ${esc(r.refundError)}</div>` : ''}
+      <div class="row">${r.status === 'pending' ? `<button type="button" class="go small" data-ar="${r.id}" data-a="approve">Approve</button><button type="button" class="ban small" data-ar="${r.id}" data-a="reject">Reject &amp; refund</button>` : ''}
+        ${r.status === 'rejected' && !r.refunded ? `<button type="button" class="plain small" data-ar="${r.id}" data-a="retry">Retry refund</button>` : ''}</div></div>`).join('') || '<span class="muted">No ad requests yet.</span>');
+    const paid = new Set(reqs.filter((r) => r.bannerId).map((r) => String(r.bannerId)));
+    document.querySelectorAll('#sp-list [data-banner]').forEach((el) => { if (paid.has(el.dataset.banner) && !el.querySelector('.paid-pill')) el.querySelector('b')?.insertAdjacentHTML('afterend', ' <span class="pill paid-pill">paid ad</span>'); });
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ar]');
+    if (!b) return;
+    const r = reqs.find((x) => String(x.id) === b.dataset.ar);
+    try {
+      if (b.dataset.a === 'approve') {
+        if (!confirm(`Approve ad #${r.id} from ${r.business}? It runs on ${r.placementName} for ${r.days} days.`)) return;
+        const x = await api('POST', `/api/admin/ad-requests/${r.id}/approve`);
+        arMsg(`Approved: banner #${x.bannerId} runs ${day(x.startDate)} → ${day(x.endDate)}.`, true);
+      } else if (b.dataset.a === 'reject') {
+        const why = prompt(`Reason for rejecting ad #${r.id} (sent to ${r.email}). The full ${money(r.amountCents)} is refunded automatically.`, 'This ad doesn’t meet our ad rules.');
+        if (why === null) return;
+        await api('POST', `/api/admin/ad-requests/${r.id}/reject`, { reason: why });
+        arMsg(`Rejected and refunded ${money(r.amountCents)}.`, true);
+      } else if (b.dataset.a === 'retry') {
+        await api('POST', `/api/admin/ad-requests/${r.id}/reject`, {});
+        arMsg('Refund issued.', true);
+      }
+    } catch (err) { arMsg(err.message, false); }
+    await loadAds(); loadRequests();
+  });
   resetForm();
-  loadAds();
+  loadAds().then(loadRequests);
 })();
 </script>
 </body>

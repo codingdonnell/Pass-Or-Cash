@@ -583,6 +583,37 @@ async function init() {
       ny_day TEXT NOT NULL,
       PRIMARY KEY (banner_id, kind, viewer_key, ny_day)
     );
+    -- Self-serve ads bought at /advertise (see advertise.js). Runs only after an admin approves it (→ sponsor_banners row).
+    CREATE TABLE IF NOT EXISTS ad_requests (
+      id SERIAL PRIMARY KEY,
+      token TEXT UNIQUE NOT NULL,
+      status TEXT NOT NULL DEFAULT 'awaiting_payment',
+      user_id INTEGER,
+      business TEXT NOT NULL,
+      email TEXT NOT NULL,
+      headline TEXT NOT NULL,
+      url TEXT NOT NULL,
+      placement TEXT NOT NULL,
+      package TEXT NOT NULL,
+      days INTEGER NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      start_day TEXT NOT NULL,
+      end_day TEXT NOT NULL,
+      image BYTEA,
+      image_mime TEXT,
+      stripe_session_id TEXT,
+      payment_intent TEXT,
+      paid_at TIMESTAMPTZ,
+      reviewed_at TIMESTAMPTZ,
+      reject_reason TEXT,
+      refund_id TEXT,
+      refund_error TEXT,
+      refunded_at TIMESTAMPTZ,
+      banner_id INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ad_requests_placement_idx ON ad_requests (placement, status);
+    CREATE INDEX IF NOT EXISTS ad_requests_pi_idx ON ad_requests (payment_intent);
   `);
   await backfillCashoutFees();
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.

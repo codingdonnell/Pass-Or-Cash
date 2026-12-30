@@ -25,6 +25,8 @@ const port = process.env.PORT || 3000;
 
 // Stripe webhook needs the raw body, so it is mounted before the JSON parser.
 stripePay.mount(app, { db, notifyUser: (...a) => notifyUser(...a) });
+// /advertise checkout carries the banner image, so it gets its own larger JSON limit before the global parser.
+require('./advertise').mountEarly(app);
 app.use(express.json());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
@@ -36,6 +38,11 @@ app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html'))
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.get('/find-friends', (req, res) => res.sendFile(path.join(__dirname, 'find-friends.html')));
+app.get('/advertise', (req, res) => res.sendFile(path.join(__dirname, 'advertise.html')));
+app.get('/advertise/status/:token', (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Robots-Tag', 'noindex');
+  res.sendFile(path.join(__dirname, 'advertise-status.html'));
+});
 app.get('/live', (req, res) => res.sendFile(path.join(__dirname, 'live.html')));
 app.get('/live/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'live-stream.html')));
 app.get(['/messages', '/messages/:username'], (req, res) => res.sendFile(path.join(__dirname, 'messages.html')));
@@ -756,6 +763,7 @@ shopRoutes.mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember
 stripePay.mountShop(app, { db, requireUser, limited, isMember, notifyUser: (...a) => notifyUser(...a) });
 // ---------- Paid advertising: seller boosts + sponsor banners (ads.js) ----------
 require('./ads').mount(app, { db, requireUser, requireAdmin, viewer, limited, stripePay, clientIp });
+require('./advertise').mount(app, { db, requireAdmin, viewer, limited, stripePay, clientIp });
 if (db.enabled) {
   // Weekly awards (each Monday, New York; idempotent per week), payout retries, and cleanup of unused uploads.
   const shopJobs = () => {

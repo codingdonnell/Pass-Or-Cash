@@ -86,3 +86,18 @@ were grandfathered as active by a one-time migration in `db.js`.
   sellers' boosts are hidden automatically, with no automatic refund.
 - Without `STRIPE_SECRET_KEY`, sellers see "Boosts coming soon" and the checkout endpoint answers 503.
 - **Sponsor banners** are sold directly by the owner (paid offline) and managed at /admin → Sponsors; they never touch Stripe.
+
+## Self-serve ads (/advertise)
+
+- Anyone (no account needed) buys a sponsored banner at `/advertise`: an ordinary platform charge (Stripe Checkout,
+  `mode: payment`, no Connect). Packages live in `AD_PACKAGES` in `advertise.js`: **7 days $100, 30 days $200**, per placement
+  (Shop top, Home, Live). At most `SLOTS_PER_DAY` (3) paid banners per placement per day; full dates are refused at checkout.
+- Fulfilment uses the **existing** `checkout.session.completed` event (`metadata.kind = 'ad_request'`): the request moves to
+  *Pending review* exactly once. Nothing runs until an admin approves it at `/admin` → Sponsors → Ad requests.
+- **Reject** issues a full refund automatically (`refunds.create` on the payment intent, idempotency key
+  `ad-request-refund-<id>`). If the refund call fails, the admin sees the error and a *Retry refund* button.
+- `charge.refunded` (already on the platform endpoint) stops an approved banner or closes a pending request when the charge
+  is refunded from the Stripe dashboard. No other webhook events are needed.
+- The API key needs **Refunds: write** (and Checkout Sessions: write, already used) if it is a restricted key.
+- Emails (receipt/pending, approved, rejected, and an admin notice to `ADMIN_EMAIL`, default the reply-to address) go through
+  Resend when `RESEND_API_KEY` is set. Advertisers follow their ad on a private link `/advertise/status/<token>`.
