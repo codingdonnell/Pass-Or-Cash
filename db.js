@@ -294,6 +294,44 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS post_key_fails_user_idx ON post_key_fails (user_id, created_at);
+    -- Music posts (kind = 'music'): a title and optional cover art. Pay-to-unlock posts: price > 0 (tokens).
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT '';
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS cover BYTEA;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS cover_mime TEXT;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS cover_ver INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS preview BYTEA;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS preview_mime TEXT;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS preview_ver INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS rights_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS price INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS content_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS sales_paused BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT '';
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS sale_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS sale_cash INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS sale_reward INTEGER NOT NULL DEFAULT 0;
+    -- One row per unlock of a paid post. post_id has no foreign key so the money trail outlives the post.
+    -- from_tokens / from_reward: what the buyer paid from regular vs reward tokens; cash_net / reward_net: the
+    -- creator's 80% as earned (cashable) vs reward (non-cashable) tokens. A refund reverses exactly these.
+    CREATE TABLE IF NOT EXISTS post_purchases (
+      id SERIAL PRIMARY KEY,
+      post_id INTEGER NOT NULL,
+      buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      creator_id INTEGER NOT NULL,
+      price INTEGER NOT NULL,
+      from_tokens INTEGER NOT NULL,
+      from_reward INTEGER NOT NULL,
+      fee INTEGER NOT NULL,
+      cash_net INTEGER NOT NULL,
+      reward_net INTEGER NOT NULL,
+      refunded BOOLEAN NOT NULL DEFAULT FALSE,
+      refunded_at TIMESTAMPTZ,
+      refunded_by INTEGER,
+      clawback_short INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS post_purchases_post_idx ON post_purchases (post_id, buyer_id);
+    CREATE INDEX IF NOT EXISTS post_purchases_buyer_idx ON post_purchases (buyer_id);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_permanent BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_at TIMESTAMPTZ;

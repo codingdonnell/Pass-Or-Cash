@@ -1,4 +1,4 @@
-// Posts (photos + videos), friends (who may see locked posts), reactions and reward tokens.
+// Posts (photos, videos and music), pay-to-unlock posts, friends (who may see locked posts), reactions and reward tokens.
 // All reward amounts are in HALF-token units (1 = 0.5 token) and only ever touch users.reward_halves,
 // which is spendable but never cash-out eligible. Purchased / earned balances are never changed here.
 const crypto = require('crypto');
@@ -21,6 +21,15 @@ const VISIBILITIES = ['public', 'locked', 'private', 'key']; // private = only t
 const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const KEY_MIN = 6, KEY_MAX = 20;
 const KEY_FAILS_PER_POST = 10, KEY_FAILS_PER_VIEWER = 50; // wrong tries per hour
+// Music posts: kind 'music', a title (required) and optional cover art; the poster must confirm they own the rights.
+const TITLE_MAX = 100;
+// Pay-to-unlock posts (photos, videos, music): price in tokens. Paid posts are always Public: everyone sees a locked
+// preview with the price, and a buyer unlocks it for good. Selling is paid-members only (tiers.PAID_ONLY.sellPosts).
+// The platform keeps 20% (db.FEE_BPS, same as tips); the creator gets 80%. Like tips (db.transfer), the buyer's
+// regular tokens are used first, then whole reward tokens; the fee comes out of the reward part first, and whatever
+// part of the creator's 80% was paid with reward tokens lands as reward tokens (never cash-out eligible).
+const PRICE_MIN = 5, PRICE_MAX = 1000;
+const PAID_REPORTS_TO_HIDE = 3; // reports by buyers: hide the post and pause sales until an admin reviews it
 
 const pool = () => db.pool;
 
@@ -184,7 +193,17 @@ async function inAudience(postId, viewerId) {
   if (!viewerId) return false;
   return (await pool().query('SELECT 1 FROM post_audience WHERE post_id = $1 AND user_id = $2', [postId, viewerId])).rows.length > 0;
 }
-async function canView(post, viewerId) {
+async function hasPurchase(postId, viewerId) {
+  if (!viewerId) return false;
+  return (await pool().query('SELECT 1 FROM post_purchases WHERE post_id = $1 AND buyer_id = $2 AND NOT refunded', [postId, viewerId])).rows.length > 0;
+}
+// opts.admin: admins always see paid posts (for review).
+async function canView(post, viewerId, opts = {}) {
+  if (post.price > 0) {
+    if (!viewerId) return false;
+    if (viewerId === post.user_id || opts.admin) return true;
+    return hasPurchase(post.id, viewerId);
+  }
   if (post.visibility === 'public') return true;
   if (!viewerId) return false;
   if (viewerId === post.user_id) return true;
@@ -308,11 +327,32 @@ async function rewardedLast24h(client, userId) {
     [userId])).rows[0].n;
 }
 
-async function createPost(userId, buf, { caption, visibility, audience, key } = {}) {
-  const up = media.prepareUpload(buf);
+// Price in tokens: empty / 0 = free post; otherwise a whole number from 5 to 1000.
+function parsePrice(price) {
+  if (price == null || String(price).trim() === '' || String(price).trim() === '0') return 0;
+  const n = Number(String(price).trim());
+  if (!Number.isInteger(n) || n < PRICE_MIN || n > PRICE_MAX) throw new Error(`Set a price from ${PRICE_MIN} to ${PRICE_MAX} tokens, or leave it empty for a free post.`);
+  return n;
+}
+const yes = (v) => v === true || ['1', 'true', 'yes', 'on'].includes(String(v ?? '').toLowerCase());
+
+async function createPost(userId, buf, { caption, visibility, audience, key, postType, title, rightsConfirmed, price, contentConfirmed } = {}) {
+  const asMusic = postType === 'music';
+  const up = media.prepareUpload(buf, { asMusic });
   caption = String(caption || '').trim();
   if (caption.length > CAPTION_MAX) throw new Error(`Captions can be up to ${CAPTION_MAX} characters.`);
+  title = String(title || '').trim().replace(/\s+/g, ' ');
+  if (up.kind === 'music') {
+    if (!title) throw new Error('Give your song a title.');
+    if (title.length > TITLE_MAX) throw new Error(`Titles can be up to ${TITLE_MAX} characters.`);
+    if (!yes(rightsConfirmed)) throw new Error('Confirm that you own or have the rights to this music.');
+  } else title = '';
   visibility = VISIBILITIES.includes(visibility) ? visibility : 'public';
+  price = parsePrice(price);
+  if (price > 0) {
+    if (visibility !== 'public') throw new Error('Paid posts show everyone a locked preview, so they must be Public.');
+    if (!yes(contentConfirmed)) throw new Error('Confirm there is no nudity or sexual content and that you own this content.');
+  }
   const postKey = visibility === 'key' ? (cleanCustomKey(key) || generateKey()) : null;
   return tx(async (client) => {
     const audienceIds = visibility === 'private' ? await resolveAudience(client, userId, audience) : null;
@@ -320,33 +360,186 @@ async function createPost(userId, buf, { caption, visibility, audience, key } = 
     const n = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed', [userId])).rows[0].n;
     if (n >= MAX_POSTS) throw new Error(`You can have up to ${MAX_POSTS} posts during the beta. Delete one first.`);
     const r = await client.query(
-      'INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
-      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility, postKey, postKey ? 1 : 0]);
+      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version, title, rights_confirmed, price, content_confirmed)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility, postKey, postKey ? 1 : 0, title, up.kind === 'music', price, price > 0]);
     const id = r.rows[0].id;
     if (audienceIds) await setAudienceRows(client, id, audienceIds);
     let reward = 0, rewardNote = visibility === 'locked' ? 'Friends-only posts earn no reward.' : visibility === 'private' ? 'Private posts earn no reward.'
-      : visibility === 'key' ? 'Key-locked posts earn no reward.' : '';
-    if (visibility === 'public') {
+      : visibility === 'key' ? 'Key-locked posts earn no reward.' : price > 0 ? 'Paid posts earn from unlocks, not post rewards.' : '';
+    if (visibility === 'public' && price === 0) {
       if (await rewardedLast24h(client, userId) < REWARDED_POSTS_PER_DAY) {
         reward = await creditReward(client, userId, POST_REWARD_HALVES, 'post_reward');
         await client.query('UPDATE posts SET reward_halves = $1 WHERE id = $2', [reward, id]);
       } else rewardNote = `Reward limit reached (${REWARDED_POSTS_PER_DAY} rewarded posts per 24 hours).`;
     }
-    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
+    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(title ? { title } : {}), ...(price ? { price } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
   });
+}
+
+const notFound = () => Object.assign(new Error('Post not found.'), { status: 404 });
+// Owner: cover art for a music post (JPEG/PNG/WebP, 2 MB). Same Community Guidelines as the post.
+async function setCover(ownerId, postId, buf) {
+  const p = (await pool().query('SELECT id, user_id, kind FROM posts WHERE id = $1 AND NOT removed', [postId])).rows[0];
+  if (!p || p.user_id !== ownerId) throw notFound();
+  if (p.kind !== 'music') throw new Error('Only music posts have cover art.');
+  const img = media.prepareImage(buf, media.COVER_MAX_BYTES, 'cover image');
+  const r = await pool().query('UPDATE posts SET cover = $2, cover_mime = $3, cover_ver = cover_ver + 1 WHERE id = $1 RETURNING cover_ver', [postId, img.data, img.mime]);
+  return { id: postId, cover: `/api/posts/${postId}/cover?v=${r.rows[0].cover_ver}` };
+}
+// Owner: the tiny blurred preview of a paid photo/video (the browser makes it from the file: ~32px wide JPEG).
+async function setPreview(ownerId, postId, buf) {
+  const p = (await pool().query('SELECT id, user_id, price FROM posts WHERE id = $1 AND NOT removed', [postId])).rows[0];
+  if (!p || p.user_id !== ownerId) throw notFound();
+  if (!(p.price > 0)) throw new Error('Only paid posts have a preview.');
+  const img = media.prepareImage(buf, media.PREVIEW_MAX_BYTES, 'preview');
+  const r = await pool().query('UPDATE posts SET preview = $2, preview_mime = $3, preview_ver = preview_ver + 1 WHERE id = $1 RETURNING preview_ver', [postId, img.data, img.mime]);
+  return { id: postId, preview: `/api/posts/${postId}/preview?v=${r.rows[0].preview_ver}` };
+}
+// Cover art / preview image. A paid post's cover and preview are its storefront, so anyone who can see the card
+// gets them; otherwise the cover follows the post's own visibility.
+async function getPostImage(id, viewerId, which, opts = {}) {
+  const meta = await getPostMeta(id);
+  if (!meta || meta.removed || meta.is_banned) return { status: 404 };
+  if (!(meta.price > 0 && meta.visibility === 'public') && !(await canView(meta, viewerId, opts))) return { status: 403 };
+  const col = which === 'cover' ? 'cover' : 'preview';
+  const d = (await pool().query(`SELECT ${col} AS data, ${col}_mime AS mime FROM posts WHERE id = $1`, [id])).rows[0];
+  if (!d || !d.data) return { status: 404 };
+  return { status: 200, data: d.data, mime: d.mime, public: meta.visibility === 'public' };
+}
+
+// ---------- Pay-to-unlock ----------
+// Split a price the way tips do (db.transfer): regular tokens first, then whole reward tokens; the 20% fee comes out
+// of the reward part first; the reward part of the creator's 80% stays reward tokens.
+function splitPrice(price, buyer) {
+  const fee = Math.ceil((price * db.FEE_BPS) / 10000);
+  const net = price - fee;
+  const fromTokens = Math.min(buyer.tokens, price), fromReward = price - fromTokens;
+  const rewardNet = Math.max(0, fromReward - fee), cashNet = net - rewardNet;
+  return { price, fee, net, fromTokens, fromReward, rewardNet, cashNet };
+}
+async function buyPost(buyerId, postId) {
+  return tx(async (client) => {
+    const p = (await client.query('SELECT id, user_id, visibility, price, removed, sales_paused FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    if (!p || p.removed) throw notFound();
+    if (!(p.price > 0)) throw new Error('This post is free.');
+    if (p.user_id === buyerId) throw new Error("You can't unlock your own post.");
+    const had = (await client.query('SELECT id FROM post_purchases WHERE post_id = $1 AND buyer_id = $2 AND NOT refunded', [postId, buyerId])).rows[0];
+    if (had) return { unlocked: true, already: true, charged: 0 }; // never charged twice
+    if (p.sales_paused) throw Object.assign(new Error('Sales of this post are paused right now.'), { status: 409 });
+    const rows = (await client.query('SELECT id, tokens, reward_halves, is_banned FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [buyerId, p.user_id])).rows;
+    const buyer = rows.find((r) => r.id === buyerId), creator = rows.find((r) => r.id === p.user_id);
+    if (!creator || creator.is_banned) throw notFound();
+    if (!buyer || db.spendable(buyer) < p.price) throw Object.assign(new Error(`Not enough tokens. Unlocking costs ${p.price} tokens.`), { status: 402 });
+    const s = splitPrice(p.price, buyer);
+    await client.query('UPDATE users SET tokens = tokens - $1::int, reward_halves = reward_halves - $2::int WHERE id = $3', [s.fromTokens, s.fromReward * 2, buyerId]);
+    await client.query('UPDATE users SET tokens = tokens + $1::int, earned = earned + $1::int, reward_halves = reward_halves + $2::int WHERE id = $3', [s.cashNet, s.rewardNet * 2, p.user_id]);
+    await client.query("INSERT INTO ledger (kind, from_user, to_user, amount, fee, net) VALUES ('post_unlock', $1, $2, $3, $4, $5)", [buyerId, p.user_id, s.price, s.fee, s.net]);
+    await client.query(
+      `INSERT INTO post_purchases (post_id, buyer_id, creator_id, price, from_tokens, from_reward, fee, cash_net, reward_net)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [postId, buyerId, p.user_id, s.price, s.fromTokens, s.fromReward, s.fee, s.cashNet, s.rewardNet]);
+    await client.query('UPDATE posts SET sale_count = sale_count + 1, sale_cash = sale_cash + $2::int, sale_reward = sale_reward + $3::int WHERE id = $1', [postId, s.cashNet, s.rewardNet]);
+    return { unlocked: true, charged: s.price, fee: s.fee, creatorId: p.user_id };
+  });
+}
+// Owner: stop or restart new sales (buyers keep access). An admin review pause can only be lifted by an admin.
+async function setSalesPaused(ownerId, postId, paused) {
+  return tx(async (client) => {
+    const p = (await client.query('SELECT id, user_id, price, review_status FROM posts WHERE id = $1 AND NOT removed FOR UPDATE', [postId])).rows[0];
+    if (!p || p.user_id !== ownerId) throw notFound();
+    if (!(p.price > 0)) throw new Error('Only paid posts have sales.');
+    if (!paused && p.review_status === 'pending') throw Object.assign(new Error('Sales are paused while an admin reviews reports on this post.'), { status: 409 });
+    await client.query('UPDATE posts SET sales_paused = $2 WHERE id = $1', [postId, !!paused]);
+    return { id: postId, salesPaused: !!paused };
+  });
+}
+// Admin: refund one unlock. The buyer gets back exactly what they paid (regular and reward tokens, the 20% fee
+// included); the creator's share is reversed from earned and reward tokens. Balances never go below zero: if the
+// creator already spent or cashed out their share, the gap is recorded in clawback_short (the platform covers it).
+async function refundPurchase(client, purchaseId, adminId) {
+  const x = (await client.query('SELECT * FROM post_purchases WHERE id = $1 FOR UPDATE', [purchaseId])).rows[0];
+  if (!x) throw notFound();
+  if (x.refunded) return { id: x.id, already: true };
+  const users = (await client.query('SELECT id, tokens, earned, reward_halves FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [x.buyer_id, x.creator_id])).rows;
+  const creator = users.find((u) => u.id === x.creator_id);
+  let cashTake = 0, rewardTakeH = 0;
+  if (creator) {
+    cashTake = Math.max(0, Math.min(x.cash_net, creator.tokens, creator.earned));
+    rewardTakeH = Math.max(0, Math.min(x.reward_net * 2, creator.reward_halves));
+    await client.query('UPDATE users SET tokens = tokens - $1::int, earned = earned - $1::int, reward_halves = reward_halves - $2::int WHERE id = $3', [cashTake, rewardTakeH, x.creator_id]);
+  }
+  const short = Math.ceil((x.cash_net - cashTake) + (x.reward_net * 2 - rewardTakeH) / 2);
+  await client.query('UPDATE users SET tokens = tokens + $1::int, reward_halves = reward_halves + $2::int WHERE id = $3', [x.from_tokens, x.from_reward * 2, x.buyer_id]);
+  await client.query("INSERT INTO ledger (kind, from_user, to_user, amount, fee, net) VALUES ('post_refund', $1, $2, $3, $4, $5)",
+    [x.creator_id, x.buyer_id, x.cash_net + x.reward_net, x.fee, x.price]); // creator's history: -their 80%; buyer's: +full price
+  await client.query('UPDATE post_purchases SET refunded = TRUE, refunded_at = now(), refunded_by = $2, clawback_short = $3 WHERE id = $1', [x.id, adminId || null, short]);
+  await client.query('UPDATE posts SET sale_count = GREATEST(sale_count - 1, 0), sale_cash = sale_cash - $2::int, sale_reward = sale_reward - $3::int WHERE id = $1',
+    [x.post_id, x.cash_net, x.reward_net]);
+  return { id: x.id, buyerId: x.buyer_id, refunded: x.price, short };
+}
+async function adminRefundPurchase(adminId, purchaseId) { return tx((client) => refundPurchase(client, purchaseId, adminId)); }
+// Admin: refund every unlock of a post. The post stays hidden with sales paused.
+async function adminRefundPost(adminId, postId) {
+  return tx(async (client) => {
+    const p = (await client.query('SELECT id FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    const ids = (await client.query('SELECT id FROM post_purchases WHERE post_id = $1 AND NOT refunded ORDER BY id', [postId])).rows.map((r) => r.id);
+    if (!p && !ids.length) throw notFound();
+    const out = [];
+    for (const id of ids) out.push(await refundPurchase(client, id, adminId));
+    if (p) await client.query("UPDATE posts SET removed = TRUE, sales_paused = TRUE, review_status = 'refunded' WHERE id = $1", [postId]);
+    return { id: postId, refunds: out.length, tokens: out.reduce((a, r) => a + r.refunded, 0), short: out.reduce((a, r) => a + r.short, 0), buyerIds: out.map((r) => r.buyerId) };
+  });
+}
+// Admin: reports reviewed and the post is fine — show it again and resume sales.
+async function adminRestorePost(postId) {
+  return tx(async (client) => {
+    const p = (await client.query('SELECT id FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    if (!p) throw notFound();
+    await client.query('DELETE FROM post_reports WHERE post_id = $1', [postId]);
+    await client.query("UPDATE posts SET removed = FALSE, sales_paused = FALSE, reports = 0, review_status = 'cleared' WHERE id = $1", [postId]);
+    return { id: postId, restored: true };
+  });
+}
+async function adminSetSalesPaused(postId, paused) {
+  const r = await pool().query(`UPDATE posts SET sales_paused = $2, review_status = CASE WHEN $2 THEN 'pending' ELSE 'cleared' END WHERE id = $1 AND price > 0 RETURNING id`, [postId, !!paused]);
+  if (!r.rows[0]) throw notFound();
+  return { id: postId, salesPaused: !!paused };
+}
+// Admin list of paid posts: flagged (reported, hidden or under review) first, then the rest.
+async function adminListPaid({ flaggedOnly = false } = {}) {
+  const r = await pool().query(
+    `SELECT p.id, p.kind, p.title, p.caption, p.price, p.reports, p.removed, p.sales_paused, p.review_status, p.sale_count, p.sale_cash, p.sale_reward, p.created_at, u.username,
+            COALESCE(s.n, 0) AS active_sales
+     FROM posts p JOIN users u ON u.id = p.user_id
+     LEFT JOIN (SELECT post_id, count(*)::int AS n FROM post_purchases WHERE NOT refunded GROUP BY post_id) s ON s.post_id = p.id
+     WHERE p.price > 0 ${flaggedOnly ? "AND (p.reports > 0 OR p.removed OR p.review_status = 'pending')" : ''}
+     ORDER BY p.id DESC LIMIT 200`);
+  const flagged = (x) => x.reports > 0 || x.removed || x.review_status === 'pending';
+  return r.rows.sort((x, y) => flagged(y) - flagged(x)).slice(0, 100).map((x) => ({ id: x.id, kind: x.kind, title: x.title, caption: x.caption, price: x.price, username: x.username, reports: x.reports, hidden: x.removed,
+    salesPaused: x.sales_paused, review: x.review_status || null, sales: x.active_sales, earnedCash: x.sale_cash, earnedReward: x.sale_reward,
+    media: `/api/posts/${x.id}/media`, createdAt: x.created_at }));
+}
+async function adminPurchases(postId) {
+  const r = await pool().query(
+    `SELECT x.id, x.price, x.from_tokens, x.from_reward, x.fee, x.cash_net, x.reward_net, x.refunded, x.refunded_at, x.clawback_short, x.created_at, u.username
+     FROM post_purchases x JOIN users u ON u.id = x.buyer_id WHERE x.post_id = $1 ORDER BY x.id`, [postId]);
+  return r.rows.map((x) => ({ id: x.id, buyer: x.username, price: x.price, fromTokens: x.from_tokens, fromReward: x.from_reward, fee: x.fee,
+    creatorCash: x.cash_net, creatorReward: x.reward_net, refunded: x.refunded, refundedAt: x.refunded_at, short: x.clawback_short, createdAt: x.created_at }));
 }
 
 async function getPostMeta(id) {
   const r = await pool().query(
-    `SELECT p.id, p.user_id, p.kind, p.mime, p.visibility, p.removed, p.key_version, u.is_banned
+    `SELECT p.id, p.user_id, p.kind, p.mime, p.visibility, p.removed, p.key_version, p.price, u.is_banned
      FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = $1`, [id]);
   return r.rows[0] || null;
 }
 // Returns { status, post }. status: 200, 403 (locked, viewer not allowed) or 404.
-async function getPostMedia(id, viewerId) {
+async function getPostMedia(id, viewerId, opts = {}) {
   const meta = await getPostMeta(id);
-  if (!meta || meta.removed || meta.is_banned) return { status: 404 };
-  if (!(await canView(meta, viewerId))) return { status: 403 };
+  if (!meta || meta.removed || meta.is_banned) {
+    if (!(meta && opts.admin && !meta.is_banned)) return { status: 404 }; // admins can still open hidden posts to review them
+  }
+  if (!(await canView(meta, viewerId, opts))) return { status: 403 };
   const d = (await pool().query('SELECT data FROM posts WHERE id = $1', [id])).rows[0];
   return { status: 200, post: { ...meta, data: d.data } };
 }
@@ -354,9 +547,12 @@ async function getPostMedia(id, viewerId) {
 async function deletePost(userId, id) {
   return tx(async (client) => {
     const p = (await client.query(
-      `SELECT id, reward_halves, (created_at > now() - interval '24 hours') AS fresh FROM posts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+      `SELECT id, reward_halves, price, (created_at > now() - interval '24 hours') AS fresh FROM posts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
       [id, userId])).rows[0];
     if (!p) throw new Error('Post not found.');
+    if (p.price > 0 && (await client.query('SELECT 1 FROM post_purchases WHERE post_id = $1 AND NOT refunded LIMIT 1', [id])).rows.length) {
+      throw Object.assign(new Error('People bought this post and keep it for good, so it can\'t be deleted. Pause its sales instead, or contact support.'), { status: 409 });
+    }
     let reversed = 0;
     if (p.reward_halves > 0 && p.fresh) reversed = await debitReward(client, userId, p.reward_halves, 'reward_reversal');
     await client.query('DELETE FROM posts WHERE id = $1', [id]);
@@ -372,8 +568,9 @@ async function react(userId, postId, reaction) {
   const next = target > 0 ? 'like' : target < 0 ? 'dislike' : null;
   if (reaction != null && reaction !== '' && reaction !== 'none' && !next) throw new Error('Pick like or dislike.');
   return tx(async (client) => {
-    const p = (await client.query('SELECT id, user_id, visibility, removed FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    const p = (await client.query('SELECT id, user_id, visibility, removed, price FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
     if (!p || p.removed) throw new Error('Post not found.');
+    if (p.price > 0) throw new Error('Paid posts earn from unlocks, so they can\'t be liked or disliked.');
     if (p.visibility === 'private' && p.user_id !== userId && !(await inAudience(p.id, userId))) throw new Error('Post not found.');
     if (p.visibility !== 'public') throw new Error('Only public posts can be liked or disliked.');
     if (p.user_id === userId) throw new Error("You can't react to your own post.");
@@ -398,11 +595,12 @@ async function react(userId, postId, reaction) {
 // reward and all positive reaction earnings from it (never below zero; dislike penalties stand).
 async function reportPost(reporterId, postId, reason) {
   return tx(async (client) => {
-    const p = (await client.query('SELECT id, user_id, visibility, removed, reward_halves, key_version FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    const p = (await client.query('SELECT id, user_id, visibility, removed, reward_halves, key_version, price FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
     if (!p || p.removed) throw new Error('Post not found.');
     if (p.user_id === reporterId) throw new Error("You can't report your own post.");
     if (p.visibility === 'private' && !(await canView(p, reporterId))) throw new Error('Post not found.'); // outsiders can't learn it exists
     if (p.visibility === 'key' && !(await canView(p, reporterId))) throw new Error('Unlock this post with its key before reporting it.');
+    if (p.price > 0 && !(await hasPurchase(p.id, reporterId))) throw new Error('Only people who unlocked this post can report it.');
     const already = (await client.query('SELECT 1 FROM post_reports WHERE post_id = $1 AND reporter = $2', [postId, reporterId])).rows.length;
     if (already) return { hidden: false, already: true };
     await client.query('INSERT INTO post_reports (post_id, reporter) VALUES ($1, $2)', [postId, reporterId]);
@@ -410,18 +608,21 @@ async function reportPost(reporterId, postId, reason) {
       [reporterId, p.user_id, `post ${postId}: ${String(reason || '').slice(0, 180)}`]);
     const n = (await client.query('SELECT count(*)::int AS n FROM post_reports WHERE post_id = $1', [postId])).rows[0].n;
     await client.query('UPDATE posts SET reports = $1 WHERE id = $2', [n, postId]);
-    if (n < REPORTS_TO_HIDE) return { hidden: false };
+    if (n < (p.price > 0 ? PAID_REPORTS_TO_HIDE : REPORTS_TO_HIDE)) return { hidden: false };
     const earned = (await client.query('SELECT applied_halves FROM post_reactions WHERE post_id = $1 AND applied_halves > 0', [postId])).rows
       .reduce((s, x) => s + x.applied_halves, 0);
     await debitReward(client, p.user_id, p.reward_halves + earned, 'reward_reversal');
     await client.query('UPDATE post_reactions SET applied_halves = 0 WHERE post_id = $1 AND applied_halves > 0', [postId]);
     await client.query('UPDATE posts SET removed = TRUE, reward_halves = 0 WHERE id = $1', [postId]);
-    return { hidden: true };
+    if (p.price > 0) await client.query("UPDATE posts SET sales_paused = TRUE, review_status = 'pending' WHERE id = $1", [postId]);
+    return { hidden: true, ...(p.price > 0 ? { salesPaused: true } : {}) };
   });
 }
 
 // ---------- Listing ----------
 const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at, p.post_key, p.key_version,
+  p.title, p.price, p.sales_paused, p.review_status, p.sale_count, p.sale_cash, p.sale_reward, p.cover_ver, p.preview_ver,
+  (p.cover IS NOT NULL) AS has_cover, (p.preview IS NOT NULL) AS has_preview,
   u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo`;
 
 async function myReactions(viewerId, ids) {
@@ -431,18 +632,35 @@ async function myReactions(viewerId, ids) {
   return Object.fromEntries(r.rows.map((x) => [x.post_id, x.reaction]));
 }
 
-function shape(p, { visible, mine, myReaction, audienceCount, unlocks }) {
+// Paid posts this viewer bought (not refunded), among ids.
+async function myPurchases(viewerId, ids) {
+  if (!viewerId || !ids.length) return new Set();
+  const ph = ids.map((_, i) => '$' + (i + 2)).join(',');
+  const r = await pool().query(`SELECT post_id FROM post_purchases WHERE buyer_id = $1 AND NOT refunded AND post_id IN (${ph})`, [viewerId, ...ids]);
+  return new Set(r.rows.map((x) => x.post_id));
+}
+
+function shape(p, { visible, mine, myReaction, audienceCount, unlocks, bought, admin }) {
+  const paid = p.price > 0;
+  const cover = p.has_cover ? `/api/posts/${p.id}/cover?v=${p.cover_ver}` : null;
+  const preview = p.has_preview ? `/api/posts/${p.id}/preview?v=${p.preview_ver}` : null;
   const base = { id: p.id, kind: p.kind, visibility: p.visibility, created_at: p.created_at, mine,
+    ...(p.kind === 'music' && (visible || paid) ? { title: p.title } : {}),
+    // Paid posts: price and status for everyone; sales and tokens earned only for the creator (and admins).
+    ...(paid ? { paid: true, price: p.price, salesPaused: !!p.sales_paused, purchased: !!bought } : {}),
+    ...(paid && (mine || admin) ? { sales: p.sale_count, earnedTokens: p.sale_cash + p.sale_reward, earnedCash: p.sale_cash, earnedReward: p.sale_reward, underReview: p.review_status === 'pending' } : {}),
     ...(mine && p.visibility === 'private' ? { audienceCount: audienceCount || 0 } : {}),
     ...(mine && p.visibility === 'key' ? { key: p.post_key, keyVersion: p.key_version, unlocks: unlocks || 0 } : {}), // the key only ever goes to its poster
     author: { username: p.username, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver) } };
+  // Paid and locked: the storefront (title, caption, price, cover art / blurred preview), never the media.
+  if (!visible && paid) return { ...base, locked: true, payLocked: true, caption: p.caption, media: null, cover, preview };
   if (!visible) return { ...base, locked: true, caption: '', media: null }; // placeholder only: no caption, no media URL
-  return { ...base, locked: false, caption: p.caption, media: `/api/posts/${p.id}/media`,
+  return { ...base, locked: false, caption: p.caption, media: `/api/posts/${p.id}/media`, ...(cover ? { cover } : {}),
     likes: p.like_count, dislikes: p.dislike_count, myReaction: myReaction || null,
-    canReact: p.visibility === 'public' && !mine };
+    canReact: p.visibility === 'public' && !mine && !paid };
 }
 
-async function listForProfile(ownerId, viewerId) {
+async function listForProfile(ownerId, viewerId, { admin = false } = {}) {
   const r = await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
     WHERE p.user_id = $1 AND NOT p.removed ORDER BY p.id DESC`, [ownerId]);
   const mine = !!viewerId && viewerId === ownerId;
@@ -479,12 +697,14 @@ async function listForProfile(ownerId, viewerId) {
       opened = new Set(a.rows.map((x) => x.post_id));
     }
   }
-  const visibleFor = (p) => p.visibility === 'public' || p.visibility === 'private' || (p.visibility === 'key' ? mine || opened.has(p.id) : friend);
-  return rows.map((p) => ({ ...shape(p, { visible: visibleFor(p), mine, myReaction: reacts[p.id], audienceCount: counts[p.id], unlocks: unlocks[p.id] }),
+  const bought = await myPurchases(mine ? null : viewerId, rows.filter((p) => p.price > 0).map((p) => p.id));
+  const visibleFor = (p) => (p.price > 0 ? mine || admin || bought.has(p.id)
+    : p.visibility === 'public' || p.visibility === 'private' || (p.visibility === 'key' ? mine || opened.has(p.id) : friend));
+  return rows.map((p) => ({ ...shape(p, { visible: visibleFor(p), mine, myReaction: reacts[p.id], audienceCount: counts[p.id], unlocks: unlocks[p.id], bought: bought.has(p.id), admin }),
     ...(p.visibility === 'key' && !mine ? { keyLocked: !opened.has(p.id) } : {}) }));
 }
 
-async function feed(viewerId, before) {
+async function feed(viewerId, before, { admin = false } = {}) {
   before = parseInt(before, 10);
   const params = [FEED_PAGE + 1];
   let where = "p.visibility = 'public' AND NOT p.removed AND NOT u.is_banned";
@@ -493,8 +713,12 @@ async function feed(viewerId, before) {
     WHERE ${where} ORDER BY p.id DESC LIMIT $1`, params);
   const rows = r.rows.slice(0, FEED_PAGE);
   const reacts = await myReactions(viewerId, rows.map((p) => p.id));
+  const bought = await myPurchases(viewerId, rows.filter((p) => p.price > 0 && p.user_id !== viewerId).map((p) => p.id));
   return {
-    posts: rows.map((p) => shape(p, { visible: true, mine: viewerId === p.user_id, myReaction: reacts[p.id] })),
+    posts: rows.map((p) => {
+      const mine = viewerId === p.user_id;
+      return shape(p, { visible: p.price > 0 ? mine || admin || bought.has(p.id) : true, mine, myReaction: reacts[p.id], bought: bought.has(p.id), admin });
+    }),
     next: r.rows.length > FEED_PAGE ? rows[rows.length - 1].id : null
   };
 }
@@ -504,7 +728,8 @@ async function postIdForLegacyVideo(videoId) {
   return r.rows[0]?.id || null;
 }
 
-module.exports = { MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
+module.exports = { TITLE_MAX, PRICE_MIN, PRICE_MAX, PAID_REPORTS_TO_HIDE, parsePrice, splitPrice, setCover, setPreview, getPostImage, buyPost, hasPurchase,
+  setSalesPaused, adminRefundPurchase, adminRefundPost, adminRestorePost, adminSetSalesPaused, adminListPaid, adminPurchases, MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,
   removeFriend, listFriends, getAudience, setAudience, inAudience, MAX_AUDIENCE, listOneWayAccess, friendState, areFriends, isFriend, canView, createPost, getPostMedia, deletePost, react, reportPost,
   listForProfile, feed, postIdForLegacyVideo, generateKey, getKey, changeKey, unlockWithKey, KEY_ALPHABET, KEY_FAILS_PER_POST, KEY_FAILS_PER_VIEWER };

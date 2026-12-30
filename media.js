@@ -5,10 +5,14 @@
 //         orientation is kept as a tiny new EXIF block so phone photos are not shown sideways.
 //   PNG:  drops eXIf, tEXt, zTXt, iTXt and tIME chunks and anything after IEND.
 //   WebP: drops EXIF and XMP chunks and clears their flags.
-//   GIF and videos are stored as uploaded (see report notes).
+//   GIF, videos and music (MP3, M4A/AAC, WAV, OGG) are stored as uploaded.
 
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 15 * 1024 * 1024;
+const AUDIO_MAX_BYTES = 10 * 1024 * 1024; // music posts (beta)
+const COVER_MAX_BYTES = 2 * 1024 * 1024; // music cover art
+const PREVIEW_MAX_BYTES = 64 * 1024; // tiny blurred preview of a paid post (made in the browser)
+const AUDIO_BRANDS = new Set(['M4A ', 'M4B ', 'M4P ']);
 
 function sniff(buf) {
   if (!buf || buf.length < 12) return null;
@@ -17,6 +21,13 @@ function sniff(buf) {
   const head6 = buf.toString('latin1', 0, 6);
   if (head6 === 'GIF87a' || head6 === 'GIF89a') return { kind: 'photo', mime: 'image/gif' };
   if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return { kind: 'photo', mime: 'image/webp' };
+  // ----- audio (music posts) -----
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WAVE') return { kind: 'music', mime: 'audio/wav' };
+  if (buf.toString('latin1', 0, 4) === 'OggS') return { kind: 'music', mime: 'audio/ogg' };
+  if (buf.toString('latin1', 0, 3) === 'ID3') return { kind: 'music', mime: 'audio/mpeg' };
+  if (buf[0] === 0xff && (buf[1] & 0xf6) === 0xf0) return { kind: 'music', mime: 'audio/aac' }; // raw AAC (ADTS)
+  if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0 && ((buf[1] >> 1) & 3) !== 0) return { kind: 'music', mime: 'audio/mpeg' }; // MP3 frame
+  if (buf.toString('latin1', 4, 8) === 'ftyp' && AUDIO_BRANDS.has(buf.toString('latin1', 8, 12))) return { kind: 'music', mime: 'audio/mp4' };
   if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return { kind: 'video', mime: 'video/webm' };
   const box = buf.toString('latin1', 4, 8);
   if (box === 'ftyp') {
@@ -139,11 +150,30 @@ function stripMetadata(buf, mime) {
   return buf;
 }
 
+// MP4 container with any video track ('vide' handler)? Used to tell an .m4a with a generic brand (isom, mp42)
+// from a real video, so a video can't be posted as "music".
+function mp4HasVideo(buf) {
+  let i = buf.indexOf('hdlr', 0, 'latin1');
+  while (i !== -1) {
+    if (buf.toString('latin1', i + 12, i + 16) === 'vide') return true;
+    i = buf.indexOf('hdlr', i + 4, 'latin1');
+  }
+  return false;
+}
+
 // Check an upload and return { kind, mime, data } ready to store.
-function prepareUpload(buf) {
-  if (!buf || !Buffer.isBuffer(buf) || !buf.length) throw new Error('Choose a photo or video to post.');
-  const t = sniff(buf);
+// asMusic: the poster picked "Music", so only an audio file is accepted (an .m4a with a generic MP4 brand is
+// accepted as audio when it has no video track).
+function prepareUpload(buf, { asMusic = false } = {}) {
+  if (!buf || !Buffer.isBuffer(buf) || !buf.length) throw new Error(asMusic ? 'Choose a song to post.' : 'Choose a photo or video to post.');
+  let t = sniff(buf);
+  if (asMusic) {
+    if (t && t.kind === 'video' && buf.toString('latin1', 4, 8) === 'ftyp' && !mp4HasVideo(buf)) t = { kind: 'music', mime: 'audio/mp4' };
+    if (!t || t.kind !== 'music') throw new Error('Upload an MP3, M4A/AAC, WAV or OGG audio file.');
+  }
+  if (t && t.kind === 'music' && !asMusic) throw new Error('That looks like an audio file. To post a song, pick Music.');
   if (!t) throw new Error('Upload a JPEG, PNG, WebP or GIF photo, or a WebM, MP4 or MOV video.');
+  if (t.kind === 'music' && buf.length > AUDIO_MAX_BYTES) throw new Error('Songs must be under 10 MB during the beta.');
   if (t.kind === 'photo' && buf.length > PHOTO_MAX_BYTES) throw new Error('Photos must be under 5 MB.');
   if (t.kind === 'video' && buf.length > VIDEO_MAX_BYTES) throw new Error('Videos must be under 15 MB (about 60 seconds).');
   const data = t.kind === 'photo' ? stripMetadata(buf, t.mime) : buf;
@@ -171,4 +201,12 @@ function sendBytes(req, res, buf, mime, cacheControl) {
   res.end(buf);
 }
 
-module.exports = { sniff, stripMetadata, prepareUpload, sendBytes, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES, orientationSegment, jpegOrientation };
+// A small image (music cover art, or a paid post's blurred preview): JPEG, PNG or WebP, metadata stripped.
+function prepareImage(buf, maxBytes, what) {
+  const t = sniff(buf);
+  if (!t || !['image/jpeg', 'image/png', 'image/webp'].includes(t.mime)) throw new Error(`Use a JPEG, PNG or WebP image for the ${what}.`);
+  if (buf.length > maxBytes) throw new Error(`The ${what} must be under ${maxBytes >= 1024 * 1024 ? (maxBytes / 1024 / 1024) + ' MB' : Math.round(maxBytes / 1024) + ' KB'}.`);
+  return { mime: t.mime, data: stripMetadata(buf, t.mime) };
+}
+
+module.exports = { sniff, stripMetadata, prepareUpload, prepareImage, mp4HasVideo, sendBytes, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES, AUDIO_MAX_BYTES, COVER_MAX_BYTES, PREVIEW_MAX_BYTES, orientationSegment, jpegOrientation };

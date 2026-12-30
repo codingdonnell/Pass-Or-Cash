@@ -20,11 +20,36 @@ window.POC = window.POC || {};
     });
   };
 
+  const what = (p) => (p.kind === 'video' ? 'video' : p.kind === 'music' ? 'song' : 'photo');
+  // Music: cover art (or a 🎵 tile), title and an audio player.
+  function musicHtml(p) {
+    return `<div class="bg-dark-900 p-4 space-y-3">
+      <div class="flex items-center gap-3">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy" class="w-20 h-20 rounded-xl object-cover shrink-0">` : '<div class="w-20 h-20 rounded-xl bg-gradient-to-br from-fuchsia-600 to-indigo-700 grid place-items-center text-4xl shrink-0">🎵</div>'}
+      <div class="min-w-0"><p class="text-xs uppercase tracking-wider text-fuchsia-300">Music</p><p class="font-bold truncate">${esc(p.title || 'Untitled')}</p><p class="text-xs text-slate-400 truncate">$${esc(p.author.username)}</p></div></div>
+      <audio src="${p.media}" controls preload="none" class="w-full" aria-label="${esc(p.title || 'Song')}"></audio></div>`;
+  }
+  // Paid and locked: blurred preview (or cover art) with the price and an Unlock button. The media itself never loads.
+  function payLockedHtml(p) {
+    const img = p.kind === 'music' ? p.cover : p.preview;
+    const bg = img ? `<img src="${esc(img)}" alt="" aria-hidden="true" class="absolute inset-0 w-full h-full object-cover ${p.kind === 'music' ? 'opacity-60 blur-sm' : 'blur-2xl scale-110'}">`
+      : '<div class="absolute inset-0 bg-gradient-to-br from-fuchsia-700/60 via-indigo-800/60 to-dark-900"></div>';
+    return `<div class="relative aspect-square overflow-hidden bg-dark-900 grid place-items-center text-center">${bg}
+      <div class="relative z-10 p-6 space-y-2 bg-dark-900/60 rounded-2xl backdrop-blur-sm m-4">
+        <div class="text-4xl">${p.kind === 'music' ? '🎵' : '🔒'}</div>
+        ${p.kind === 'music' ? `<p class="font-bold">${esc(p.title || 'Untitled')}</p>` : ''}
+        <p class="text-sm text-slate-200">Unlock this ${what(p)} for <b>${p.price} tokens</b></p>
+        ${p.salesPaused ? '<p class="text-xs text-amber-300">Sales are paused right now.</p>'
+          : `<button type="button" data-buy class="match-btn font-semibold px-5 py-2 rounded-lg">Unlock · ${p.price} tokens</button>`}
+        <p class="buy-err text-xs text-rose-300"></p>
+        <p class="text-[11px] text-slate-400">Yours for good once unlocked.</p></div></div>`;
+  }
+
   function mediaHtml(p) {
+    if (p.locked && p.payLocked) return payLockedHtml(p);
     if (p.locked && p.visibility === 'key') {
       return `<div class="aspect-square grid place-items-center bg-dark-900 text-center p-6">
         <form data-unlock class="w-full max-w-[240px] space-y-2"><div class="text-5xl">🔑</div><p class="font-bold">Locked with a key</p>
-        <p class="text-xs text-slate-400">Got the key from $${esc(p.author.username)}? Enter it to see this ${p.kind === 'video' ? 'video' : 'photo'}.</p>
+        <p class="text-xs text-slate-400">Got the key from $${esc(p.author.username)}? Enter it to see this ${what(p)}.</p>
         <input name="key" maxlength="24" autocomplete="off" spellcheck="false" placeholder="ABCD-2345" aria-label="Key" class="w-full bg-dark-800 border border-dark-700 rounded-lg px-3 py-2 text-center font-mono tracking-wider uppercase">
         <button class="w-full match-btn font-semibold py-2 rounded-lg">Enter key</button>
         <p class="unlock-err text-xs text-rose-300"></p></form></div>`;
@@ -32,15 +57,16 @@ window.POC = window.POC || {};
     if (p.locked) {
       return `<div class="aspect-square grid place-items-center bg-dark-900 text-center p-6">
         <div><div class="text-5xl mb-2">🔒</div><p class="font-bold">Locked</p>
-        <p class="text-xs text-slate-400 mt-1">Only friends $${esc(p.author.username)} picked can see this ${p.kind === 'video' ? 'video' : 'photo'}.</p></div></div>`;
+        <p class="text-xs text-slate-400 mt-1">Only friends $${esc(p.author.username)} picked can see this ${what(p)}.</p></div></div>`;
     }
+    if (p.kind === 'music') return musicHtml(p);
     if (p.kind === 'photo') return `<img src="${p.media}" alt="${esc(p.caption || 'Photo')}" loading="lazy" class="w-full aspect-square object-cover bg-black">`;
     return `<video src="${p.media}" controls playsinline preload="metadata" class="w-full aspect-[9/12] object-cover bg-black"></video>`;
   }
 
   POC.postCard = (p, { showAuthor = false } = {}) => {
     const active = 'bg-indigo-600 text-white', idle = 'bg-dark-700 hover:bg-dark-600';
-    const reactions = p.locked || p.visibility !== 'public' ? '' : `
+    const reactions = p.locked || p.paid || p.visibility !== 'public' ? '' : `
       <div class="flex items-center gap-2">
         <button data-react="like" ${p.canReact ? '' : 'disabled'} title="${p.canReact ? 'Like: gives the poster half a token' : 'Likes'}"
           class="px-3 py-1 rounded-lg text-sm ${p.myReaction === 'like' ? active : idle} disabled:opacity-70 disabled:cursor-default">👍 <span>${p.likes || 0}</span></button>
@@ -50,10 +76,15 @@ window.POC = window.POC || {};
     const keyBadge = p.visibility === 'key' && !p.locked
       ? (p.mine ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">🔑 Key <button data-showkey class="underline font-mono">${esc(p.key)}</button> · ${p.unlocks || 0} unlocked</span>`
         : '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">🔑 Unlocked with key</span>') : '';
-    const badge = keyBadge || (p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>'
+    const paidBadge = p.paid
+      ? (p.mine || p.sales != null
+        ? `<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">💰 ${p.price} tokens · ${p.sales || 0} ${p.sales === 1 ? 'sale' : 'sales'} · ${POC.fmtTokens(p.earnedTokens || 0)} earned${p.salesPaused ? ' · paused' : ''}${p.underReview ? ' · under review' : ''}</span>`
+        : (p.purchased ? '<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">💰 Unlocked</span>' : `<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">💰 ${p.price} tokens</span>`))
+      : '';
+    const badge = paidBadge || keyBadge || (p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>'
       : p.visibility === 'private' ? `<span class="text-xs px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">👥 Private${p.mine ? ` · ${p.audienceCount || 0} ${p.audienceCount === 1 ? 'person' : 'people'}` : ' · shared with you'}</span>` : '');
     const action = p.mine
-      ? `<span class="flex gap-3 shrink-0">${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}${p.visibility === 'key' ? '<button data-chkey class="text-xs text-amber-200 hover:text-amber-100">Change key</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
+      ? `<span class="flex gap-3 shrink-0">${p.paid ? `<button data-pause class="text-xs text-emerald-300 hover:text-emerald-200">${p.salesPaused ? 'Resume sales' : 'Pause sales'}</button>` : ''}${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}${p.visibility === 'key' ? '<button data-chkey class="text-xs text-amber-200 hover:text-amber-100">Change key</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
       : (p.locked ? '' : `<button data-rep class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`);
     return `<div class="rounded-2xl overflow-hidden border border-dark-700 bg-dark-800" data-post="${p.id}">
       ${showAuthor ? `<a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 px-3 py-2 hover:bg-dark-700/40">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold">$${esc(p.author.username)}</span></a>` : ''}
@@ -192,11 +223,30 @@ window.POC = window.POC || {};
       // Reload so the caption and media come from the server now that this viewer is allowed.
       if (POC.reloadPosts) POC.reloadPosts(); else location.reload();
     }));
+    container.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', async () => {
+      if (!window.POC?.me) { POC.openAuth?.('login'); return; }
+      const p = find(b), err = b.closest('[data-post]').querySelector('.buy-err');
+      if (!confirm(`Unlock this ${what(p)} for ${p.price} tokens? It's yours for good.`)) return;
+      b.disabled = true; err.textContent = '';
+      const r = await fetch(`/api/posts/${p.id}/buy`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json().catch(() => ({}));
+      b.disabled = false;
+      if (!r.ok) { if (POC.handleGate?.(d)) return; err.textContent = d.error || 'Could not unlock.'; return; }
+      POC.refresh?.();
+      if (POC.reloadPosts) POC.reloadPosts(); else if (POC.reloadFeed) POC.reloadFeed(); else location.reload();
+    }));
+    container.querySelectorAll('[data-pause]').forEach((b) => b.addEventListener('click', async () => {
+      const p = find(b);
+      const r = await fetch(`/api/posts/${p.id}/sales`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused: !p.salesPaused }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(d.error || 'Could not change sales.'); return; }
+      p.salesPaused = d.salesPaused; onChange();
+    }));
     container.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       const p = find(b);
       if (!confirm('Delete this post? A public post deleted within 24 hours gives back its half-token reward.')) return;
       const r = await fetch('/api/posts/' + p.id, { method: 'DELETE' });
-      if (!r.ok) { alert('Could not delete.'); return; }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'Could not delete.'); return; }
       posts.splice(posts.indexOf(p), 1);
       onChange();
       POC.refresh?.();

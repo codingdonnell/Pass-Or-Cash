@@ -215,7 +215,7 @@ justify-between">
 <div class="flex items-center justify-between mb-4"><h2 class="text-2xl font-bold">Posts</h2>
 <button id="c-new" class="hidden match-btn px-5 py-2 rounded-xl font-bold">+ New post</button></div>
 <div id="c-composer" class="hidden mb-6 rounded-3xl border border-dark-700 bg-dark-800 p-6 space-y-3">
-<div class="flex gap-2"><button id="c-mode-photo" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold">Photo</button><button id="c-mode-video" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">Video</button></div>
+<div class="flex gap-2"><button id="c-mode-photo" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold">Photo</button><button id="c-mode-video" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">Video</button><button id="c-mode-music" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">🎵 Music</button></div>
 <div id="c-photo-box" class="space-y-3">
 <div class="bg-black rounded-2xl overflow-hidden max-w-xs aspect-square grid place-items-center"><img id="c-photo-preview" alt="" class="hidden w-full h-full object-contain"><p id="c-photo-hint" class="text-slate-500 text-sm">Pick a photo</p></div>
 <label class="inline-block px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer">Choose a photo<input id="c-photo-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden"></label>
@@ -232,6 +232,15 @@ justify-between">
 <label class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer">Upload a video<input id="c-file" type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden"></label>
 </div>
 </div>
+<div id="c-music-box" class="hidden space-y-3 max-w-xl">
+<div class="flex items-center gap-3"><div class="w-24 h-24 shrink-0 rounded-xl bg-dark-900 border border-dark-700 overflow-hidden grid place-items-center"><img id="c-cover-preview" alt="" class="hidden w-full h-full object-cover"><span id="c-cover-hint" class="text-3xl">🎵</span></div>
+<div class="space-y-2"><label class="inline-block px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer">Choose a song<input id="c-audio-file" type="file" accept="audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/x-wav,audio/ogg,.mp3,.m4a,.aac,.wav,.ogg" class="hidden"></label>
+<label class="inline-block px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer text-sm">Cover image (optional)<input id="c-cover-file" type="file" accept="image/jpeg,image/png,image/webp" class="hidden"></label></div></div>
+<audio id="c-audio-preview" controls class="hidden w-full"></audio>
+<input id="c-title" maxlength="100" placeholder="Song title (required)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
+<label class="flex items-start gap-2 text-sm"><input id="c-rights" type="checkbox" class="mt-1"> <span>I own or have the rights to this music.</span></label>
+<p class="text-xs text-slate-500">MP3, M4A/AAC, WAV or OGG, up to 10 MB during the beta.</p>
+</div>
 <input id="c-caption" maxlength="200" placeholder="Caption (optional, 200 characters)" class="w-full max-w-xl bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
 <fieldset class="space-y-1 text-sm">
 <label class="flex items-start gap-2"><input type="radio" name="c-vis" value="public" checked class="mt-1"> <span><b>Public</b>: anyone can see it, like or dislike it. You get half a token for posting (up to 10 posts a day).</span></label>
@@ -243,9 +252,16 @@ justify-between">
 <input id="c-key" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Custom key (optional, 6-20 letters/numbers) – leave empty for one like ABCD-2345" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 font-mono">
 </div>
 </fieldset>
+<div id="c-sell" class="max-w-xl rounded-xl border border-dark-700 bg-dark-900/60 p-3 space-y-2 text-sm">
+<label class="flex items-start gap-2"><input id="c-sell-on" type="checkbox" class="mt-1"> <span><b>💰 Pay to unlock</b>: everyone sees a blurred, locked preview with your price; buyers unlock it for good. You get 80% as earned tokens (the platform keeps 20%). Paid posts are Public and earn no post reward or likes.</span></label>
+<p id="c-sell-upgrade" class="hidden text-amber-300">Selling locked posts is for paid members. <button type="button" id="c-sell-upgrade-btn" class="underline font-semibold">Upgrade to unlock</button></p>
+<div id="c-sell-box" class="hidden ml-6 space-y-2">
+<label class="flex items-center gap-2">Price <input id="c-price" type="number" min="5" max="1000" step="1" inputmode="numeric" placeholder="5-1000" class="w-28 bg-dark-800 border border-dark-700 rounded-lg px-3 py-1.5"> tokens</label>
+<label class="flex items-start gap-2"><input id="c-content-ok" type="checkbox" class="mt-1"> <span>No nudity or sexual content; I own this content.</span></label>
+</div></div>
 <div class="flex items-center gap-3"><button id="c-post" class="match-btn px-6 py-2 rounded-xl font-bold disabled:opacity-40" disabled>Post</button><span id="c-msg" class="text-sm"></span></div>
 <div id="c-key-result" class="hidden max-w-xl rounded-xl border border-amber-300/40 bg-amber-300/10 p-3 text-sm"></div>
-<p class="text-xs text-slate-500">Photos up to 5 MB (location data is removed), videos up to 60 seconds / 15 MB. Up to 30 posts during the beta. Posts must follow the <a href="/guidelines" class="underline">Community Guidelines</a>, friends-only and private ones too; posts reported by 3 members are hidden. Reward tokens can be spent but not cashed out.</p>
+<p class="text-xs text-slate-500">Photos up to 5 MB (location data is removed), videos up to 60 seconds / 15 MB, songs up to 10 MB. Up to 30 posts during the beta. No nudity or sexual content in any post, paid ones especially. Posts must follow the <a href="/guidelines" class="underline">Community Guidelines</a>, friends-only and private ones too; posts reported by 3 members are hidden. Reward tokens can be spent but not cashed out.</p>
 </div>
 <div id="c-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 <p id="c-empty" class="hidden text-slate-500">No posts yet.</p>

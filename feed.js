@@ -23,6 +23,7 @@
       if (r.ok) { posts.push(...d.posts.filter((p) => !posts.some((x) => x.id === p.id))); next = d.next; }
     } finally { loading = false; $('f-more').disabled = false; render(); }
   }
+  POC.reloadFeed = () => { posts.length = 0; next = null; loadMore(); }; // after unlocking a paid post
   $('f-more').addEventListener('click', loadMore);
   $('f-post').addEventListener('click', (e) => {
     e.preventDefault();

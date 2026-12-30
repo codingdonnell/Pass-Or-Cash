@@ -41,7 +41,7 @@
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="/">Home</a></p>
   <form id="find" class="card">
     <label for="user"><b>Username</b></label>
     <div class="row"><input id="user" type="text" placeholder="$username" autocomplete="off" required style="flex:1"><button class="go">Look up</button></div>
@@ -67,6 +67,11 @@
   <div class="card"><h2>Pending categories</h2><div id="pc-list" class="status">Loading…</div></div>
   <div class="card"><h2>Reported / hidden listings</h2><div id="hl-list" class="status">Loading…</div></div>
   <p id="shop-msg" class="status"></p>
+
+  <h1 id="paid-posts" style="margin-top:40px">Paid posts</h1>
+  <p class="muted">Pay-to-unlock posts. A paid post reported by 3 buyers is hidden with sales paused (<b>under review</b>). <b>Restore</b> shows it again and resumes sales; <b>Refund all</b> returns every buyer's tokens (regular and reward, as paid), reverses the creator's share and keeps the post removed. If the creator already cashed out, the shortfall is shown and covered by the platform.</p>
+  <div class="card"><div class="row" style="margin-top:0"><label class="row" style="margin-top:0"><input id="pp-flagged" type="checkbox" checked> Flagged only</label><button id="pp-reload" class="plain small" type="button">Reload</button></div>
+    <div id="pp-list" class="status">Loading…</div><p id="pp-msg" class="status"></p></div>
 
   <h1 id="sponsors" style="margin-top:40px">Sponsors</h1>
   <p class="muted">Banner ads: direct-sold ones you add below (payment offline) and paid self-serve ads you approve under Ad requests. Banners show labeled “Sponsored” and open the advertiser’s https link in a new tab (rel="sponsored noopener nofollow"). Impressions and clicks count once per viewer per day. If two banners share a placement, they take turns.</p>
@@ -128,6 +133,52 @@
     try { show(await api('POST', `/api/admin/users/${encodeURIComponent(current.username)}/unban`)); $('msg').innerHTML = '<span class="ok">Unbanned.</span>'; }
     catch (err) { $('msg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
   });
+
+  // ---------- Paid posts ----------
+  const ppMsg = (t, ok) => { $('pp-msg').innerHTML = `<span class="${ok ? 'ok' : 'err'}">${esc(t)}</span>`; };
+  async function loadPaid() {
+    let d;
+    try { d = await api('GET', '/api/admin/paid-posts' + ($('pp-flagged').checked ? '?flagged=1' : '')); }
+    catch (err) { $('pp-list').innerHTML = `<span class="err">${esc(err.message)}</span>`; return; }
+    $('pp-list').innerHTML = d.posts.map((p) => `<div class="item" data-pp="${p.id}">
+      <b>#${p.id}</b> ${esc(p.kind)}${p.title ? ' · ' + esc(p.title) : ''} by <a href="/u/${encodeURIComponent(p.username)}">$${esc(p.username)}</a> · ${p.price} tokens
+      ${p.hidden ? '<span class="pill warn">hidden</span>' : ''}${p.salesPaused ? '<span class="pill">sales paused</span>' : ''}${p.review === 'pending' ? '<span class="pill warn">under review</span>' : p.review ? `<span class="pill">${esc(p.review)}</span>` : ''}
+      <br><span class="muted clip">${esc(p.caption)}</span>
+      <br><span class="muted">${p.reports} report${p.reports === 1 ? '' : 's'} · ${p.sales} active sale${p.sales === 1 ? '' : 's'} · creator earned ${p.earnedCash} cashable + ${p.earnedReward} reward</span>
+      <div class="row"><a class="plain small" style="text-decoration:none;border-radius:10px" href="${esc(p.media)}" target="_blank" rel="noopener">Open media</a>
+      <button class="plain small" data-act="buyers">Buyers</button>
+      ${p.hidden || p.salesPaused ? '<button class="go small" data-act="restore">Restore</button>' : '<button class="plain small" data-act="pause">Pause sales</button>'}
+      ${p.sales ? '<button class="ban small" data-act="refund">Refund all</button>' : ''}</div><div class="pp-buyers"></div></div>`).join('') || '<span class="muted">No paid posts here.</span>';
+  }
+  $('pp-flagged').addEventListener('change', loadPaid);
+  $('pp-reload').addEventListener('click', loadPaid);
+  $('pp-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act], [data-refund]'); if (!b) return;
+    const box = b.closest('[data-pp]'), id = box.dataset.pp;
+    try {
+      if (b.dataset.refund) {
+        if (!confirm('Refund this unlock? The buyer gets their tokens back and loses access.')) return;
+        const r = await api('POST', `/api/admin/purchases/${b.dataset.refund}/refund`);
+        ppMsg(r.already ? 'Already refunded.' : `Refunded ${r.refunded} tokens${r.short ? ` (creator was short ${r.short}; platform covers it)` : ''}.`, true);
+        return loadPaid();
+      }
+      const act = b.dataset.act;
+      if (act === 'buyers') {
+        const d = await api('GET', `/api/admin/paid-posts/${id}/purchases`);
+        box.querySelector('.pp-buyers').innerHTML = d.purchases.map((x) => `<div class="item">$${esc(x.buyer)} · ${x.price} (${x.fromTokens} regular + ${x.fromReward} reward) · creator ${x.creatorCash} + ${x.creatorReward} reward
+          ${x.refunded ? `<span class="pill">refunded${x.short ? `, short ${x.short}` : ''}</span>` : `<button class="ban small" data-refund="${x.id}">Refund</button>`}</div>`).join('') || '<span class="muted">No buyers yet.</span>';
+        return;
+      }
+      if (act === 'refund') {
+        if (!confirm('Refund every unlock of this post? Buyers get their tokens back, the creator\'s share is reversed and the post stays removed.')) return;
+        const r = await api('POST', `/api/admin/paid-posts/${id}/refund`);
+        ppMsg(`Refunded ${r.refunds} unlock${r.refunds === 1 ? '' : 's'} (${r.tokens} tokens)${r.short ? `; creator was short ${r.short}, covered by the platform` : ''}.`, true);
+      } else if (act === 'restore') { await api('POST', `/api/admin/paid-posts/${id}/restore`); ppMsg('Restored: visible again and sales resumed.', true); }
+      else if (act === 'pause') { await api('POST', `/api/admin/paid-posts/${id}/pause`, { paused: true }); ppMsg('Sales paused (under review).', true); }
+      loadPaid();
+    } catch (err) { ppMsg(err.message, false); }
+  });
+  loadPaid();
 
   // ---------- Shop admin ----------
   const shopMsg = (t, ok) => { $('shop-msg').innerHTML = `<span class="${ok ? 'ok' : 'err'}">${esc(t)}</span>`; };

@@ -278,8 +278,36 @@ function POC_setAvatar(el, p) {
   });
 
   // ----- New post (photo or video) -----
-  let camStream = null, recorder = null, chunks = [], clip = null, photo = null, recTimer = null, mode = 'photo';
-  const PHOTO_MAX = 5 * 1024 * 1024, VIDEO_MAX = 15 * 1024 * 1024;
+  let camStream = null, recorder = null, chunks = [], clip = null, photo = null, song = null, cover = null, recTimer = null, mode = 'photo';
+  const PHOTO_MAX = 5 * 1024 * 1024, VIDEO_MAX = 15 * 1024 * 1024, AUDIO_MAX = 10 * 1024 * 1024, COVER_MAX = 2 * 1024 * 1024;
+  const current = () => (mode === 'photo' ? photo : mode === 'video' ? clip : song);
+  // Pay to unlock (paid members only: tiers.PAID_ONLY.sellPosts).
+  const sellLocked = () => !!POC.isLocked?.('sellPosts');
+  $('c-sell-on').addEventListener('change', () => {
+    if ($('c-sell-on').checked && sellLocked()) { $('c-sell-on').checked = false; $('c-sell-upgrade').classList.remove('hidden'); POC.showUpgrade?.('sellPosts'); return; }
+    $('c-sell-box').classList.toggle('hidden', !$('c-sell-on').checked);
+    if ($('c-sell-on').checked) { const pub = document.querySelector('input[name="c-vis"][value="public"]'); pub.checked = true; pub.dispatchEvent(new Event('change')); }
+  });
+  $('c-sell-upgrade-btn').addEventListener('click', () => POC.showUpgrade?.('sellPosts'));
+  // Tiny (32px) JPEG from the photo or a video frame: shown blurred as the locked preview of a paid post.
+  async function makePreview(file, kind) {
+    try {
+      const src = URL.createObjectURL(file);
+      let el;
+      if (kind === 'photo') { el = new Image(); el.src = src; await el.decode(); }
+      else {
+        el = document.createElement('video'); el.muted = true; el.playsInline = true; el.preload = 'auto'; el.src = src;
+        await new Promise((ok, no) => { el.onloadeddata = ok; el.onerror = no; setTimeout(no, 5000); });
+        el.currentTime = Math.min(1, (el.duration || 2) / 2);
+        await new Promise((ok) => { el.onseeked = ok; setTimeout(ok, 2000); });
+      }
+      const w = 32, h = Math.max(1, Math.round(w * ((el.videoHeight || el.naturalHeight) / (el.videoWidth || el.naturalWidth) || 1)));
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = Math.min(h, 64);
+      cv.getContext('2d').drawImage(el, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(src);
+      return await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.6));
+    } catch { return null; }
+  }
   $('c-new').addEventListener('click', () => $('c-composer').classList.toggle('hidden'));
   // Private – choose people: show the friend picker when picked.
   let audPicker = null;
@@ -296,15 +324,33 @@ function POC_setAvatar(el, p) {
   function stopCam() { if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } $('c-rec').disabled = true; }
   function setMode(m) {
     mode = m;
-    $('c-photo-box').classList.toggle('hidden', m !== 'photo');
-    $('c-video-box').classList.toggle('hidden', m !== 'video');
-    $('c-mode-photo').className = 'px-4 py-2 rounded-lg font-semibold ' + (m === 'photo' ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
-    $('c-mode-video').className = 'px-4 py-2 rounded-lg font-semibold ' + (m === 'video' ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
-    if (m === 'photo') stopCam();
-    $('c-post').disabled = !(m === 'photo' ? photo : clip);
+    for (const k of ['photo', 'video', 'music']) {
+      $(`c-${k}-box`).classList.toggle('hidden', m !== k);
+      $(`c-mode-${k}`).className = 'px-4 py-2 rounded-lg font-semibold ' + (m === k ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
+    }
+    if (m !== 'video') stopCam();
+    $('c-post').disabled = !current();
   }
   $('c-mode-photo').addEventListener('click', () => setMode('photo'));
   $('c-mode-video').addEventListener('click', () => setMode('video'));
+  $('c-mode-music').addEventListener('click', () => setMode('music'));
+  $('c-audio-file').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.size > AUDIO_MAX) { msg('Songs must be under 10 MB during the beta.', false); return; }
+    song = f; msg('', true);
+    const a = $('c-audio-preview'); a.src = URL.createObjectURL(f); a.classList.remove('hidden');
+    if (!$('c-title').value.trim()) $('c-title').value = f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 100);
+    $('c-post').disabled = false;
+  });
+  $('c-cover-file').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { msg('Use a JPEG, PNG or WebP cover image.', false); return; }
+    if (f.size > COVER_MAX) { msg('Cover images must be under 2 MB.', false); return; }
+    cover = f;
+    const img = $('c-cover-preview'); img.src = URL.createObjectURL(f); img.classList.remove('hidden'); $('c-cover-hint').classList.add('hidden');
+  });
   $('c-photo-file').addEventListener('change', (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -365,8 +411,14 @@ function POC_setAvatar(el, p) {
   });
   function msg(text, ok) { const el = $('c-msg'); el.textContent = text; el.className = 'text-sm ' + (ok ? 'text-emerald-400' : 'text-rose-400'); }
   $('c-post').addEventListener('click', async () => {
-    const file = mode === 'photo' ? photo : clip;
+    const file = current();
     if (!file) return;
+    if (mode === 'music' && !$('c-title').value.trim()) { msg('Give your song a title.', false); return; }
+    if (mode === 'music' && !$('c-rights').checked) { msg('Confirm that you own or have the rights to this music.', false); return; }
+    const selling = $('c-sell-on').checked;
+    const price = selling ? $('c-price').value.trim() : '';
+    if (selling && !(/^\d+$/.test(price) && +price >= 5 && +price <= 1000)) { msg('Set a price from 5 to 1000 tokens.', false); return; }
+    if (selling && !$('c-content-ok').checked) { msg('Confirm there is no nudity or sexual content and that you own this content.', false); return; }
     const visibility = document.querySelector('input[name="c-vis"]:checked')?.value || 'public';
     const audience = visibility === 'private' ? (audPicker ? audPicker.selected() : []) : [];
     if (visibility === 'private' && !audience.length) { msg('Pick at least one friend who can see this post.', false); return; }
@@ -378,15 +430,26 @@ function POC_setAvatar(el, p) {
       method: 'POST',
       headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Caption': encodeURIComponent($('c-caption').value), 'X-Visibility': visibility,
         ...(audience.length ? { 'X-Audience': encodeURIComponent(audience.join(',')) } : {}),
-        ...(customKey ? { 'X-Post-Key': encodeURIComponent(customKey) } : {}) },
+        ...(customKey ? { 'X-Post-Key': encodeURIComponent(customKey) } : {}),
+        ...(mode === 'music' ? { 'X-Post-Type': 'music', 'X-Title': encodeURIComponent($('c-title').value.trim()), 'X-Music-Rights': 'yes' } : {}),
+        ...(selling ? { 'X-Price': price, 'X-Content-Confirm': 'yes' } : {}) },
       body: file
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { msg(d.error || 'Upload failed.', false); $('c-post').disabled = false; return; }
+    if (!r.ok) { if (POC.handleGate?.(d)) { $('c-post').disabled = false; return; } msg(d.error || 'Upload failed.', false); $('c-post').disabled = false; return; }
+    // Cover art (music) and the tiny blurred preview (paid photo/video) go up right after the post.
+    if (mode === 'music' && cover) await fetch(`/api/posts/${d.id}/cover`, { method: 'PUT', headers: { 'Content-Type': cover.type }, body: cover }).catch(() => {});
+    if (selling && mode !== 'music') {
+      const pv = await makePreview(file, mode);
+      if (pv) await fetch(`/api/posts/${d.id}/preview`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: pv }).catch(() => {});
+    }
     msg(d.reward ? `Posted! +${POC.fmtTokens(d.reward)} token` : ('Posted!' + (d.rewardNote ? ' ' + d.rewardNote : '')), true);
     if (d.key) { POC.showPostKey?.($('c-key-result'), d.key); $('c-key').value = ''; }
     await load(true);
-    $('c-caption').value = ''; clip = null; photo = null;
+    $('c-caption').value = ''; clip = null; photo = null; song = null; cover = null;
+    $('c-title').value = ''; $('c-rights').checked = false; $('c-audio-file').value = ''; $('c-cover-file').value = '';
+    $('c-audio-preview').classList.add('hidden'); $('c-audio-preview').removeAttribute('src'); $('c-cover-preview').classList.add('hidden'); $('c-cover-hint').classList.remove('hidden');
+    $('c-sell-on').checked = false; $('c-sell-box').classList.add('hidden'); $('c-price').value = ''; $('c-content-ok').checked = false;
     stopCam();
     $('c-preview').src = ''; $('c-photo-preview').classList.add('hidden'); $('c-photo-hint').classList.remove('hidden');
     $('c-photo-file').value = ''; $('c-file').value = '';

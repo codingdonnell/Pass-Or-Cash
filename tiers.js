@@ -15,6 +15,7 @@ const PAID_ONLY = {
   goLive:         'Go Live (host your own live streams)',
   sell:           'Sell in the Shop (Start selling and listings)',
   boosts:         'Boost your listings and spotlight your shop',
+  sellPosts:      'Sell locked posts',
   premiumFilters: 'Unlock premium camera filters',
   reactions:      'Like and dislike posts'
 };

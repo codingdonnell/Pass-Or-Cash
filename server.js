@@ -265,7 +265,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
     friends: await posts.listFriends(p.id),
     friendRequests: isMe ? await posts.incomingRequestCount(p.id) : undefined,
     referral: isMe ? await referrals.stats(p.id, p.username) : undefined, // private: only on your own page
-    posts: await posts.listForProfile(p.id, me ? me.id : null)
+    posts: await posts.listForProfile(p.id, me ? me.id : null, { admin: challenges.isAdmin(me) })
   });
 }));
 app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, accents: db.ACCENTS, banners: db.BANNERS, maxPosts: posts.MAX_POSTS, captionMax: posts.CAPTION_MAX }));
@@ -294,29 +294,62 @@ app.get('/api/avatar/:username', needDb, wrap(async (req, res) => {
   media.sendBytes(req, res, p.data, p.mime, 'public, max-age=86400');
 }));
 // ---------- Posts (photos + videos), friends, reactions ----------
-// Upload: raw body (image/* or video/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked | private | key.
+// Upload: raw body (image/*, video/* or audio/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked | private | key.
+// Music: X-Post-Type: music, X-Title (URI-encoded, required), X-Music-Rights: yes (poster owns or has the rights).
+// Pay-to-unlock: X-Price (5-1000 tokens; paid members only) and X-Content-Confirm: yes (no nudity/sexual content, owns it).
+const postWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
+const hdr = (req, name) => { const v = req.headers[name] || ''; try { return decodeURIComponent(v); } catch { return String(v); } };
 async function handleUpload(req, res, visibility) {
   if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
-  let caption = '';
-  try { caption = decodeURIComponent(req.headers['x-caption'] || ''); } catch { caption = String(req.headers['x-caption'] || ''); }
-  let audience = '';
-  try { audience = decodeURIComponent(req.headers['x-audience'] || ''); } catch { audience = String(req.headers['x-audience'] || ''); }
+  const caption = hdr(req, 'x-caption'), audience = hdr(req, 'x-audience');
   // Key-locked posts: optional custom key in X-Post-Key (URI-encoded); otherwise the server makes one.
-  let key = '';
-  try { key = decodeURIComponent(req.headers['x-post-key'] || ''); } catch { key = String(req.headers['x-post-key'] || ''); }
-  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience, key });
+  const key = hdr(req, 'x-post-key');
+  const price = posts.parsePrice(req.headers['x-price']);
+  if (price > 0 && tiers.locked(req.user, 'sellPosts')) return res.status(403).json(tiers.upgradeError('sellPosts'));
+  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience, key, price,
+    postType: String(req.headers['x-post-type'] || '').toLowerCase(), title: hdr(req, 'x-title'),
+    rightsConfirmed: req.headers['x-music-rights'], contentConfirmed: req.headers['x-content-confirm'] });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
   res.json(r);
 }
-const rawMedia = express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '16mb' });
+const rawMedia = express.raw({ type: ['image/*', 'video/*', 'audio/*', 'application/octet-stream'], limit: '16mb' });
 app.post('/api/posts', needDb, requireUser, rawMedia, wrap(async (req, res) => handleUpload(req, res, String(req.headers['x-visibility'] || 'public'))));
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
-  const r = await posts.getPostMedia(parseInt(req.params.id, 10) || 0, me ? me.id : null);
+  const r = await posts.getPostMedia(parseInt(req.params.id, 10) || 0, me ? me.id : null, { admin: challenges.isAdmin(me) });
   if (r.status === 403) return res.status(403).json({ error: 'Locked. Only people the poster shared it with can see this post.' });
   if (r.status !== 200) return res.status(404).end();
   const p = r.post;
-  media.sendBytes(req, res, p.data, p.mime, p.visibility === 'public' ? 'public, max-age=3600' : 'private, no-store');
+  media.sendBytes(req, res, p.data, p.mime, p.visibility === 'public' && !(p.price > 0) ? 'public, max-age=3600' : 'private, no-store');
+}));
+// Music cover art and paid-post previews (small images). Owner uploads them right after creating the post.
+const rawImage = express.raw({ type: ['image/*', 'application/octet-stream'], limit: '3mb' });
+for (const which of ['cover', 'preview']) {
+  app.put(`/api/posts/:id/${which}`, needDb, requireUser, rawImage, postWrap(async (req, res) => {
+    if (limited('post-img:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    const id = parseInt(req.params.id, 10) || 0;
+    res.json(which === 'cover' ? await posts.setCover(req.user.id, id, buf) : await posts.setPreview(req.user.id, id, buf));
+  }));
+  app.get(`/api/posts/:id/${which}`, needDb, wrap(async (req, res) => {
+    const me = await viewer(req);
+    const r = await posts.getPostImage(parseInt(req.params.id, 10) || 0, me ? me.id : null, which, { admin: challenges.isAdmin(me) });
+    if (r.status === 403) return res.status(403).json({ error: 'Locked.' });
+    if (r.status !== 200) return res.status(404).end();
+    media.sendBytes(req, res, r.data, r.mime, r.public ? 'public, max-age=86400' : 'private, no-store');
+  }));
+}
+// Pay-to-unlock: spend tokens to unlock a paid post for good. Free and paid members can buy; selling is paid-only.
+app.post('/api/posts/:id/buy', needDb, requireUser, postWrap(async (req, res) => {
+  if (!tiers.hasJoined(req.user)) return res.status(403).json(tiers.joinError('unlock posts'));
+  if (limited('post-buy:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  const r = await posts.buyPost(req.user.id, parseInt(req.params.id, 10) || 0);
+  if (r.charged) notifyUser(r.creatorId, { type: 'tokens-received' });
+  res.json({ unlocked: true, already: !!r.already, charged: r.charged || 0 });
+}));
+// Creator: pause / resume new sales (buyers keep access).
+app.put('/api/posts/:id/sales', needDb, requireUser, postWrap(async (req, res) => {
+  res.json(await posts.setSalesPaused(req.user.id, parseInt(req.params.id, 10) || 0, !!req.body?.paused));
 }));
 app.delete('/api/posts/:id', needDb, requireUser, wrap(async (req, res) => {
   res.json({ ok: true, ...(await posts.deletePost(req.user.id, parseInt(req.params.id, 10) || 0)) });
@@ -330,7 +363,6 @@ app.put('/api/posts/:id/audience', needDb, requireUser, wrap(async (req, res) =>
   res.json(await posts.setAudience(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.usernames));
 }));
 // Key-locked posts. The key itself is only ever returned to the poster.
-const postWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
 app.post('/api/posts/:id/unlock', needDb, requireUser, postWrap(async (req, res) => {
   res.json(await posts.unlockWithKey(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.key));
 }));
@@ -355,7 +387,7 @@ app.post('/api/posts/:id/react', needDb, requireUser, wrap(async (req, res) => {
 }));
 app.get('/api/feed', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
-  res.json(await posts.feed(me ? me.id : null, req.query.before));
+  res.json(await posts.feed(me ? me.id : null, req.query.before, { admin: challenges.isAdmin(me) }));
 }));
 // Friends: requests must be accepted; accepted friends see each other's locked posts.
 const friendLimit = (key, max) => (req, res, next) => (limited(key + ':' + req.user.id, max, 60 * 60 * 1000)
@@ -547,6 +579,32 @@ app.post('/api/admin/users/:username/ban', needDb, requireAdmin, adminWrap(async
 app.post('/api/admin/users/:username/unban', needDb, requireAdmin, adminWrap(async (req, res) => {
   res.json(shapeBan(await bans.unban(await adminTarget(req))));
 }));
+// ---------- Admin: paid (pay-to-unlock) posts ----------
+// Paid posts reported by 3 buyers are hidden with sales paused (status 'pending'). Admin restores them, or refunds the
+// unlocks (tokens back to buyers, creator share reversed).
+app.get('/api/admin/paid-posts', needDb, requireAdmin, adminWrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ posts: await posts.adminListPaid({ flaggedOnly: req.query.flagged === '1' }) });
+}));
+app.get('/api/admin/paid-posts/:id/purchases', needDb, requireAdmin, adminWrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ purchases: await posts.adminPurchases(idParam(req)) });
+}));
+app.post('/api/admin/paid-posts/:id/refund', needDb, requireAdmin, adminWrap(async (req, res) => {
+  const r = await posts.adminRefundPost(req.user.id, idParam(req));
+  console.log(JSON.stringify({ event: 'paid-post-refund', at: new Date().toISOString(), admin: req.user.id, post: r.id, refunds: r.refunds, tokens: r.tokens, short: r.short }));
+  for (const b of new Set(r.buyerIds)) notifyUser(b, { type: 'tokens-received' });
+  res.json({ id: r.id, refunds: r.refunds, tokens: r.tokens, short: r.short });
+}));
+app.post('/api/admin/purchases/:id/refund', needDb, requireAdmin, adminWrap(async (req, res) => {
+  const r = await posts.adminRefundPurchase(req.user.id, idParam(req));
+  console.log(JSON.stringify({ event: 'purchase-refund', at: new Date().toISOString(), admin: req.user.id, purchase: r.id, tokens: r.refunded, short: r.short }));
+  if (r.buyerId) notifyUser(r.buyerId, { type: 'tokens-received' });
+  res.json({ id: r.id, already: !!r.already, refunded: r.refunded || 0, short: r.short || 0 });
+}));
+app.post('/api/admin/paid-posts/:id/restore', needDb, requireAdmin, adminWrap(async (req, res) => res.json(await posts.adminRestorePost(idParam(req)))));
+app.post('/api/admin/paid-posts/:id/pause', needDb, requireAdmin, adminWrap(async (req, res) => res.json(await posts.adminSetSalesPaused(idParam(req), req.body?.paused !== false))));
+
 app.get('/admin/challenges', async (req, res) => {
   const u = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;
   if (!challenges.isAdmin(u)) return res.status(403).type('html').send('<!doctype html><meta charset="utf-8"><title>Forbidden</title><body style="font-family:sans-serif;background:#241438;color:#fff;padding:2rem"><h1>403</h1><p>Admins only. <a style="color:#ff8fc4" href="/">Log in</a> with an admin account.</p></body>');
