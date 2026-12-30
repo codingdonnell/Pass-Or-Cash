@@ -250,6 +250,12 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       PRIMARY KEY (blocker_id, blocked_id)
     );
+    CREATE TABLE IF NOT EXISTS post_audience (
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (post_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS post_audience_user_idx ON post_audience (user_id);
   `);
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");

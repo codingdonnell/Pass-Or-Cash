@@ -12,6 +12,8 @@ const REACTION_HALVES = 1; // like +0.5 / dislike -0.5 to the poster
 const REPORTS_TO_HIDE = 3;
 const FEED_PAGE = 12;
 const MAX_FRIENDS = 500;
+const MAX_AUDIENCE = 200; // people picked for one private post
+const VISIBILITIES = ['public', 'locked', 'private']; // private = only the people the poster picked (post_audience)
 
 const pool = () => db.pool;
 
@@ -136,6 +138,10 @@ async function removeFriend(meId, username) {
   return tx(async (client) => {
     const r = await client.query('DELETE FROM friends WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)', [meId, id]);
     await client.query('DELETE FROM friend_requests WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)', [meId, id]);
+    // They leave each other's private-post audiences.
+    await client.query(
+      `DELETE FROM post_audience WHERE (user_id = $2 AND post_id IN (SELECT id FROM posts WHERE user_id = $1))
+         OR (user_id = $1 AND post_id IN (SELECT id FROM posts WHERE user_id = $2))`, [meId, id]);
     return { removed: r.rowCount > 0 };
   });
 }
@@ -167,10 +173,54 @@ async function isFriend(ownerId, viewerId) {
   if (!viewerId) return false;
   return (await pool().query('SELECT 1 FROM friends WHERE owner_id = $1 AND friend_id = $2', [ownerId, viewerId])).rows.length > 0;
 }
+async function inAudience(postId, viewerId) {
+  if (!viewerId) return false;
+  return (await pool().query('SELECT 1 FROM post_audience WHERE post_id = $1 AND user_id = $2', [postId, viewerId])).rows.length > 0;
+}
 async function canView(post, viewerId) {
   if (post.visibility === 'public') return true;
   if (!viewerId) return false;
-  return viewerId === post.user_id || isFriend(post.user_id, viewerId);
+  if (viewerId === post.user_id) return true;
+  if (post.visibility === 'private') return inAudience(post.id, viewerId);
+  return isFriend(post.user_id, viewerId);
+}
+
+// Private-post audience: usernames → ids of the poster's mutual friends. Throws on anyone else.
+async function resolveAudience(client, ownerId, names) {
+  const list = [...new Set((Array.isArray(names) ? names : String(names || '').split(','))
+    .map((n) => cleanName(n).toLowerCase()).filter(Boolean))];
+  if (!list.length) throw new Error('Pick at least one friend who can see this post.');
+  if (list.length > MAX_AUDIENCE) throw new Error(`Pick up to ${MAX_AUDIENCE} people.`);
+  const ph = list.map((_, i) => '$' + (i + 2)).join(',');
+  const r = await client.query(
+    `SELECT u.id, lower(u.username) AS lname FROM friends a JOIN friends b ON b.owner_id = a.friend_id AND b.friend_id = a.owner_id
+     JOIN users u ON u.id = a.friend_id WHERE a.owner_id = $1 AND NOT u.is_banned AND lower(u.username) IN (${ph})`, [ownerId, ...list]);
+  const found = new Set(r.rows.map((x) => x.lname));
+  const missing = list.filter((n) => !found.has(n));
+  if (missing.length) throw new Error(`Only your friends can be picked. Not a friend: $${missing.slice(0, 3).join(', $')}.`);
+  return r.rows.map((x) => x.id);
+}
+async function setAudienceRows(client, postId, ids) {
+  await client.query('DELETE FROM post_audience WHERE post_id = $1', [postId]);
+  for (const uid of ids) await client.query('INSERT INTO post_audience (post_id, user_id) VALUES ($1, $2)', [postId, uid]);
+}
+// Owner only: who can see a private post.
+async function getAudience(ownerId, postId) {
+  const p = (await pool().query('SELECT id, user_id, visibility FROM posts WHERE id = $1 AND NOT removed', [postId])).rows[0];
+  if (!p || p.user_id !== ownerId) throw Object.assign(new Error('Post not found.'), { status: 404 });
+  if (p.visibility !== 'private') throw new Error('Only private posts have a picked audience.');
+  const r = await pool().query(`SELECT ${USER_COLS} FROM post_audience a JOIN users u ON u.id = a.user_id WHERE a.post_id = $1 ORDER BY lower(u.username)`, [postId]);
+  return { audience: r.rows.map(shapeUser) };
+}
+async function setAudience(ownerId, postId, names) {
+  return tx(async (client) => {
+    const p = (await client.query('SELECT id, user_id, visibility FROM posts WHERE id = $1 AND NOT removed FOR UPDATE', [postId])).rows[0];
+    if (!p || p.user_id !== ownerId) throw Object.assign(new Error('Post not found.'), { status: 404 });
+    if (p.visibility !== 'private') throw new Error('Only private posts have a picked audience.');
+    const ids = await resolveAudience(client, ownerId, names);
+    await setAudienceRows(client, postId, ids);
+    return { id: postId, audienceCount: ids.length };
+  });
 }
 
 // ---------- Posts ----------
@@ -180,12 +230,13 @@ async function rewardedLast24h(client, userId) {
     [userId])).rows[0].n;
 }
 
-async function createPost(userId, buf, { caption, visibility } = {}) {
+async function createPost(userId, buf, { caption, visibility, audience } = {}) {
   const up = media.prepareUpload(buf);
   caption = String(caption || '').trim();
   if (caption.length > CAPTION_MAX) throw new Error(`Captions can be up to ${CAPTION_MAX} characters.`);
-  visibility = visibility === 'locked' ? 'locked' : 'public';
+  visibility = VISIBILITIES.includes(visibility) ? visibility : 'public';
   return tx(async (client) => {
+    const audienceIds = visibility === 'private' ? await resolveAudience(client, userId, audience) : null;
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]); // serialize this user's posts
     const n = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed', [userId])).rows[0].n;
     if (n >= MAX_POSTS) throw new Error(`You can have up to ${MAX_POSTS} posts during the beta. Delete one first.`);
@@ -193,14 +244,15 @@ async function createPost(userId, buf, { caption, visibility } = {}) {
       'INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
       [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility]);
     const id = r.rows[0].id;
-    let reward = 0, rewardNote = visibility === 'locked' ? 'Locked posts earn no reward.' : '';
+    if (audienceIds) await setAudienceRows(client, id, audienceIds);
+    let reward = 0, rewardNote = visibility === 'locked' ? 'Friends-only posts earn no reward.' : visibility === 'private' ? 'Private posts earn no reward.' : '';
     if (visibility === 'public') {
       if (await rewardedLast24h(client, userId) < REWARDED_POSTS_PER_DAY) {
         reward = await creditReward(client, userId, POST_REWARD_HALVES, 'post_reward');
         await client.query('UPDATE posts SET reward_halves = $1 WHERE id = $2', [reward, id]);
       } else rewardNote = `Reward limit reached (${REWARDED_POSTS_PER_DAY} rewarded posts per 24 hours).`;
     }
-    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote };
+    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(audienceIds ? { audienceCount: audienceIds.length } : {}) };
   });
 }
 
@@ -242,6 +294,7 @@ async function react(userId, postId, reaction) {
   return tx(async (client) => {
     const p = (await client.query('SELECT id, user_id, visibility, removed FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
     if (!p || p.removed) throw new Error('Post not found.');
+    if (p.visibility === 'private' && p.user_id !== userId && !(await inAudience(p.id, userId))) throw new Error('Post not found.');
     if (p.visibility !== 'public') throw new Error('Only public posts can be liked or disliked.');
     if (p.user_id === userId) throw new Error("You can't react to your own post.");
     const poster = (await client.query('SELECT is_banned FROM users WHERE id = $1 FOR UPDATE', [p.user_id])).rows[0];
@@ -265,9 +318,10 @@ async function react(userId, postId, reaction) {
 // reward and all positive reaction earnings from it (never below zero; dislike penalties stand).
 async function reportPost(reporterId, postId, reason) {
   return tx(async (client) => {
-    const p = (await client.query('SELECT id, user_id, removed, reward_halves FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    const p = (await client.query('SELECT id, user_id, visibility, removed, reward_halves FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
     if (!p || p.removed) throw new Error('Post not found.');
     if (p.user_id === reporterId) throw new Error("You can't report your own post.");
+    if (p.visibility === 'private' && !(await canView(p, reporterId))) throw new Error('Post not found.'); // outsiders can't learn it exists
     const already = (await client.query('SELECT 1 FROM post_reports WHERE post_id = $1 AND reporter = $2', [postId, reporterId])).rows.length;
     if (already) return { hidden: false, already: true };
     await client.query('INSERT INTO post_reports (post_id, reporter) VALUES ($1, $2)', [postId, reporterId]);
@@ -296,8 +350,9 @@ async function myReactions(viewerId, ids) {
   return Object.fromEntries(r.rows.map((x) => [x.post_id, x.reaction]));
 }
 
-function shape(p, { visible, mine, myReaction }) {
+function shape(p, { visible, mine, myReaction, audienceCount }) {
   const base = { id: p.id, kind: p.kind, visibility: p.visibility, created_at: p.created_at, mine,
+    ...(mine && p.visibility === 'private' ? { audienceCount: audienceCount || 0 } : {}),
     author: { username: p.username, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver) } };
   if (!visible) return { ...base, locked: true, caption: '', media: null }; // placeholder only: no caption, no media URL
   return { ...base, locked: false, caption: p.caption, media: `/api/posts/${p.id}/media`,
@@ -310,8 +365,23 @@ async function listForProfile(ownerId, viewerId) {
     WHERE p.user_id = $1 AND NOT p.removed ORDER BY p.id DESC`, [ownerId]);
   const mine = !!viewerId && viewerId === ownerId;
   const friend = mine || (await isFriend(ownerId, viewerId));
-  const reacts = await myReactions(viewerId, r.rows.filter((p) => p.visibility === 'public').map((p) => p.id));
-  return r.rows.map((p) => shape(p, { visible: p.visibility === 'public' || friend, mine, myReaction: reacts[p.id] }));
+  // Private posts: the owner sees all (with audience size); others only those they were picked for. No placeholder.
+  const priv = r.rows.filter((p) => p.visibility === 'private').map((p) => p.id);
+  let picked = new Set(), counts = {};
+  if (priv.length && viewerId) {
+    const ph = priv.map((_, i) => '$' + (i + 2)).join(',');
+    if (mine) {
+      const ph1 = priv.map((_, i) => '$' + (i + 1)).join(',');
+      const c = await pool().query(`SELECT post_id, count(*)::int AS n FROM post_audience WHERE post_id IN (${ph1}) GROUP BY post_id`, priv);
+      counts = Object.fromEntries(c.rows.map((x) => [x.post_id, x.n]));
+    } else {
+      const a = await pool().query(`SELECT post_id FROM post_audience WHERE user_id = $1 AND post_id IN (${ph})`, [viewerId, ...priv]);
+      picked = new Set(a.rows.map((x) => x.post_id));
+    }
+  }
+  const rows = r.rows.filter((p) => p.visibility !== 'private' || mine || picked.has(p.id));
+  const reacts = await myReactions(viewerId, rows.filter((p) => p.visibility === 'public').map((p) => p.id));
+  return rows.map((p) => shape(p, { visible: p.visibility === 'public' || (p.visibility === 'private' ? true : friend), mine, myReaction: reacts[p.id], audienceCount: counts[p.id] }));
 }
 
 async function feed(viewerId, before) {
@@ -336,5 +406,5 @@ async function postIdForLegacyVideo(videoId) {
 
 module.exports = { MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,
-  removeFriend, listFriends, listOneWayAccess, friendState, areFriends, isFriend, canView, createPost, getPostMedia, deletePost, react, reportPost,
+  removeFriend, listFriends, getAudience, setAudience, inAudience, MAX_AUDIENCE, listOneWayAccess, friendState, areFriends, isFriend, canView, createPost, getPostMedia, deletePost, react, reportPost,
   listForProfile, feed, postIdForLegacyVideo };

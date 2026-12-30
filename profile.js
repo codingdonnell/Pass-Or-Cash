@@ -278,6 +278,17 @@ function POC_setAvatar(el, p) {
   let camStream = null, recorder = null, chunks = [], clip = null, photo = null, recTimer = null, mode = 'photo';
   const PHOTO_MAX = 5 * 1024 * 1024, VIDEO_MAX = 15 * 1024 * 1024;
   $('c-new').addEventListener('click', () => $('c-composer').classList.toggle('hidden'));
+  // Private – choose people: show the friend picker when picked.
+  let audPicker = null;
+  document.querySelectorAll('input[name="c-vis"]').forEach((r) => r.addEventListener('change', async () => {
+    const priv = document.querySelector('input[name="c-vis"]:checked')?.value === 'private';
+    $('c-audience').classList.toggle('hidden', !priv);
+    if (priv && !audPicker) {
+      $('c-audience').innerHTML = '<p class="text-sm text-slate-400">Loading friends…</p>';
+      const d = await (await fetch('/api/friends', { cache: 'no-store' })).json().catch(() => ({}));
+      audPicker = POC.audiencePicker($('c-audience'), d.friends || []);
+    }
+  }));
   function stopCam() { if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } $('c-rec').disabled = true; }
   function setMode(m) {
     mode = m;
@@ -353,10 +364,13 @@ function POC_setAvatar(el, p) {
     const file = mode === 'photo' ? photo : clip;
     if (!file) return;
     const visibility = document.querySelector('input[name="c-vis"]:checked')?.value || 'public';
+    const audience = visibility === 'private' ? (audPicker ? audPicker.selected() : []) : [];
+    if (visibility === 'private' && !audience.length) { msg('Pick at least one friend who can see this post.', false); return; }
     $('c-post').disabled = true; msg('Uploading...', true);
     const r = await fetch('/api/posts', {
       method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Caption': encodeURIComponent($('c-caption').value), 'X-Visibility': visibility },
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Caption': encodeURIComponent($('c-caption').value), 'X-Visibility': visibility,
+        ...(audience.length ? { 'X-Audience': encodeURIComponent(audience.join(',')) } : {}) },
       body: file
     });
     const d = await r.json().catch(() => ({}));

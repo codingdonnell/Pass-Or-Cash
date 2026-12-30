@@ -258,7 +258,9 @@ async function handleUpload(req, res, visibility) {
   if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
   let caption = '';
   try { caption = decodeURIComponent(req.headers['x-caption'] || ''); } catch { caption = String(req.headers['x-caption'] || ''); }
-  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility });
+  let audience = '';
+  try { audience = decodeURIComponent(req.headers['x-audience'] || ''); } catch { audience = String(req.headers['x-audience'] || ''); }
+  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
   res.json(r);
 }
@@ -274,6 +276,14 @@ app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
 }));
 app.delete('/api/posts/:id', needDb, requireUser, wrap(async (req, res) => {
   res.json({ ok: true, ...(await posts.deletePost(req.user.id, parseInt(req.params.id, 10) || 0)) });
+}));
+// Private posts: the poster reads and changes who can see it (mutual friends only).
+app.get('/api/posts/:id/audience', needDb, requireUser, wrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...(await posts.getAudience(req.user.id, parseInt(req.params.id, 10) || 0)), friends: await posts.listFriends(req.user.id), max: posts.MAX_AUDIENCE });
+}));
+app.put('/api/posts/:id/audience', needDb, requireUser, wrap(async (req, res) => {
+  res.json(await posts.setAudience(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.usernames));
 }));
 app.post('/api/posts/:id/report', needDb, requireUser, wrap(async (req, res) => {
   res.json({ ok: true, ...(await posts.reportPost(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reason)) });

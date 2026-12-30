@@ -26,9 +26,10 @@ window.POC = window.POC || {};
         <button data-react="dislike" ${p.canReact ? '' : 'disabled'} title="${p.canReact ? 'Dislike: takes half a reward token from the poster' : 'Dislikes'}"
           class="px-3 py-1 rounded-lg text-sm ${p.myReaction === 'dislike' ? 'bg-rose-600 text-white' : idle} disabled:opacity-70 disabled:cursor-default">👎 <span>${p.dislikes || 0}</span></button>
       </div>`;
-    const badge = p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>' : '';
+    const badge = p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>'
+      : p.visibility === 'private' ? `<span class="text-xs px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">👥 Private${p.mine ? ` · ${p.audienceCount || 0} ${p.audienceCount === 1 ? 'person' : 'people'}` : ' · shared with you'}</span>` : '';
     const action = p.mine
-      ? `<button data-del class="text-xs text-rose-300 hover:text-rose-200 shrink-0">Delete</button>`
+      ? `<span class="flex gap-3 shrink-0">${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
       : (p.locked ? '' : `<button data-rep class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`);
     return `<div class="rounded-2xl overflow-hidden border border-dark-700 bg-dark-800" data-post="${p.id}">
       ${showAuthor ? `<a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 px-3 py-2 hover:bg-dark-700/40">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold">$${esc(p.author.username)}</span></a>` : ''}
@@ -40,6 +41,58 @@ window.POC = window.POC || {};
       </div>
     </div>`;
   };
+
+  // Multi-select of mutual friends with a search box (private posts). Returns { selected(): [usernames] }.
+  POC.audiencePicker = (el, friends, chosen = []) => {
+    const sel = new Set(chosen.map((u) => u.toLowerCase()));
+    const av = (f) => f.avatarUrl ? `<img src="${esc(f.avatarUrl)}" alt="" class="w-6 h-6 rounded-full object-cover">` : `<span class="w-6 text-center">${esc(f.avatar)}</span>`;
+    if (!friends.length) {
+      el.innerHTML = '<p class="text-sm text-amber-300">You have no friends to pick yet. Send friend requests first; once they accept, you can share private posts with them.</p>';
+      return { selected: () => [] };
+    }
+    el.innerHTML = `<div class="rounded-xl border border-dark-700 bg-dark-900 p-2 space-y-2">
+      <div class="flex gap-2 items-center"><input type="search" placeholder="Search friends" aria-label="Search friends" class="aud-q flex-1 min-w-0 bg-dark-800 border border-dark-700 rounded-lg px-3 py-1.5 text-sm">
+      <span class="aud-n text-xs text-slate-400 whitespace-nowrap"></span></div>
+      <ul class="aud-list max-h-56 overflow-y-auto space-y-0.5">${friends.map((f) => `<li data-name="${esc(f.username.toLowerCase())}"><label class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-dark-700 cursor-pointer text-sm">
+        <input type="checkbox" value="${esc(f.username)}" ${sel.has(f.username.toLowerCase()) ? 'checked' : ''}>${av(f)}<span class="truncate">$${esc(f.username)}</span></label></li>`).join('')}</ul></div>`;
+    const count = () => { const n = el.querySelectorAll('.aud-list input:checked').length; el.querySelector('.aud-n').textContent = `${n} picked`; };
+    el.querySelector('.aud-q').addEventListener('input', (e) => {
+      const q = e.target.value.trim().replace(/^\$/, '').toLowerCase();
+      el.querySelectorAll('.aud-list li').forEach((li) => li.classList.toggle('hidden', !!q && !li.dataset.name.includes(q)));
+    });
+    el.querySelectorAll('.aud-list input').forEach((c) => c.addEventListener('change', count));
+    count();
+    return { selected: () => [...el.querySelectorAll('.aud-list input:checked')].map((c) => c.value) };
+  };
+
+  async function editAudience(p, onChange) {
+    const r = await fetch(`/api/posts/${p.id}/audience`, { cache: 'no-store' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(d.error || 'Could not load who can see this post.'); return; }
+    let m = document.getElementById('aud-modal');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'aud-modal';
+      m.className = 'fixed inset-0 z-[96] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6';
+      m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Who can see this post');
+      document.body.appendChild(m);
+    }
+    m.innerHTML = `<div class="max-w-md w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-3">
+      <div class="flex justify-between items-center"><h2 class="text-xl font-bold">Who can see this post</h2><button type="button" data-x class="text-slate-400 hover:text-white text-xl" aria-label="Close">×</button></div>
+      <p class="text-sm text-slate-400">Only you and the friends you pick can see it. People you remove lose access right away.</p>
+      <div class="aud-box"></div><p class="aud-err text-sm text-rose-400"></p>
+      <button type="button" class="aud-save w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-lg">Save</button></div>`;
+    m.classList.remove('hidden');
+    const close = () => m.classList.add('hidden');
+    m.querySelector('[data-x]').addEventListener('click', close);
+    m.addEventListener('click', (e) => { if (e.target === m) close(); });
+    const picker = POC.audiencePicker(m.querySelector('.aud-box'), d.friends || [], (d.audience || []).map((u) => u.username));
+    m.querySelector('.aud-save').addEventListener('click', async () => {
+      const res = await fetch(`/api/posts/${p.id}/audience`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usernames: picker.selected() }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) { m.querySelector('.aud-err').textContent = out.error || 'Could not save.'; return; }
+      p.audienceCount = out.audienceCount; close(); onChange();
+    });
+  }
 
   // Wire up the buttons in `container`. posts: array of post objects (mutated in place); onChange re-renders.
   POC.bindPosts = (container, posts, onChange) => {
@@ -59,6 +112,7 @@ window.POC = window.POC || {};
       Object.assign(p, { myReaction: d.reaction, likes: d.likes, dislikes: d.dislikes });
       onChange();
     }));
+    container.querySelectorAll('[data-aud]').forEach((b) => b.addEventListener('click', () => editAudience(find(b), onChange)));
     container.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       const p = find(b);
       if (!confirm('Delete this post? A public post deleted within 24 hours gives back its half-token reward.')) return;
