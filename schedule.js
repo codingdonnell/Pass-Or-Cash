@@ -112,8 +112,8 @@ const fmtWhen = (d) => new Date(d).toLocaleString('en-US', { timeZone: 'America/
 async function onGoLive(hostId, streamId, notifications) {
   const now = clock.now();
   const r = await pool().query(`SELECT s.*, ${USER_COLS} FROM live_schedules s JOIN users u ON u.id = s.host_id
-    WHERE s.host_id = $1 AND s.status = 'scheduled' AND s.starts_at BETWEEN $2 AND $3 ORDER BY s.starts_at LIMIT 1`, [hostId, new Date(now - LATE_MS), new Date(now + EARLY_MS)]);
-  const s = r.rows[0];
+    WHERE s.host_id = $1 AND s.status = 'scheduled' AND s.starts_at BETWEEN $2 AND $3`, [hostId, new Date(now - LATE_MS), new Date(now + EARLY_MS)]);
+  const s = r.rows.sort((a, b) => Math.abs(new Date(a.starts_at) - now) - Math.abs(new Date(b.starts_at) - now))[0]; // the slot nearest to now
   if (!s) return null;
   await pool().query("UPDATE live_schedules SET status = 'live', stream_id = $2, reminded_start = TRUE, reminded_15 = TRUE WHERE id = $1", [s.id, streamId]);
   if (notifications && !s.reminded_start) await notifications.notifyMany(await reminderIds(s.id), 'live_reminder', { actorId: hostId, text: `is live now: ${s.title}`, link: `/live/${streamId}`, dedupe: `sched:${s.id}:start` });

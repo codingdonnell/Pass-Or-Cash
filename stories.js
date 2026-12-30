@@ -158,9 +158,8 @@ async function canSeeStory(storyId, viewerId) {
 // newest first. Close-friends rings get a green marker.
 async function tray(viewerId) {
   const now = new Date(clock.now());
-  const r = await pool().query(`SELECT s.user_id, s.id, s.created_at, s.audience, ${USER_COLS}, u.private_account,
-        (SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.user_id = $1) AS seen
-      FROM stories s JOIN users u ON u.id = s.user_id
+  const r = await pool().query(`SELECT s.user_id, s.id, s.created_at, s.audience, ${USER_COLS}, u.private_account, v.user_id AS seen
+      FROM stories s JOIN users u ON u.id = s.user_id LEFT JOIN story_views v ON v.story_id = s.id AND v.user_id = $1
       WHERE ${visibleSql()} AND NOT u.is_banned AND (s.user_id = $1
         OR s.user_id IN (SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'active')
         OR s.user_id IN (SELECT a.friend_id FROM friends a JOIN friends b ON b.owner_id = a.friend_id AND b.friend_id = a.owner_id WHERE a.owner_id = $1))
@@ -259,7 +258,7 @@ async function sweep(notifications) {
 // Has this player got active stories the viewer may see? (profile avatar ring)
 async function ringFor(ownerId, viewerId) {
   if (!viewerId || !(await canSeeOwner(ownerId, viewerId))) return null;
-  const r = await pool().query(`SELECT s.id, (SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.user_id = $1) AS seen FROM stories s
+  const r = await pool().query(`SELECT s.id, v.user_id AS seen FROM stories s LEFT JOIN story_views v ON v.story_id = s.id AND v.user_id = $1
     WHERE s.user_id = $3 AND ${visibleSql()}`, [viewerId, new Date(clock.now()), ownerId]);
   if (!r.rows.length) return null;
   return { count: r.rows.length, hasUnseen: ownerId !== viewerId && r.rows.some((x) => !x.seen) };

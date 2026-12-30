@@ -78,16 +78,21 @@ async function trending(viewerId, { kind = 'posts', limit = 12, admin = false } 
 // Suggested creators: active public accounts you don't follow yet (not you, not blocked), ranked by followers and how
 // much they posted in the last 14 days; people your follows follow get a boost.
 async function suggested(viewerId, { limit = 10 } = {}) {
-  const params = [new Date(clock.now() - 14 * 864e5), viewerId || 0];
-  const r = await pool().query(`SELECT u.id, u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo, u.headline,
-      (SELECT count(*)::int FROM follows f WHERE f.followee_id = u.id AND f.status = 'active') AS followers,
-      (SELECT count(*)::int FROM posts p WHERE p.user_id = u.id AND NOT p.removed AND p.visibility = 'public' AND p.created_at > $1) AS recent,
-      (SELECT count(*)::int FROM follows a JOIN follows b ON b.follower_id = a.followee_id WHERE a.follower_id = $2 AND a.status = 'active' AND b.followee_id = u.id AND b.status = 'active') AS via
-    FROM users u WHERE NOT u.is_banned AND NOT u.private_account AND u.id <> $2
-      AND u.id NOT IN (SELECT followee_id FROM follows WHERE follower_id = $2)
-    ORDER BY u.id DESC LIMIT 500`, params);
+  const me = viewerId || 0;
+  const r = await pool().query(`SELECT u.id, u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo, u.headline
+    FROM users u WHERE NOT u.is_banned AND NOT u.private_account AND u.id <> $1
+      AND u.id NOT IN (SELECT followee_id FROM follows WHERE follower_id = $1) ORDER BY u.id DESC LIMIT 500`, [me]);
+  if (!r.rows.length) return [];
+  const [fc, pc, via] = await Promise.all([
+    pool().query("SELECT followee_id AS id, count(*)::int AS n FROM follows WHERE status = 'active' GROUP BY followee_id"),
+    pool().query("SELECT user_id AS id, count(*)::int AS n FROM posts WHERE NOT removed AND visibility = 'public' AND created_at > $1 GROUP BY user_id", [new Date(clock.now() - 14 * 864e5)]),
+    pool().query(`SELECT b.followee_id AS id, count(*)::int AS n FROM follows a JOIN follows b ON b.follower_id = a.followee_id
+      WHERE a.follower_id = $1 AND a.status = 'active' AND b.status = 'active' GROUP BY b.followee_id`, [me])]);
+  const m = (q) => new Map(q.rows.map((x) => [x.id, x.n]));
+  const F = m(fc), P = m(pc), V = m(via);
   const blocked = new Set(await access.blockedIds(viewerId));
-  return r.rows.filter((x) => !blocked.has(x.id) && (x.recent > 0 || x.followers > 0))
+  return r.rows.map((x) => ({ ...x, followers: F.get(x.id) || 0, recent: P.get(x.id) || 0, via: V.get(x.id) || 0 }))
+    .filter((x) => !blocked.has(x.id) && (x.recent > 0 || x.followers > 0))
     .map((x) => ({ x, s: x.followers * 2 + x.recent * 3 + x.via * 5 }))
     .sort((a, b) => b.s - a.s || b.x.id - a.x.id).slice(0, limit)
     .map(({ x }) => ({ username: x.username, avatar: x.avatar, avatarUrl: db.avatarUrl(x.username, x.has_photo, x.avatar_ver), headline: x.headline || '',
