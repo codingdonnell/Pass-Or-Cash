@@ -269,3 +269,9 @@ video.pop-mirror { transform: scaleX(-1); }
 .soc-stat b { font-size: 18px; font-weight: 900; line-height: 1.1; }
 .soc-stat span { font-size: 11px; color: #c7b9b2; text-transform: uppercase; letter-spacing: .08em; }
 @media (prefers-reduced-motion: reduce) { .soc-sheet, .soc-toast, .soc-bell.ring { animation: none; } }
+/* Tablet widths: the bell joins a full header, so the account buttons tighten up to keep everything on one line. */
+@media (min-width: 768px) and (max-width: 1535.98px) {
+  #account-area { gap: 6px !important; }
+  #account-area > a, #account-area > button:not(.soc-bell) { padding-left: 10px !important; padding-right: 10px !important; }
+  .soc-bell { width: 34px; height: 34px; font-size: 16px; }
+}
