@@ -6,6 +6,8 @@ const { WebSocketServer } = require('ws');
 const db = require('./db');
 const stripePay = require('./stripe');
 const mailer = require('./mailer');
+const posts = require('./posts');
+const media = require('./media');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -14,10 +16,10 @@ const port = process.env.PORT || 3000;
 stripePay.mount(app, { db, notifyUser: (...a) => notifyUser(...a) });
 app.use(express.json());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
-for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset']) {
+for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js']);
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -51,6 +53,7 @@ const wrap = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
 };
 const needDb = (req, res, next) => (db.enabled ? next() : res.status(503).json({ error: 'Accounts are not set up yet.' }));
+const viewer = (req) => (db.enabled ? db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null);
 async function requireUser(req, res, next) {
   req.user = await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null);
   if (!req.user) return res.status(401).json({ error: 'Please log in.' });
@@ -73,10 +76,11 @@ app.post('/api/logout', needDb, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
-  const { id, username, tokens, earned, daily_ready, daily_next, member_status, stripe_customer_id, email } = req.user;
+  const { id, username, tokens, earned, reward_halves, daily_ready, daily_next, member_status, stripe_customer_id, email } = req.user;
   const pack15Left = stripePay.enabled
     ? Math.max(0, stripePay.PRICES.pack15DailyLimit - await stripePay.store.pack15CountLast24h(id)) : null;
-  res.json({ username, tokens, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
+  // tokens = total spendable balance (may end in .5); rewardTokens are spendable but never cash-out eligible.
+  res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id) }); // private: only ever sent to the account owner
 }));
@@ -156,48 +160,70 @@ function isOnline(userId) {
 app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
   const p = await db.getProfile(req.params.username);
   if (!p) return res.status(404).json({ error: 'No player with that username.' });
-  const me = await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null);
+  const me = await viewer(req);
+  const isMe = !!me && me.id === p.id;
   res.json({
     username: p.username, bio: p.bio, avatar: p.avatar, accent: p.accent, banner: p.banner, headline: p.headline,
-    joined: p.created_at, online: isOnline(p.id), isMe: !!me && me.id === p.id,
-    videos: p.videos.map((v) => ({ id: v.id, caption: v.caption, created_at: v.created_at }))
+    joined: p.created_at, online: isOnline(p.id), isMe,
+    // iAddedThem: they can see my locked posts. theyAddedMe: I can see their locked posts.
+    iAddedThem: !!me && !isMe && await posts.isFriend(me.id, p.id),
+    theyAddedMe: !!me && !isMe && await posts.isFriend(p.id, me.id),
+    posts: await posts.listForProfile(p.id, me ? me.id : null)
   });
 }));
-app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, accents: db.ACCENTS, banners: db.BANNERS, maxVideos: db.MAX_VIDEOS }));
+app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, accents: db.ACCENTS, banners: db.BANNERS, maxPosts: posts.MAX_POSTS, captionMax: posts.CAPTION_MAX }));
 app.post('/api/profile', needDb, requireUser, wrap(async (req, res) => {
   await db.updateProfile(req.user.id, req.body || {});
   res.json({ ok: true });
 }));
-app.post('/api/videos', needDb, requireUser, express.raw({ type: ['video/*'], limit: '16mb' }), wrap(async (req, res) => {
-  const id = await db.addVideo(req.user.id, req.headers['content-type'], req.body, decodeURIComponent(req.headers['x-caption'] || ''));
-  res.json({ id });
+// ---------- Posts (photos + videos), friends, reactions ----------
+// Upload: raw body (image/* or video/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked.
+async function handleUpload(req, res, visibility) {
+  if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
+  let caption = '';
+  try { caption = decodeURIComponent(req.headers['x-caption'] || ''); } catch { caption = String(req.headers['x-caption'] || ''); }
+  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility });
+  if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
+  res.json(r);
+}
+const rawMedia = express.raw({ type: ['image/*', 'video/*', 'application/octet-stream'], limit: '16mb' });
+app.post('/api/posts', needDb, requireUser, rawMedia, wrap(async (req, res) => handleUpload(req, res, String(req.headers['x-visibility'] || 'public'))));
+app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
+  const me = await viewer(req);
+  const r = await posts.getPostMedia(parseInt(req.params.id, 10) || 0, me ? me.id : null);
+  if (r.status === 403) return res.status(403).json({ error: 'Locked. Only friends the owner picked can see this post.' });
+  if (r.status !== 200) return res.status(404).end();
+  const p = r.post;
+  media.sendBytes(req, res, p.data, p.mime, p.visibility === 'public' ? 'public, max-age=3600' : 'private, no-store');
 }));
+app.delete('/api/posts/:id', needDb, requireUser, wrap(async (req, res) => {
+  res.json({ ok: true, ...(await posts.deletePost(req.user.id, parseInt(req.params.id, 10) || 0)) });
+}));
+app.post('/api/posts/:id/report', needDb, requireUser, wrap(async (req, res) => {
+  res.json({ ok: true, ...(await posts.reportPost(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reason)) });
+}));
+app.post('/api/posts/:id/react', needDb, requireUser, wrap(async (req, res) => {
+  // Members only while paid membership is on (stops free throwaway accounts from farming likes).
+  if (stripePay.enabled && req.user.member_status !== 'active') return res.status(403).json({ error: 'Join to like or dislike posts.' });
+  if (limited('react:' + req.user.id, 120, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  const r = await posts.react(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reaction ?? null);
+  notifyUser(r.posterId, { type: 'tokens-received' });
+  res.json({ reaction: r.reaction, likes: r.likes, dislikes: r.dislikes });
+}));
+app.get('/api/feed', needDb, wrap(async (req, res) => {
+  const me = await viewer(req);
+  res.json(await posts.feed(me ? me.id : null, req.query.before));
+}));
+app.get('/api/friends', needDb, requireUser, wrap(async (req, res) => res.json({ friends: await posts.listFriends(req.user.id) })));
+app.post('/api/friends', needDb, requireUser, wrap(async (req, res) => res.json(await posts.addFriend(req.user.id, req.body?.username))));
+app.delete('/api/friends/:username', needDb, requireUser, wrap(async (req, res) => res.json(await posts.removeFriend(req.user.id, req.params.username))));
+
+// Old clip URLs keep working: clips were moved into posts (public videos).
+app.post('/api/videos', needDb, requireUser, rawMedia, wrap(async (req, res) => handleUpload(req, res, 'public')));
 app.get('/api/videos/:id', needDb, wrap(async (req, res) => {
-  const v = await db.getVideo(parseInt(req.params.id, 10) || 0);
-  if (!v) return res.status(404).end();
-  const buf = v.data, total = buf.length;
-  res.setHeader('Content-Type', v.mime);
-  res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Cache-Control', 'public, max-age=86400');
-  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-  if (m) {
-    const start = m[1] ? parseInt(m[1], 10) : 0;
-    const end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
-    if (start >= total) return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
-    res.status(206).setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
-    res.setHeader('Content-Length', end - start + 1);
-    return res.end(buf.subarray(start, end + 1));
-  }
-  res.setHeader('Content-Length', total);
-  res.end(buf);
-}));
-app.delete('/api/videos/:id', needDb, requireUser, wrap(async (req, res) => {
-  await db.deleteVideo(req.user.id, parseInt(req.params.id, 10) || 0);
-  res.json({ ok: true });
-}));
-app.post('/api/videos/:id/report', needDb, requireUser, wrap(async (req, res) => {
-  await db.reportVideo(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reason);
-  res.json({ ok: true });
+  const id = await posts.postIdForLegacyVideo(parseInt(req.params.id, 10) || 0);
+  if (!id) return res.status(404).end();
+  res.redirect(301, `/api/posts/${id}/media`);
 }));
 app.get('/api/filters', wrap(async (req, res) => {
   const me = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;

@@ -12,6 +12,8 @@ window.POC = window.POC || {};
   POC.accounts = false;
   POC.me = null;
 
+  const fmt = (n) => { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); };
+  POC.fmtTokens = POC.fmtTokens || fmt;
   const show = (id) => $(id).classList.remove('hidden');
   const hide = (id) => $(id).classList.add('hidden');
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => hide(b.dataset.close)));
@@ -37,22 +39,29 @@ window.POC = window.POC || {};
     $('wallet-btn').classList.toggle('hidden', !logged);
     const mp = $('mypage-btn'); if (mp) { mp.classList.toggle('hidden', !logged); if (logged) mp.href = '/u/' + POC.me.username; }
     if (logged) POC.loadFilters?.();
-    if (logged) { $('hdr-user').textContent = '$' + POC.me.username; $('hdr-tokens').textContent = POC.me.tokens; }
+    if (logged) { $('hdr-user').textContent = '$' + POC.me.username; $('hdr-tokens').textContent = fmt(POC.me.tokens); }
   }
   function renderWallet() {
     if (!POC.me) return;
-    $('w-tokens').textContent = POC.me.tokens;
+    $('w-tokens').textContent = fmt(POC.me.tokens);
     $('w-earned').textContent = POC.me.earned;
+    let rw = $('w-reward');
+    if (!rw && $('w-earned')) {
+      rw = document.createElement('p');
+      rw.id = 'w-reward'; rw.className = 'text-sm text-emerald-100';
+      $('w-earned').parentElement.insertAdjacentElement('afterend', rw);
+    }
+    if (rw) rw.textContent = `Post rewards: ${fmt(POC.me.rewardTokens || 0)} tokens (spendable, not cash-out eligible)`;
     $('w-earned-usd').textContent = (POC.me.earned / 10).toFixed(2);
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 15 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.other ? (h.direction === 'in' ? 'from $' : 'to $') + h.other : '';
       const color = h.direction === 'in' ? 'text-emerald-400' : 'text-slate-300';
-      return `<li class="flex justify-between border-b border-dark-700 py-1"><span>${labels[h.kind] || h.kind} ${who}</span><span class="${color}">${sign}${h.amount}</span></li>`;
+      return `<li class="flex justify-between border-b border-dark-700 py-1"><span>${labels[h.kind] || h.kind} ${who}</span><span class="${color}">${sign}${fmt(h.amount)}</span></li>`;
     }).join('') || '<li class="text-slate-500">No activity yet.</li>';
   }
   POC.refresh = async () => {

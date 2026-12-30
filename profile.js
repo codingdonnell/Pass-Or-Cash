@@ -1,4 +1,4 @@
-// Pass or Cash: player pages (customizable profile, clips, Match button).
+// Pass or Cash: player pages (customizable profile, photo/video posts, friends, Match button).
 (() => {
   const $ = (id) => document.getElementById(id);
   const username = decodeURIComponent(location.pathname.split('/')[2] || '');
@@ -12,8 +12,9 @@
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  async function load() {
+  async function load(reload) {
     const res = await fetch('/api/profile/' + encodeURIComponent(username));
+    if (reload) { if (res.ok) { profile = await res.json(); renderClips(); } return; }
     $('p-loading').classList.add('hidden');
     if (!res.ok) { $('p-missing').classList.remove('hidden'); return; }
     profile = await res.json();
@@ -51,37 +52,37 @@
       match.disabled = !p.online;
       match.textContent = p.online ? `Match with $${p.username}` : 'Offline';
       match.title = p.online ? 'Start a video chat if they are looking for a match' : 'Match works when they are online';
+      const fb = $('p-friend');
+      fb.classList.remove('hidden');
+      fb.textContent = p.iAddedThem ? '✓ In my friends' : 'Add to my friends';
+      fb.title = p.iAddedThem ? `$${p.username} can see your locked posts. Click to remove.` : `Let $${p.username} see your locked posts`;
+      const note = $('p-friend-note');
+      note.classList.toggle('hidden', !p.theyAddedMe);
+      note.textContent = p.theyAddedMe ? `🔓 $${p.username} added you as a friend: you can see their locked posts.` : '';
     }
     renderClips();
   }
 
   function renderClips() {
     const grid = $('c-grid');
-    const vids = profile.videos || [];
-    $('c-empty').classList.toggle('hidden', vids.length > 0);
-    grid.innerHTML = vids.map((v) => `
-      <div class="rounded-2xl overflow-hidden border border-dark-700 bg-dark-800">
-        <video src="/api/videos/${v.id}" controls playsinline preload="metadata" class="w-full aspect-[9/12] object-cover bg-black"></video>
-        <div class="p-3 flex items-start justify-between gap-2">
-          <p class="text-sm text-slate-300">${esc(v.caption) || '&nbsp;'}</p>
-          ${profile.isMe
-            ? `<button data-del="${v.id}" class="text-xs text-rose-300 hover:text-rose-200 shrink-0">Delete</button>`
-            : `<button data-rep="${v.id}" class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`}
-        </div>
-      </div>`).join('');
-    grid.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('Delete this clip?')) return;
-      const r = await fetch('/api/videos/' + b.dataset.del, { method: 'DELETE' });
-      if (r.ok) { profile.videos = profile.videos.filter((v) => String(v.id) !== b.dataset.del); renderClips(); }
-    }));
-    grid.querySelectorAll('[data-rep]').forEach((b) => b.addEventListener('click', async () => {
-      if (!window.POC?.me) { POC.openAuth?.('login'); return; }
-      const reason = prompt('Why are you reporting this clip? (nudity, harassment, underage, spam, other)');
-      if (reason === null) return;
-      const r = await fetch(`/api/videos/${b.dataset.rep}/report`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
-      b.textContent = r.ok ? 'Reported' : 'Try again'; b.disabled = r.ok;
-    }));
+    const posts = profile.posts || [];
+    $('c-empty').classList.toggle('hidden', posts.length > 0);
+    grid.innerHTML = posts.map((x) => POC.postCard(x)).join('');
+    POC.bindPosts(grid, posts, renderClips);
   }
+
+  // ----- Friends (who can see my locked posts) -----
+  $('p-friend').addEventListener('click', async () => {
+    if (!window.POC?.me) { POC.openAuth?.('login'); return; }
+    const adding = !profile.iAddedThem;
+    const r = adding
+      ? await fetch('/api/friends', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: profile.username }) })
+      : await fetch('/api/friends/' + encodeURIComponent(profile.username), { method: 'DELETE' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(d.error || 'Could not update friends.'); return; }
+    profile.iAddedThem = adding;
+    render();
+  });
 
   // ----- Match + send tokens -----
   $('p-match').addEventListener('click', () => {
@@ -132,9 +133,32 @@
     setTimeout(() => { $('e-msg').textContent = ''; }, 2500);
   });
 
-  // ----- Post a clip -----
-  let camStream = null, recorder = null, chunks = [], clip = null, recTimer = null;
+  // ----- New post (photo or video) -----
+  let camStream = null, recorder = null, chunks = [], clip = null, photo = null, recTimer = null, mode = 'photo';
+  const PHOTO_MAX = 5 * 1024 * 1024, VIDEO_MAX = 15 * 1024 * 1024;
   $('c-new').addEventListener('click', () => $('c-composer').classList.toggle('hidden'));
+  function stopCam() { if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } $('c-rec').disabled = true; }
+  function setMode(m) {
+    mode = m;
+    $('c-photo-box').classList.toggle('hidden', m !== 'photo');
+    $('c-video-box').classList.toggle('hidden', m !== 'video');
+    $('c-mode-photo').className = 'px-4 py-2 rounded-lg font-semibold ' + (m === 'photo' ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
+    $('c-mode-video').className = 'px-4 py-2 rounded-lg font-semibold ' + (m === 'video' ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
+    if (m === 'photo') stopCam();
+    $('c-post').disabled = !(m === 'photo' ? photo : clip);
+  }
+  $('c-mode-photo').addEventListener('click', () => setMode('photo'));
+  $('c-mode-video').addEventListener('click', () => setMode('video'));
+  $('c-photo-file').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type)) { msg('Pick a JPEG, PNG, WebP or GIF photo.', false); return; }
+    if (f.size > PHOTO_MAX) { msg('That photo is over 5 MB.', false); return; }
+    photo = f; msg('', true);
+    const img = $('c-photo-preview'); img.src = URL.createObjectURL(f); img.classList.remove('hidden');
+    $('c-photo-hint').classList.add('hidden');
+    $('c-post').disabled = false;
+  });
   $('c-cam').addEventListener('click', async () => {
     try {
       camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 720 }, height: { ideal: 960 } }, audio: true });
@@ -174,28 +198,35 @@
   $('c-file').addEventListener('change', (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    if (f.size > 15 * 1024 * 1024) { msg('That file is over 15 MB. Trim it to about 60 seconds.', false); return; }
+    if (f.size > VIDEO_MAX) { msg('That file is over 15 MB. Trim it to about 60 seconds.', false); return; }
+    const probe = document.createElement('video');
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => { if (probe.duration > 61) msg('Videos can be up to 60 seconds. Trim it first.', false); };
+    probe.src = URL.createObjectURL(f);
     clip = f;
     const pv = $('c-preview'); pv.srcObject = null; pv.src = URL.createObjectURL(f); pv.muted = false; pv.controls = true;
     $('c-post').disabled = false;
   });
   function msg(text, ok) { const el = $('c-msg'); el.textContent = text; el.className = 'text-sm ' + (ok ? 'text-emerald-400' : 'text-rose-400'); }
   $('c-post').addEventListener('click', async () => {
-    if (!clip) return;
+    const file = mode === 'photo' ? photo : clip;
+    if (!file) return;
+    const visibility = document.querySelector('input[name="c-vis"]:checked')?.value || 'public';
     $('c-post').disabled = true; msg('Uploading...', true);
-    const r = await fetch('/api/videos', {
+    const r = await fetch('/api/posts', {
       method: 'POST',
-      headers: { 'Content-Type': clip.type || 'video/webm', 'X-Caption': encodeURIComponent($('c-caption').value) },
-      body: clip
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Caption': encodeURIComponent($('c-caption').value), 'X-Visibility': visibility },
+      body: file
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { msg(d.error || 'Upload failed.', false); $('c-post').disabled = false; return; }
-    msg('Posted!', true);
-    profile.videos.unshift({ id: d.id, caption: $('c-caption').value, created_at: new Date().toISOString() });
-    $('c-caption').value = ''; clip = null;
-    if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
-    $('c-preview').src = ''; $('c-rec').disabled = true;
-    renderClips();
+    msg(d.reward ? `Posted! +${POC.fmtTokens(d.reward)} token` : ('Posted!' + (d.rewardNote ? ' ' + d.rewardNote : '')), true);
+    await load(true);
+    $('c-caption').value = ''; clip = null; photo = null;
+    stopCam();
+    $('c-preview').src = ''; $('c-photo-preview').classList.add('hidden'); $('c-photo-hint').classList.remove('hidden');
+    $('c-photo-file').value = ''; $('c-file').value = '';
+    POC.refresh?.();
   });
 
   load();

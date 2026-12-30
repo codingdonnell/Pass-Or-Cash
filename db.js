@@ -7,6 +7,9 @@ const SIGNUP_BONUS = 0; // creating an account is free and gives no tokens; toke
 const JOIN_TOKENS = 50; // credited after the $20 join payment (not cash-out eligible)
 const MIN_CASHOUT = 200; // tokens ($20)
 const DAILY_BONUS = 15;
+// Post / reaction rewards are kept in HALF-token units in users.reward_halves (1 = 0.5 token).
+// Reward tokens are spendable (tips, transfers, filters) but NEVER cash-out eligible, so they
+// live apart from users.tokens / users.earned and never touch purchased or earned balances.
 
 const enabled = !!process.env.DATABASE_URL;
 const pool = enabled
@@ -107,8 +110,66 @@ async function init() {
       name TEXT PRIMARY KEY,
       ran_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS reward_halves INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE ledger ADD COLUMN IF NOT EXISTS halves INTEGER;
+    CREATE TABLE IF NOT EXISTS posts (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      caption TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'public',
+      reports INTEGER NOT NULL DEFAULT 0,
+      removed BOOLEAN NOT NULL DEFAULT FALSE,
+      reward_halves INTEGER NOT NULL DEFAULT 0,
+      like_count INTEGER NOT NULL DEFAULT 0,
+      dislike_count INTEGER NOT NULL DEFAULT 0,
+      legacy_video_id INTEGER UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS posts_user_idx ON posts (user_id);
+    CREATE TABLE IF NOT EXISTS friends (
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      friend_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (owner_id, friend_id)
+    );
+    CREATE TABLE IF NOT EXISTS post_reactions (
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reaction TEXT,
+      applied_halves INTEGER NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (post_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS post_reports (
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      reporter INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (post_id, reporter)
+    );
   `);
   await grandfatherMembers();
+  await migrateVideosToPosts();
+}
+
+// Every boot: move any rows left in the old clips table into posts (public video posts, no reward),
+// then empty it so the bytes are not stored twice. Runs in one transaction, so nothing is lost.
+async function migrateVideosToPosts() {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const r = await client.query(
+      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, reports, removed, legacy_video_id, created_at)
+       SELECT user_id, 'video', caption, mime, size, data, 'public', reports, removed, id, created_at FROM videos
+       WHERE id NOT IN (SELECT legacy_video_id FROM posts WHERE legacy_video_id IS NOT NULL)`);
+    await client.query('TRUNCATE videos'); // frees the old clips' disk space right away (transactional in Postgres)
+    await client.query('COMMIT');
+    return r.rowCount || 0;
+  } catch (e) { await client.query('ROLLBACK'); console.error('clip migration failed:', e.message); return -1; }
+  finally { client.release(); }
 }
 
 // One-time: everyone who signed up before paid membership existed is grandfathered in as an active member.
@@ -179,7 +240,7 @@ async function logout(token) { if (token) await pool.query('DELETE FROM sessions
 async function userFromToken(token) {
   if (!enabled || !token) return null;
   const r = await pool.query(
-    `SELECT u.id, u.username, u.tokens, u.earned, u.is_banned, u.avatar, u.member_status, u.stripe_customer_id, u.email,
+    `SELECT u.id, u.username, u.tokens, u.earned, u.reward_halves, u.is_banned, u.avatar, u.member_status, u.stripe_customer_id, u.email,
             (u.last_daily IS NULL OR u.last_daily < now() - interval '24 hours') AS daily_ready,
             u.last_daily + interval '24 hours' AS daily_next FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.created_at > now() - interval '30 days'`, [token]);
@@ -189,7 +250,7 @@ async function userFromToken(token) {
 
 async function history(userId) {
   const r = await pool.query(
-    `SELECT l.kind, l.amount, l.fee, l.net, l.created_at,
+    `SELECT l.kind, l.amount, l.fee, l.net, l.halves, l.created_at,
             fu.username AS from_name, tu.username AS to_name, l.from_user, l.to_user
      FROM ledger l LEFT JOIN users fu ON fu.id = l.from_user LEFT JOIN users tu ON tu.id = l.to_user
      WHERE l.from_user = $1 OR l.to_user = $1 ORDER BY l.id DESC LIMIT 25`, [userId]);
@@ -197,11 +258,14 @@ async function history(userId) {
     kind: x.kind, created_at: x.created_at,
     direction: x.from_user === userId ? 'out' : 'in',
     other: x.from_user === userId ? x.to_name : x.from_name,
-    amount: x.from_user === userId ? x.amount : x.net, fee: x.fee
+    amount: x.halves != null ? x.halves / 2 : (x.from_user === userId ? x.amount : x.net), fee: x.fee
   }));
 }
 
 // Move tokens between players. Sender pays `amount`; receiver gets amount minus 20% fee.
+// The sender's regular tokens are used first, then whole reward tokens. Whatever part of the net was
+// paid from reward tokens (after the fee, which comes out of the reward part first) lands in the
+// receiver's reward balance, so promotional rewards can never be turned into cash-out eligible tokens.
 async function transfer(fromId, toId, amount, kind = 'transfer') {
   amount = Number.parseInt(amount, 10);
   if (!Number.isInteger(amount) || amount < 5 || amount > 100000) throw new Error('Send between 5 and 100,000 tokens.');
@@ -211,18 +275,25 @@ async function transfer(fromId, toId, amount, kind = 'transfer') {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const rows = (await client.query('SELECT id, tokens, is_banned FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [fromId, toId])).rows;
+    const rows = (await client.query('SELECT id, tokens, reward_halves, is_banned FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [fromId, toId])).rows;
     const from = rows.find((r) => r.id === fromId), to = rows.find((r) => r.id === toId);
     if (!to || to.is_banned) throw new Error('That player is not available.');
-    if (!from || from.tokens < amount) throw new Error('Not enough tokens.');
-    await client.query('UPDATE users SET tokens = tokens - $1::int WHERE id = $2', [amount, fromId]);
-    await client.query('UPDATE users SET tokens = tokens + $1::int, earned = earned + $1::int WHERE id = $2', [net, toId]);
+    if (!from || spendable(from) < amount) throw new Error('Not enough tokens.');
+    const fromTokens = Math.min(from.tokens, amount), fromReward = amount - fromTokens;
+    const rewardNet = Math.max(0, fromReward - fee), cashNet = net - rewardNet;
+    await client.query('UPDATE users SET tokens = tokens - $1::int, reward_halves = reward_halves - $2::int WHERE id = $3', [fromTokens, fromReward * 2, fromId]);
+    await client.query('UPDATE users SET tokens = tokens + $1::int, earned = earned + $1::int, reward_halves = reward_halves + $2::int WHERE id = $3', [cashNet, rewardNet * 2, toId]);
     await client.query('INSERT INTO ledger (kind, from_user, to_user, amount, fee, net) VALUES ($1, $2, $3, $4, $5, $6)',
       [kind, fromId, toId, amount, fee, net]);
     await client.query('COMMIT');
-    return { amount, fee, net };
+    return { amount, fee, net, rewardNet };
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
+
+// Whole tokens a user can spend: regular tokens plus whole reward tokens (a lone half stays put).
+function spendable(u) { return u.tokens + Math.floor((u.reward_halves || 0) / 2); }
+// Total balance for display, e.g. 12.5
+function balanceOf(u) { return u.tokens + (u.reward_halves || 0) / 2; }
 
 async function userIdByName(username) {
   const r = await pool.query('SELECT id FROM users WHERE lower(username) = lower($1)', [username || '']);
@@ -265,8 +336,6 @@ async function claimDaily(userId) {
 const AVATARS = ['🦊','🐸','🐼','🐙','🦄','🐯','🐺','🦁','🐵','🐲','👽','🤖','😎','🔥','💎','🌙'];
 const ACCENTS = ['pink','cyan','gold','green','violet','red'];
 const BANNERS = ['sunset','ocean','neon','forest','galaxy','fire'];
-const MAX_VIDEOS = 6;
-const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
 
 async function getProfile(username) {
   const r = await pool.query(
@@ -274,9 +343,7 @@ async function getProfile(username) {
      WHERE lower(username) = lower($1) AND NOT is_banned`, [username || '']);
   const u = r.rows[0];
   if (!u) return null;
-  const v = await pool.query(
-    'SELECT id, caption, mime, created_at FROM videos WHERE user_id = $1 AND NOT removed ORDER BY id DESC', [u.id]);
-  return { ...u, videos: v.rows };
+  return u;
 }
 
 async function updateProfile(userId, p) {
@@ -287,34 +354,6 @@ async function updateProfile(userId, p) {
   const banner = BANNERS.includes(p.banner) ? p.banner : BANNERS[0];
   await pool.query('UPDATE users SET bio=$1, headline=$2, avatar=$3, accent=$4, banner=$5 WHERE id=$6',
     [bio, headline, avatar, accent, banner, userId]);
-}
-
-async function addVideo(userId, mime, buf, caption) {
-  if (!/^video\/(webm|mp4|quicktime)/.test(mime || '')) throw new Error('Upload a WebM, MP4 or MOV video.');
-  if (!buf || !buf.length) throw new Error('Empty video.');
-  if (buf.length > MAX_VIDEO_BYTES) throw new Error('Clips must be under 15 MB (about 60 seconds).');
-  const n = (await pool.query('SELECT count(*)::int AS n FROM videos WHERE user_id=$1 AND NOT removed', [userId])).rows[0].n;
-  if (n >= MAX_VIDEOS) throw new Error(`You can post up to ${MAX_VIDEOS} clips during the beta. Delete one first.`);
-  const r = await pool.query('INSERT INTO videos (user_id, caption, mime, size, data) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-    [userId, String(caption || '').slice(0, 140), mime.split(';')[0], buf.length, buf]);
-  return r.rows[0].id;
-}
-
-async function getVideo(id) {
-  const r = await pool.query('SELECT mime, data FROM videos WHERE id=$1 AND NOT removed', [id]);
-  return r.rows[0] || null;
-}
-
-async function deleteVideo(userId, id) {
-  const r = await pool.query('DELETE FROM videos WHERE id=$1 AND user_id=$2', [id, userId]);
-  if (!r.rowCount) throw new Error('Clip not found.');
-}
-
-async function reportVideo(reporterId, id, reason) {
-  const r = await pool.query('UPDATE videos SET reports = reports + 1, removed = (reports + 1 >= 3) WHERE id=$1 RETURNING user_id', [id]);
-  if (!r.rows.length) throw new Error('Clip not found.');
-  await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1,$2,$3)',
-    [reporterId, r.rows[0].user_id, `video ${id}: ${String(reason || '').slice(0, 180)}`]);
 }
 
 // ---------- Filters (bought with tokens; tokens go to the platform) ----------
@@ -337,10 +376,13 @@ async function buyFilter(userId, key) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const u = (await client.query('SELECT tokens, filters FROM users WHERE id=$1 FOR UPDATE', [userId])).rows[0];
+    const u = (await client.query('SELECT tokens, reward_halves, filters FROM users WHERE id=$1 FOR UPDATE', [userId])).rows[0];
     if ((u.filters || []).includes(key) || f.price === 0) throw new Error('You already have this filter.');
-    if (u.tokens < f.price) throw new Error('Not enough tokens.');
-    await client.query('UPDATE users SET tokens = tokens - $1::int, filters = array_append(filters, $2) WHERE id=$3', [f.price, key, userId]);
+    if (spendable(u) < f.price) throw new Error('Not enough tokens.');
+    // Platform purchases use promotional reward tokens first, then regular tokens.
+    const fromReward = Math.min(Math.floor((u.reward_halves || 0) / 2), f.price);
+    await client.query('UPDATE users SET tokens = tokens - $1::int, reward_halves = reward_halves - $2::int, filters = array_append(filters, $3) WHERE id=$4',
+      [f.price - fromReward, fromReward * 2, key, userId]);
     await client.query("INSERT INTO ledger (kind, from_user, amount, net) VALUES ('filter_purchase', $1, $2, $2)", [userId, f.price]);
     await client.query('COMMIT');
     return { key, price: f.price };
@@ -496,4 +538,4 @@ async function logReport(reporter, reported, reason) {
 module.exports = { enabled, pool, init, grandfatherMembers,
   changePassword, verifyPassword, setEmail, createPasswordReset, resetPasswordWithToken, generateRecoveryCodes,
   recoveryCodesLeft, resetPasswordWithRecoveryCode, RESET_TTL_MINUTES, RESETS_PER_HOUR, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
-  requestCashout, claimDaily, getProfile, updateProfile, addVideo, getVideo, deleteVideo, reportVideo, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, MAX_VIDEOS, logReport, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };
+  requestCashout, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

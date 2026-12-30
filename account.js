@@ -83,7 +83,34 @@ window.POC = window.POC || {};
         <p class="text-sm text-slate-400">${me.recoveryCodesLeft ? `${me.recoveryCodesLeft} unused code${me.recoveryCodesLeft === 1 ? '' : 's'} left. Making new codes replaces the old ones.` : 'No recovery codes yet. They let you reset your password without email.'}</p>
         <input id="st-codes-pw" type="password" autocomplete="current-password" placeholder="Current password" class="${input}" required>
         <button class="${btn}">${me.recoveryCodesLeft ? 'Make new codes' : 'Get recovery codes'}</button><p id="st-codes-msg" class="text-sm"></p>
-      </form>`);
+      </form>
+      <div class="space-y-2 border-t border-dark-700 pt-4">
+        <p class="font-semibold">Friends <span class="text-xs font-normal text-slate-400">(only these players can see your 🔒 locked posts)</span></p>
+        <form id="st-fr-form" class="flex gap-2"><input id="st-fr-name" placeholder="$username" class="${input}" required><button class="px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg">Add</button></form>
+        <p id="st-fr-msg" class="text-sm"></p>
+        <ul id="st-fr-list" class="space-y-1 text-sm max-h-48 overflow-y-auto"><li class="text-slate-500">Loading...</li></ul>
+      </div>`);
+    const frList = m.querySelector('#st-fr-list'), frMsg = m.querySelector('#st-fr-msg');
+    async function loadFriends() {
+      const r = await fetch('/api/friends'); const d = await r.json().catch(() => ({ friends: [] }));
+      frList.innerHTML = (d.friends || []).map((f) => `<li class="flex items-center justify-between bg-dark-900 rounded-lg px-3 py-1.5">
+        <a href="/u/${encodeURIComponent(f.username)}" class="hover:underline">${esc(f.avatar)} $${esc(f.username)}</a>
+        <button data-unfriend="${esc(f.username)}" class="text-xs text-rose-300 hover:text-rose-200">Remove</button></li>`).join('')
+        || '<li class="text-slate-500">No friends yet. Add someone here or with "Add to my friends" on their page.</li>';
+      frList.querySelectorAll('[data-unfriend]').forEach((b) => b.addEventListener('click', async () => {
+        const r2 = await fetch('/api/friends/' + encodeURIComponent(b.dataset.unfriend), { method: 'DELETE' });
+        if (r2.ok) { say(frMsg, `Removed $${b.dataset.unfriend}. They can no longer see your locked posts.`, true); loadFriends(); }
+      }));
+    }
+    loadFriends();
+    m.querySelector('#st-fr-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await post('/api/friends', { username: m.querySelector('#st-fr-name').value });
+        say(frMsg, r.added ? `Added $${r.username}. They can see your locked posts.` : `$${r.username} is already a friend.`, true);
+        m.querySelector('#st-fr-name').value = ''; loadFriends();
+      } catch (err) { say(frMsg, err.message, false); }
+    });
     m.querySelector('#st-email-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try { const r = await post('/api/account/email', { email: m.querySelector('#st-email').value }); say(m.querySelector('#st-email-msg'), r.email ? 'Email saved.' : 'Email removed.', true); POC.refresh?.(); }
