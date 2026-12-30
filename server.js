@@ -7,6 +7,7 @@ const db = require('./db');
 const stripePay = require('./stripe');
 const mailer = require('./mailer');
 const posts = require('./posts');
+const profileLinks = require('./profile-links');
 const media = require('./media');
 const challenges = require('./challenges');
 const rooms = require('./rooms');
@@ -106,6 +107,8 @@ function setSession(res, token) {
 const wrap = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
 };
+// Like wrap, but keeps the error's own status (404, 409, 429...).
+const postWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
 const needDb = (req, res, next) => (db.enabled ? next() : res.status(503).json({ error: 'Accounts are not set up yet.' }));
 const viewer = (req) => (db.enabled ? db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null);
 async function requireUser(req, res, next) {
@@ -265,6 +268,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
     friends: await posts.listFriends(p.id),
     friendRequests: isMe ? await posts.incomingRequestCount(p.id) : undefined,
     referral: isMe ? await referrals.stats(p.id, p.username) : undefined, // private: only on your own page
+    links: await profileLinks.get(p.id), // social / website / custom links, always https (profile-links.js)
     posts: await posts.listForProfile(p.id, me ? me.id : null, { admin: challenges.isAdmin(me) })
   });
 }));
@@ -272,6 +276,22 @@ app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, ac
 app.post('/api/profile', needDb, requireUser, wrap(async (req, res) => {
   await db.updateProfile(req.user.id, req.body || {});
   res.json({ ok: true });
+}));
+// Profile links: free and paid members. Body { links: [{ type, url, label }] }; an empty url removes that link.
+app.put('/api/profile/links', needDb, requireUser, postWrap(async (req, res) => {
+  if (limited('links:' + req.user.id, 30, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many changes. Try again later.' });
+  res.json({ ok: true, links: await profileLinks.set(req.user.id, req.body?.links) });
+}));
+app.get('/api/profile-links/options', (req, res) => res.json({ platforms: Object.fromEntries(Object.entries(profileLinks.PLATFORMS).map(([k, v]) => [k, v.name])),
+  max: profileLinks.MAX_LINKS, maxCustom: profileLinks.MAX_CUSTOM, labelMax: profileLinks.LABEL_MAX }));
+// Report a player's page (its links, bio, photo, headline). One report per reporter per page per 24 hours.
+app.post('/api/profile/:username/report', needDb, requireUser, postWrap(async (req, res) => {
+  if (limited('profile-report:' + req.user.id, 20, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  const id = await db.userIdByName(String(req.params.username || '').replace(/^\$/, '').trim());
+  if (!id) return res.status(404).json({ error: 'No player with that username.' });
+  const r = await profileLinks.report(req.user.id, id, req.body?.reason);
+  console.log(JSON.stringify({ event: 'profile-report', at: new Date().toISOString(), reporter: req.user.id, reported: id }));
+  res.json({ ok: true, ...r });
 }));
 // Profile photo: JPEG, PNG or WebP up to 2 MB (the page shrinks it first). Metadata is stripped before storing.
 const rawAvatar = express.raw({ type: ['image/*', 'application/octet-stream'], limit: '3mb' });
@@ -297,7 +317,6 @@ app.get('/api/avatar/:username', needDb, wrap(async (req, res) => {
 // Upload: raw body (image/*, video/* or audio/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked | private | key.
 // Music: X-Post-Type: music, X-Title (URI-encoded, required), X-Music-Rights: yes (poster owns or has the rights).
 // Pay-to-unlock: X-Price (5-1000 tokens; paid members only) and X-Content-Confirm: yes (no nudity/sexual content, owns it).
-const postWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
 const hdr = (req, name) => { const v = req.headers[name] || ''; try { return decodeURIComponent(v); } catch { return String(v); } };
 async function handleUpload(req, res, visibility) {
   if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
@@ -564,6 +583,18 @@ const adminTarget = async (req) => {
 const shapeBan = (u) => ({ username: u.username, banned: u.is_banned, permanent: u.ban_permanent, reason: u.ban_reason, bannedAt: u.banned_at,
   tokens: u.tokens, earned: u.earned, rewardTokens: (u.reward_halves || 0) / 2, memberStatus: u.member_status });
 const adminWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
+// Admin: a player's links and profile reports; clear all their links.
+app.get('/api/admin/users/:username/links', needDb, requireAdmin, adminWrap(async (req, res) => {
+  const id = await adminTarget(req);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ links: await profileLinks.get(id), reports: await profileLinks.reportsFor(id) });
+}));
+app.post('/api/admin/users/:username/clear-links', needDb, requireAdmin, adminWrap(async (req, res) => {
+  const id = await adminTarget(req);
+  const r = await profileLinks.clear(id);
+  console.log(JSON.stringify({ event: 'admin-clear-links', at: new Date().toISOString(), admin: req.user.id, user: id, cleared: r.cleared }));
+  res.json({ ok: true, ...r, links: [] });
+}));
 app.get('/api/admin/users/:username', needDb, requireAdmin, adminWrap(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json(shapeBan(await bans.status(await adminTarget(req))));

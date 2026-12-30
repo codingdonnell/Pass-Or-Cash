@@ -57,6 +57,13 @@
     </div>
     <p id="msg" class="status"></p>
   </div>
+  <div id="links-card" class="card" hidden>
+    <h2>Profile links</h2>
+    <div id="links-list" class="status"></div>
+    <div class="row"><button id="links-clear" class="ban small" type="button">Clear all links</button></div>
+    <div id="links-reports" class="status muted"></div>
+    <p id="links-msg" class="status"></p>
+  </div>
 
   <h1 id="shop" style="margin-top:40px">Shop</h1>
   <p class="muted">Approve new categories, review reported listings and sellers. Trusted sellers can hand off orders without tracking when the buyer also trusts them. Suspending selling hides all their listings, blocks new ones and holds their payouts.</p>
@@ -115,7 +122,24 @@
       <span class="muted">Membership: ${esc(u.memberStatus)} · Tokens: ${u.tokens} (earned ${u.earned}) + ${u.rewardTokens} reward</span>`;
     $('permanent').checked = !!u.permanent;
     $('reason').value = u.reason || '';
+    loadLinks(u.username);
   }
+  // Profile links: shown as plain text (never as clickable links here) with the player's page reports.
+  async function loadLinks(username) {
+    $('links-msg').textContent = '';
+    try {
+      const d = await api('GET', `/api/admin/users/${encodeURIComponent(username)}/links`);
+      $('links-card').hidden = false;
+      $('links-list').innerHTML = d.links.map((l) => `<div class="item clip"><b>${esc(l.label)}</b> <span class="pill">${esc(l.type)}</span><br><span class="muted">${esc(l.url)}</span></div>`).join('') || '<span class="muted">No links.</span>';
+      $('links-clear').hidden = !d.links.length;
+      $('links-reports').innerHTML = d.reports.length ? '<b>Page reports</b>' + d.reports.map((r) => `<div class="item clip">$${esc(r.by || '?')} · ${esc(new Date(r.at).toLocaleString())}<br>${esc(r.reason)}</div>`).join('') : 'No page reports.';
+    } catch (err) { $('links-card').hidden = false; $('links-list').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  }
+  $('links-clear').addEventListener('click', async () => {
+    if (!current || !confirm(`Remove all of $${current.username}'s profile links?`)) return;
+    try { const r = await api('POST', `/api/admin/users/${encodeURIComponent(current.username)}/clear-links`); await loadLinks(current.username); $('links-msg').innerHTML = `<span class="ok">Cleared ${r.cleared} link${r.cleared === 1 ? '' : 's'}.</span>`; }
+    catch (err) { $('links-msg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  });
   $('find').addEventListener('submit', async (e) => {
     e.preventDefault(); $('msg').textContent = '';
     try { show(await api('GET', `/api/admin/users/${encodeURIComponent(name())}`)); }

@@ -82,11 +82,55 @@ function POC_setAvatar(el, p) {
       note.classList.toggle('hidden', !oneWay);
       note.textContent = oneWay ? `🔓 $${p.username} lets you see their locked posts.` : '';
     }
+    renderLinks();
+    $('p-report').classList.toggle('hidden', !!p.isMe);
     renderFriends();
     if (p.isMe) loadRequests();
     renderInvite();
     renderClips();
   }
+
+  // ----- Links (social, website, custom) -----
+  const LINK_TYPES = [['instagram', 'Instagram', '📸', '#e1306c'], ['tiktok', 'TikTok', '🎵', '#111'], ['youtube', 'YouTube', '▶', '#ff0000'], ['x', 'X', '𝕏', '#000'],
+    ['facebook', 'Facebook', 'f', '#1877f2'], ['snapchat', 'Snapchat', '👻', '#fffc00'], ['twitch', 'Twitch', '🎮', '#9146ff'], ['soundcloud', 'SoundCloud', '☁', '#ff5500'],
+    ['spotify', 'Spotify', '🎧', '#1db954'], ['website', 'Website', '🌐', '#4f46e5'], ['custom', 'Link', '🔗', '#47305e']];
+  const LT = Object.fromEntries(LINK_TYPES.map(([k, name, icon, color]) => [k, { name, icon, color }]));
+  function renderLinks() {
+    const box = $('p-links');
+    // Only https links are ever drawn (the server already refuses anything else).
+    const links = (profile.links || []).filter((l) => /^https:\/\//i.test(l.url) && LT[l.type]);
+    box.classList.toggle('hidden', !links.length);
+    box.innerHTML = links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="nofollow noopener noreferrer" title="${esc(l.label)}" aria-label="${esc(l.label)}"
+      class="inline-flex items-center gap-2 pl-1 pr-3 py-1 rounded-full bg-dark-900 border border-dark-700 hover:border-slate-400 text-sm">
+      <span class="w-7 h-7 rounded-full grid place-items-center font-bold text-white" style="background:${LT[l.type].color}${l.type === 'snapchat' ? ';color:#000' : ''}">${LT[l.type].icon}</span><span class="max-w-[10rem] truncate">${esc(l.label)}</span></a>`).join('');
+  }
+  function drawLinkEditor() {
+    const have = profile.links || [];
+    const by = (t) => have.find((l) => l.type === t);
+    const customs = have.filter((l) => l.type === 'custom');
+    const row = (t, l, i) => `<div class="flex gap-2 items-center" data-link="${t}"><span class="w-8 h-8 shrink-0 rounded-full grid place-items-center text-white font-bold" style="background:${LT[t].color}${t === 'snapchat' ? ';color:#000' : ''}" aria-hidden="true">${LT[t].icon}</span>
+      ${t === 'custom' ? `<input data-l-label maxlength="30" value="${esc(l?.label || '')}" placeholder="Name (e.g. Merch)" aria-label="Custom link ${i} name" class="w-24 sm:w-32 shrink-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm">` : ''}
+      <input data-l-url maxlength="300" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(l?.url || '')}" aria-label="${t === 'custom' ? `Custom link ${i}` : LT[t].name}"
+        placeholder="${t === 'website' ? 'yoursite.com' : t === 'custom' ? 'https://…' : t === 'spotify' ? 'open.spotify.com/artist/…' : `${LT[t].name} @handle or link`}" class="flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm"></div>`;
+    $('e-links').innerHTML = LINK_TYPES.filter(([t]) => t !== 'custom').map(([t]) => row(t, by(t))).join('') + row('custom', customs[0], 1) + row('custom', customs[1], 2);
+    $('e-links-msg').textContent = '';
+  }
+  async function saveLinks() {
+    const links = [...$('e-links').querySelectorAll('[data-link]')].map((r) => ({ type: r.dataset.link, url: r.querySelector('[data-l-url]').value.trim(), label: r.querySelector('[data-l-label]')?.value.trim() || '' }))
+      .filter((l) => l.url);
+    if (links.length > 10) { $('e-links-msg').textContent = 'You can show up to 10 links.'; return false; }
+    const r = await fetch('/api/profile/links', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ links }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { $('e-links-msg').textContent = d.error || 'Could not save your links.'; return false; }
+    profile.links = d.links; $('e-links-msg').textContent = ''; drawLinkEditor(); return true;
+  }
+  $('p-report').addEventListener('click', async () => {
+    if (!window.POC?.me) { POC.openAuth?.('login'); return; }
+    const reason = prompt(`Why are you reporting $${profile.username}'s page? (bad links, scam, nudity, harassment, impersonation, other)`);
+    if (reason === null) return;
+    const r = await fetch(`/api/profile/${encodeURIComponent(profile.username)}/report`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
+    $('p-report').textContent = r.ok ? 'Reported' : 'Try again'; $('p-report').disabled = r.ok;
+  });
 
   // Own page only: invite link + referral stats (the API sends them only to the owner).
   function renderInvite() {
@@ -221,6 +265,7 @@ function POC_setAvatar(el, p) {
     $('e-headline').value = profile.headline || '';
     $('e-bio').value = profile.bio || '';
     drawPickers();
+    drawLinkEditor();
   });
   const SW = { pink: '#ff6fb5', cyan: '#57d8ff', gold: '#ffcf64', green: '#72e6a5', violet: '#a78bfa', red: '#f87171' };
   function drawPickers() {
@@ -272,8 +317,9 @@ function POC_setAvatar(el, p) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { $('e-msg').textContent = d.error || 'Could not save.'; return; }
     Object.assign(profile, body);
+    const linksOk = await saveLinks();
     render();
-    $('e-msg').textContent = 'Saved!';
+    $('e-msg').textContent = linksOk ? 'Saved!' : 'Saved, except your links (see above).';
     setTimeout(() => { $('e-msg').textContent = ''; }, 2500);
   });
 

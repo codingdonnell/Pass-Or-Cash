@@ -336,6 +336,7 @@ async function init() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_at TIMESTAMPTZ;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by INTEGER;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS links TEXT NOT NULL DEFAULT '[]'; -- profile links (profile-links.js), JSON array
     ALTER TABLE ledger ADD COLUMN IF NOT EXISTS ref_user INTEGER;
     CREATE TABLE IF NOT EXISTS referral_rewards (
       new_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
