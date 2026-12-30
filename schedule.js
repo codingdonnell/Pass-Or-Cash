@@ -23,8 +23,8 @@ const shapeUser = (x) => ({ username: x.username, avatar: x.avatar, avatarUrl: d
 
 function shape(s, { reminded = false, reminders = 0, mine = false } = {}) {
   return { id: s.id, title: s.title, category: s.category || null, startsAt: s.starts_at, status: s.status, host: shapeUser(s),
-    cover: s.cover_mime ? `/api/live/schedules/${s.id}/cover?v=${s.cover_ver}` : null, streamId: s.status === 'live' ? s.stream_id : null,
-    reminded, reminders, mine, ics: `/api/live/schedules/${s.id}/ics` };
+    cover: s.cover_mime ? `/api/schedules/${s.id}/cover?v=${s.cover_ver}` : null, streamId: s.status === 'live' ? s.stream_id : null,
+    reminded, reminders, mine, ics: `/api/schedules/${s.id}/ics` };
 }
 async function decorateList(rows, viewerId) {
   if (!rows.length) return [];
@@ -68,7 +68,7 @@ async function setCover(hostId, id, buf) {
   if (!s || s.host_id !== hostId) throw httpErr(404, 'That live is not scheduled.');
   const img = media.prepareImage(buf, media.COVER_MAX_BYTES, 'cover image');
   const r = await pool().query('UPDATE live_schedules SET cover = $2, cover_mime = $3, cover_ver = cover_ver + 1 WHERE id = $1 RETURNING cover_ver', [s.id, img.data, img.mime]);
-  return { id: s.id, cover: `/api/live/schedules/${s.id}/cover?v=${r.rows[0].cover_ver}` };
+  return { id: s.id, cover: `/api/schedules/${s.id}/cover?v=${r.rows[0].cover_ver}` };
 }
 async function getCover(id) {
   const d = (await pool().query('SELECT cover, cover_mime FROM live_schedules WHERE id = $1', [parseInt(id, 10) || 0])).rows[0];
