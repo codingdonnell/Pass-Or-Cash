@@ -6,7 +6,7 @@ const FEE_BPS = 2000; // 20% platform fee on every token transfer
 const SIGNUP_BONUS = 0; // creating an account is free and gives no tokens; tokens come with the $20 join
 const JOIN_TOKENS = 50; // credited after the $20 join payment (not cash-out eligible)
 const MIN_CASHOUT = 100; // tokens ($10)
-const DAILY_BONUS = 15;
+const DAILY_BONUS = 10;
 // Post / reaction rewards are kept in HALF-token units in users.reward_halves (1 = 0.5 token).
 // Reward tokens are spendable (tips, transfers, filters) but NEVER cash-out eligible, so they
 // live apart from users.tokens / users.earned and never touch purchased or earned balances.
@@ -355,7 +355,7 @@ async function requestCashout(userId, tokens) {
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
 
-// Daily bonus: 15 tokens once every 24 hours. Bonus tokens are spendable but not cash-out eligible.
+// Daily bonus: 10 tokens once every 24 hours. Bonus tokens are spendable but not cash-out eligible.
 async function claimDaily(userId) {
   const client = await pool.connect();
   try {
