@@ -58,12 +58,15 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     }
   }
 
+  const VIDEO = { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24, max: 30 } };
   async function getMedia() {
-    const video = { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24, max: 30 }, facingMode: 'user' };
+    const video = { ...VIDEO, facingMode: 'user' };
     const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-    try { return await navigator.mediaDevices.getUserMedia({ video, audio }); } catch {}
-    try { const s = await navigator.mediaDevices.getUserMedia({ audio }); toast('No camera found. You joined with audio only.', false); return s; } catch {}
-    toast('No camera or microphone. You can still watch and listen.', false);
+    let firstErr = null;
+    try { return await navigator.mediaDevices.getUserMedia({ video, audio }); } catch (e) { firstErr = e; }
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio }); toast(firstErr?.name === 'NotAllowedError' ? 'Camera is blocked, so you joined with audio only. Allow the camera for this site and rejoin to be seen.' : 'No camera found. You joined with audio only.', false); return s; } catch {}
+    if (firstErr && POC.Cam) POC.Cam.help($('pj-cam-help'), firstErr);
+    toast(firstErr?.name === 'NotAllowedError' ? 'Camera and microphone are blocked. You can still watch and listen.' : 'No camera or microphone. You can still watch and listen.', false);
     return new MediaStream();
   }
 
@@ -131,11 +134,13 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     setLockBtn();
     $('btn-end').classList.toggle('hidden', !isHost);
     status('');
+    POC.pop?.immersive(true);
     if (!$('tile-me')) {
       const me = { ...(msg.self || { username: POC.me?.username || 'You' }), mic: micOn, cam: camOn, host: isHost };
       const t = makeTile('me', me, true);
       t.querySelector('video').srcObject = localStream;
       t.querySelector('video').muted = true;
+      POC.Cam?.mirror(t.querySelector('video'), localStream.getVideoTracks()[0]);
       $('call-grid').appendChild(t);
     }
     setButtons();
@@ -300,6 +305,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     mic.title = mic.ariaLabel = micOn ? 'Mute microphone' : 'Unmute microphone';
     cam.classList.toggle('off', !camOn); cam.textContent = camOn ? '📷' : '🚫'; cam.disabled = !hasCam;
     cam.title = cam.ariaLabel = camOn ? 'Turn camera off' : 'Turn camera on';
+    if (hasCam && POC.Cam) POC.Cam.canSwitch().then((ok) => $('btn-flip').classList.toggle('hidden', !ok)); else $('btn-flip').classList.add('hidden');
     const me = $('tile-me');
     if (me) drawBadges(me, { mic: micOn, cam: camOn, host: isHost });
   }
@@ -313,6 +319,21 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     localStream?.getVideoTracks().forEach((t) => { t.enabled = camOn; });
     setButtons(); send({ type: 'room-media', mic: micOn, cam: camOn });
   });
+  // Switch camera (front/back on phones, next camera on computers): swapped into every peer with replaceTrack.
+  $('btn-flip').addEventListener('click', async () => {
+    const b = $('btn-flip');
+    if (!localStream?.getVideoTracks().length || b.disabled) return;
+    b.disabled = true;
+    try {
+      const senders = [...peers.values()].flatMap((p) => p.pc.getSenders());
+      const { track } = await POC.Cam.switchCamera({ stream: localStream, senders, base: lastBig === false ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20 } } : VIDEO });
+      const v = $('tile-me')?.querySelector('video');
+      if (v) { v.srcObject = null; v.srcObject = localStream; POC.Cam.mirror(v, track); }
+      applyQuality();
+    } catch (e) { toast(POC.Cam.explain(e), false); }
+    finally { b.disabled = false; }
+  });
+  POC.roomCall = { state: () => ({ peers: [...peers.values()].map((p) => ({ state: p.pc.connectionState, senders: p.pc.getSenders().map((s) => s.track && s.track.id) })), local: localStream && localStream.getVideoTracks().map((t) => t.id) }) };
   $('btn-leave').addEventListener('click', () => { send({ type: 'room-leave' }); finish('You left the room.'); });
   $('btn-end').addEventListener('click', async () => {
     if (!confirm('End this room for everyone?')) return;
@@ -376,6 +397,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     try { ws?.close(); } catch {}
     ws = null; lastBig = null;
     $('call').classList.add('hidden'); $('call').classList.remove('flex');
+    POC.pop?.immersive(false);
     document.querySelector('footer')?.classList.remove('hidden');
     $('invite-modal')?.classList.add('hidden');
     if (backToPrejoin) {

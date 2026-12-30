@@ -150,7 +150,7 @@ window.POC = window.POC || {};
       const r = await api('GET', '/api/shop/listings?' + p);
       const g = $('sh-grid');
       const html = r.listings.map(card).join('');
-      if (append) g.insertAdjacentHTML('beforeend', html); else g.innerHTML = html || '<p class="col-span-full text-slate-500 text-sm">No items found yet.</p>';
+      if (append) g.insertAdjacentHTML('beforeend', html); else g.innerHTML = html || (POC.pop ? `<div class="col-span-full">${POC.pop.empty('🛍️', 'No items found yet.', 'Try another category, or check back soon.')}</div>` : '<p class="col-span-full text-slate-500 text-sm">No items found yet.</p>');
       $('sh-more').classList.toggle('hidden', !r.more);
       if (!append) loadSponsored().catch(() => {});
       history.replaceState(null, '', '/shop?' + new URLSearchParams(Object.entries({ q: state.q, category: state.category, sort: state.sort === 'newest' ? '' : state.sort }).filter(([, x]) => x)));

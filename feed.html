@@ -79,6 +79,8 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 #p-avatar { border-color: var(--ac, #ff6fb5); box-shadow: 0 0 0 4px rgba(0,0,0,.25), 0 10px 40px var(--ac, #ff6fb5); }
 #p-name { color: var(--ac, #fff); }
 </style>
+<link rel="stylesheet" href="/pop.css">
+<script src="/pop.js"></script>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -116,7 +118,7 @@ justify-between">
 <a id="f-post" href="/" class="match-btn px-5 py-2 rounded-xl font-bold">+ Post</a>
 </div>
 <div id="f-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
-<p id="f-empty" class="hidden text-slate-500 text-center py-16">No public posts yet. Be the first!</p>
+<div id="f-empty" class="hidden"><div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">✨</div><p class="pop-empty-title">No public posts yet. Be the first!</p><p class="pop-empty-sub">Share a photo, a video, a song or a reel and earn +0.5 token.</p><a href="/post" class="match-btn font-bold px-5 py-2 rounded-xl">＋ Post something</a></div></div>
 <div class="text-center mt-8"><button id="f-more" class="hidden px-6 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Load more</button></div>
 </main>
 <!-- Footer -->

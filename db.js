@@ -314,6 +314,8 @@ async function init() {
     -- view_count = distinct viewers per reel per New York day (reel_views keeps only the last few days).
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS duration_ms INTEGER;
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS view_count INTEGER NOT NULL DEFAULT 0;
+    -- origin = 'live': a Go Live replay (video) or highlight (reel) the host recorded in their browser and posted.
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT '';
     CREATE INDEX IF NOT EXISTS posts_kind_idx ON posts (kind, id);
     CREATE TABLE IF NOT EXISTS reel_views (
       post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,

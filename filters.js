@@ -136,6 +136,12 @@ POC.Filters = (() => {
     return out;
   }
 
+  // Camera switched: draw from the new camera (the outgoing canvas track stays the same, so calls don't drop).
+  async function setSource(raw) {
+    if (!video) return;
+    stream = raw; video.srcObject = null; video.srcObject = raw;
+    await video.play().catch(() => {});
+  }
   function stop() { clearInterval(timer); timer = null; faces = []; if (video) video.srcObject = null; }
 
   async function set(key) {
@@ -144,7 +150,7 @@ POC.Filters = (() => {
     if (STICKERS.has(current)) await loadDetector();
   }
 
-  return { wrap, stop, set, get current() { return current; }, STICKERS };
+  return { wrap, stop, set, setSource, get current() { return current; }, STICKERS };
 })();
 
 // ---------- Filter picker UI (stage) ----------

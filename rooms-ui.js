@@ -52,7 +52,7 @@ window.POC = window.POC || {};
         <div class="text-sm">${liveLine(r, max)}</div>
         <div class="flex gap-2"><a href="/rooms/${r.id}" class="match-btn flex-1 text-center font-semibold py-2 rounded-lg">Join</a>
         <button data-decline="${r.id}" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Decline</button></div>
-      </div>`).join('') || '<p class="text-slate-500 text-sm">No invites right now. When a friend invites you, it shows up here.</p>';
+      </div>`).join('') || (POC.pop ? POC.pop.empty('🎟️', 'No invites right now.', 'When a friend invites you, it shows up here.') : '<p class="text-slate-500 text-sm">No invites right now. When a friend invites you, it shows up here.</p>');
     $('mine-list').innerHTML = data.mine.map((r) => `
       <div class="rounded-2xl bg-dark-800 border border-dark-700 p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">

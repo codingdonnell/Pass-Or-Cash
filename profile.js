@@ -38,6 +38,12 @@ function POC_setAvatar(el, p) {
       $('c-composer').classList.remove('hidden'); setMode('reel'); showTab('reels');
       $('c-composer').scrollIntoView({ block: 'start' });
     }
+    // /post (the glowing + Post tab, or "Share to Pass or Cash") lands here with ?compose=1: open the composer.
+    if (profile.isMe && new URLSearchParams(location.search).get('compose') === '1') {
+      $('c-composer').classList.remove('hidden');
+      await POC.applyShared?.();
+      $('c-composer').scrollIntoView({ block: 'start' });
+    }
   }
 
   function applyLook(p) {
@@ -276,6 +282,7 @@ function POC_setAvatar(el, p) {
     if (!amt) return;
     const r = await fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: profile.username, amount: amt }) });
     const d = await r.json().catch(() => ({}));
+    if (r.ok) POC.fx?.coinsAt($('p-send'), 16);
     alert(r.ok ? `Sent ${d.amount} tokens. $${profile.username} received ${d.net}.` : (d.error || 'Could not send.'));
     POC.refresh?.();
   });
@@ -351,6 +358,7 @@ function POC_setAvatar(el, p) {
 
   // ----- New post (photo or video) -----
   let camStream = null, recorder = null, chunks = [], clip = null, photo = null, song = null, cover = null, recTimer = null, mode = 'photo';
+  let reelMix = null, clipMix = null; // recordings go through POC.Cam.Mixer so switching camera mid-recording keeps recording
   let reelStream = null, reelRec = null, reelChunks = [], reel = null, reelMs = 0, reelTimer = null, reelFacing = 'user';
   const PHOTO_MAX = 5 * 1024 * 1024, VIDEO_MAX = 15 * 1024 * 1024, AUDIO_MAX = 10 * 1024 * 1024, COVER_MAX = 2 * 1024 * 1024;
   const REEL_MAX_S = 60, REEL_CAPTION_MAX = 150;
@@ -395,7 +403,7 @@ function POC_setAvatar(el, p) {
       audPicker = POC.audiencePicker($('c-audience'), d.friends || []);
     }
   }));
-  function stopCam() { if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } $('c-rec').disabled = true; }
+  function stopCam() { if (clipMix) { clipMix.stop(); clipMix = null; } if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } $('c-rec').disabled = true; $('c-flip')?.classList.add('hidden'); }
   const keyRadio = () => document.querySelector('input[name="c-vis"][value="key"]');
   function setMode(m) {
     mode = m;
@@ -434,6 +442,7 @@ function POC_setAvatar(el, p) {
   drawPrompts();
   // ----- Reel: record a vertical clip in the browser (60 s max) or upload one -----
   function stopReelCam() {
+    if (reelMix) { reelMix.stop(); reelMix = null; }
     if (reelStream) { reelStream.getTracks().forEach((t) => t.stop()); reelStream = null; }
     $('c-reel-rec').disabled = true; $('c-reel-flip').classList.add('hidden');
   }
@@ -444,11 +453,25 @@ function POC_setAvatar(el, p) {
         video: { facingMode: reelFacing, width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: 9 / 16 } }, audio: true });
       const pv = $('c-reel-preview'); pv.removeAttribute('src'); pv.srcObject = reelStream; pv.muted = true; pv.controls = false;
       $('c-reel-hint').classList.add('hidden');
-      $('c-reel-rec').disabled = false; $('c-reel-flip').classList.remove('hidden');
-    } catch { msg('Camera and microphone access is needed to record a reel.', false); }
+      $('c-reel-rec').disabled = false;
+      POC.Cam?.mirror(pv, reelStream.getVideoTracks()[0]);
+      if (POC.Cam) POC.Cam.canSwitch().then((ok) => $('c-reel-flip').classList.toggle('hidden', !ok)); else $('c-reel-flip').classList.remove('hidden');
+    } catch (e) { msg(POC.Cam ? POC.Cam.explain(e) + (e.name === 'NotAllowedError' ? ' Allow the camera for this site and try again.' : '') : 'Camera and microphone access is needed to record a reel.', false); }
   }
   $('c-reel-cam').addEventListener('click', startReelCam);
-  $('c-reel-flip').addEventListener('click', () => { reelFacing = reelFacing === 'user' ? 'environment' : 'user'; startReelCam(); });
+  // Switch camera: swapped live (even while recording: the recorder draws from whichever camera is current).
+  $('c-reel-flip').addEventListener('click', async () => {
+    const b = $('c-reel-flip');
+    if (!reelStream || b.disabled) return;
+    if (!POC.Cam) { reelFacing = reelFacing === 'user' ? 'environment' : 'user'; startReelCam(); return; }
+    b.disabled = true;
+    try {
+      const { track, facing } = await POC.Cam.switchCamera({ stream: reelStream, base: { width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: 9 / 16 } } });
+      if (facing) reelFacing = facing;
+      const pv = $('c-reel-preview'); pv.srcObject = null; pv.srcObject = reelStream; POC.Cam.mirror(pv, track);
+      reelMix?.setSource(track);
+    } catch (e) { msg(POC.Cam.explain(e), false); } finally { b.disabled = false; }
+  });
   function useReel(blob, ms) {
     reel = blob; reelMs = ms;
     const pv = $('c-reel-preview'); pv.srcObject = null; pv.src = URL.createObjectURL(blob); pv.muted = false; pv.controls = true;
@@ -459,7 +482,15 @@ function POC_setAvatar(el, p) {
     if (!reelStream) return;
     reelChunks = [];
     const type = pickType();
-    reelRec = new MediaRecorder(reelStream, { mimeType: type || undefined, videoBitsPerSecond: 1_000_000 });
+    let recStream = reelStream;
+    if (POC.Cam && HTMLCanvasElement.prototype.captureStream) {
+      const s = reelStream.getVideoTracks()[0].getSettings();
+      const portrait = !(s.width > s.height);
+      reelMix = new POC.Cam.Mixer({ width: portrait ? 720 : 1280, height: portrait ? 1280 : 720, fps: 30, audio: reelStream.getAudioTracks()[0] || null });
+      reelMix.setSource(reelStream.getVideoTracks()[0]);
+      recStream = reelMix.stream;
+    }
+    reelRec = new MediaRecorder(recStream, { mimeType: type || undefined, videoBitsPerSecond: 1_000_000 });
     const t0 = Date.now();
     reelRec.ondataavailable = (e) => e.data.size && reelChunks.push(e.data);
     reelRec.onstop = () => {
@@ -529,10 +560,22 @@ function POC_setAvatar(el, p) {
   });
   $('c-cam').addEventListener('click', async () => {
     try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 720 }, height: { ideal: 960 } }, audio: true });
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 720 }, height: { ideal: 960 }, facingMode: 'user' }, audio: true });
       const pv = $('c-preview'); pv.src = ''; pv.srcObject = camStream; pv.muted = true; pv.controls = false;
       $('c-rec').disabled = false;
-    } catch { alert('Camera and microphone access is needed to record.'); }
+      POC.Cam?.mirror(pv, camStream.getVideoTracks()[0]);
+      POC.Cam?.canSwitch().then((ok) => $('c-flip')?.classList.toggle('hidden', !ok));
+    } catch (e) { msg(POC.Cam ? POC.Cam.explain(e) + (e.name === 'NotAllowedError' ? ' Allow the camera for this site and try again.' : '') : 'Camera and microphone access is needed to record.', false); }
+  });
+  $('c-flip')?.addEventListener('click', async () => {
+    const b = $('c-flip');
+    if (!camStream || b.disabled || !POC.Cam) return;
+    b.disabled = true;
+    try {
+      const { track } = await POC.Cam.switchCamera({ stream: camStream, base: { width: { ideal: 720 }, height: { ideal: 960 } } });
+      const pv = $('c-preview'); pv.srcObject = null; pv.srcObject = camStream; POC.Cam.mirror(pv, track);
+      clipMix?.setSource(track);
+    } catch (e) { msg(POC.Cam.explain(e), false); } finally { b.disabled = false; }
   });
   function pickType() {
     const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
@@ -542,12 +585,21 @@ function POC_setAvatar(el, p) {
     if (!camStream) return;
     chunks = [];
     const type = pickType();
-    recorder = new MediaRecorder(camStream, { mimeType: type || undefined, videoBitsPerSecond: 1_200_000 });
+    let recStream = camStream;
+    if (POC.Cam && HTMLCanvasElement.prototype.captureStream) {
+      const s = camStream.getVideoTracks()[0].getSettings();
+      const portrait = s.height > s.width;
+      clipMix = new POC.Cam.Mixer({ width: portrait ? 720 : 960, height: portrait ? 960 : 720, fps: 30, audio: camStream.getAudioTracks()[0] || null });
+      clipMix.setSource(camStream.getVideoTracks()[0]);
+      recStream = clipMix.stream;
+    }
+    recorder = new MediaRecorder(recStream, { mimeType: type || undefined, videoBitsPerSecond: 1_200_000 });
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     recorder.onstop = () => {
       clearInterval(recTimer);
       $('c-rec-badge').classList.add('hidden');
       clip = new Blob(chunks, { type: (recorder.mimeType || 'video/webm').split(';')[0] });
+      if (clipMix) { clipMix.stop(); clipMix = null; }
       const pv = $('c-preview'); pv.srcObject = null; pv.src = URL.createObjectURL(clip); pv.muted = false; pv.controls = true;
       $('c-post').disabled = false;
       $('c-stop').classList.add('hidden'); $('c-rec').classList.remove('hidden');
@@ -613,7 +665,8 @@ function POC_setAvatar(el, p) {
     msg(d.reward ? `Posted! +${POC.fmtTokens(d.reward)} token` : ('Posted!' + (d.rewardNote ? ' ' + d.rewardNote : '')), true);
     if (d.key) { POC.showPostKey?.($('c-key-result'), d.key); $('c-key').value = ''; }
     const wasReel = mode === 'reel';
-    if (wasReel) { // celebrate: confetti + a big "+0.5 token" cheer
+    if (d.firstPost) POC.pop?.celebrate(wasReel ? '🎉 Your first reel is live!' : '🎉 Your first post is live!');
+    else if (wasReel) { // celebrate: confetti + a big "+0.5 token" cheer
       POC.fx?.confetti();
       POC.fx?.cheer(d.reward ? `🎉 Reel posted! +${POC.fmtTokens(d.reward)} token` : '🎉 Your reel is live!');
     }

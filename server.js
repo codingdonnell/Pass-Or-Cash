@@ -35,7 +35,7 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
@@ -51,6 +51,13 @@ app.get('/advertise/status/:token', (req, res) => {
 app.get('/live', (req, res) => res.sendFile(path.join(__dirname, 'live.html')));
 app.get('/live/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'live-stream.html')));
 app.get(['/messages', '/messages/:username'], (req, res) => res.sendFile(path.join(__dirname, 'messages.html')));
+// "+ Post" (phone tab bar, shared links): your own page with the post composer open. Logged out: home, sign up, then back here.
+app.get('/post', async (req, res) => {
+  const me = await viewer(req);
+  const qs = new URLSearchParams(req.query || {}); qs.set('compose', '1');
+  if (!me) return res.redirect(302, '/?auth=signup&next=' + encodeURIComponent('/post' + (Object.keys(req.query || {}).length ? '?' + new URLSearchParams(req.query).toString() : '')));
+  res.redirect(302, '/u/' + encodeURIComponent(me.username) + '?' + qs.toString());
+});
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
 
@@ -332,11 +339,21 @@ async function handleUpload(req, res, visibility) {
   const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience, key, price,
     postType: String(req.headers['x-post-type'] || '').toLowerCase(), title: hdr(req, 'x-title'),
     rightsConfirmed: req.headers['x-music-rights'], contentConfirmed: req.headers['x-content-confirm'],
-    durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null });
+    durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null, origin: String(req.headers['x-origin'] || '').toLowerCase() });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
   res.json(r);
 }
-const rawMedia = express.raw({ type: ['image/*', 'video/*', 'audio/*', 'application/octet-stream'], limit: '16mb' });
+const rawMediaSmall = express.raw({ type: ['image/*', 'video/*', 'audio/*', 'application/octet-stream'], limit: '16mb' });
+// A Go Live replay (X-Post-Type: replay) may be up to 40 MB; everything else keeps the 16 MB body limit.
+const rawReplay = express.raw({ type: ['video/*', 'application/octet-stream'], limit: '41mb' });
+const rawMedia = (req, res, next) => {
+  const replay = String(req.headers['x-post-type'] || '').toLowerCase() === 'replay';
+  (replay ? rawReplay : rawMediaSmall)(req, res, (err) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: replay ? 'Live replays must be under 40 MB. Trim it shorter.' : 'That file is too big. Photos up to 5 MB, videos and reels up to 15 MB, songs up to 10 MB.' });
+    res.status(err.status || 400).json({ error: 'Upload failed.' });
+  });
+};
 app.post('/api/posts', needDb, requireUser, rawMedia, postWrap(async (req, res) => handleUpload(req, res, String(req.headers['x-visibility'] || 'public'))));
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   const me = await viewer(req);

@@ -85,11 +85,17 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 #call-grid .tile video { width: 100%; height: 100%; object-fit: cover; background: #1a0f2a; }
 #call-grid .tile.me video { transform: scaleX(-1); }
 #call-grid .tile.speaking { border-color: #72e6a5; box-shadow: 0 0 0 2px rgba(114,230,165,.6); }
-.ctl { width: 52px; height: 52px; border-radius: 999px; display: grid; place-items: center; font-size: 22px; background: #47305e; }
-.ctl:hover { filter: brightness(1.15); }
-.ctl.off { background: #e11d48; }
+.ctl { width: 52px; height: 52px; border-radius: 999px; display: grid; place-items: center; font-size: 22px; color: #fff;
+  background: linear-gradient(145deg, rgba(255,255,255,.18), rgba(255,255,255,.05)); border: 1px solid rgba(255,255,255,.22);
+  box-shadow: 0 0 14px rgba(255,111,181,.28), inset 0 1px 0 rgba(255,255,255,.25); transition: transform .3s cubic-bezier(.34,1.56,.64,1), box-shadow .25s; }
+.ctl:hover { filter: brightness(1.15); box-shadow: 0 0 22px rgba(255,111,181,.55); }
+.ctl:active { transform: scale(.92); }
+.ctl:disabled { opacity: .45; }
+.ctl.off { background: linear-gradient(145deg, #f43f5e, #be123c); box-shadow: 0 0 18px rgba(244,63,94,.6); }
 .ctl.leave { background: #e11d48; width: auto; padding: 0 18px; font-size: 15px; font-weight: 700; }
 </style>
+<link rel="stylesheet" href="/pop.css">
+<script src="/pop.js"></script>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -129,6 +135,7 @@ justify-between">
 <div id="pj-live" class="flex justify-center flex-wrap gap-2 text-sm"></div>
 <p id="pj-safety" class="hidden text-sm rounded-xl border border-amber-300/40 bg-amber-300/10 text-amber-100 px-3 py-2">⚠️ Public room: strangers can see and hear you. Report anyone breaking the rules.</p>
 <p id="pj-msg" class="text-sm text-rose-300 hidden"></p>
+<div id="pj-cam-help" class="hidden"></div>
 <button id="join-call" class="match-btn w-full font-bold py-3 rounded-xl hidden" disabled>Join call</button>
 <p class="text-xs text-slate-500">Video and audio go straight between the people in the room (through a relay only when a direct link isn't possible). Nothing is recorded. Up to 6 people.</p>
 <a href="/rooms" class="inline-block text-sm underline text-slate-400">Back to rooms</a>
@@ -143,6 +150,7 @@ justify-between">
 <div class="flex items-center justify-center gap-3 py-3">
 <button id="btn-mic" class="ctl" title="Mute microphone" aria-label="Mute microphone">🎙️</button>
 <button id="btn-cam" class="ctl" title="Turn camera off" aria-label="Turn camera off">📷</button>
+<button id="btn-flip" class="ctl hidden" title="Switch camera" aria-label="Switch camera">🔄</button>
 <button id="btn-invite" class="ctl hidden" title="Invite friends" aria-label="Invite friends">➕</button>
 <button id="btn-lock" class="ctl hidden" title="Lock room (no new joins)" aria-label="Lock room">🔓</button>
 <button id="btn-end" class="ctl leave hidden" title="End the room for everyone">End room</button>
@@ -225,6 +233,7 @@ items-center justify-between text-sm text-slate-400">
 <script src="/account.js"></script>
 <script src="/challenges-ui.js"></script>
 <script src="/notify.js"></script>
+<script src="/cam.js"></script>
 <script src="/room-call.js"></script>
 <script>
 (() => {

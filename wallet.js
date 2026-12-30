@@ -55,6 +55,9 @@ window.POC = window.POC || {};
   }));
 
   const fmt = (n) => { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); };
+  // Balances count up/down to their new value (pop.js); plain text when pop.js isn't there.
+  const setNum = (el, v) => { if (!el) return; if (POC.pop?.setNum) POC.pop.setNum(el, v, fmt); else el.textContent = fmt(v); };
+  const announce = () => document.dispatchEvent(new CustomEvent('poc:me', { detail: POC.me }));
   POC.fmtTokens = POC.fmtTokens || fmt;
   const show = (id) => $(id).classList.remove('hidden');
   const hide = (id) => $(id).classList.add('hidden');
@@ -106,11 +109,11 @@ window.POC = window.POC || {};
       if (u) { const b = document.createElement('span'); b.className = 'ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white'; b.textContent = u > 99 ? '99+' : u; msgBtn.appendChild(b); }
     }
     if (logged) POC.loadFilters?.();
-    if (logged) { $('hdr-user').textContent = '$' + POC.me.username; $('hdr-tokens').textContent = fmt(POC.me.tokens); }
+    if (logged) { $('hdr-user').textContent = '$' + POC.me.username; setNum($('hdr-tokens'), POC.me.tokens); }
   }
   function renderWallet() {
     if (!POC.me) return;
-    $('w-tokens').textContent = fmt(POC.me.tokens);
+    setNum($('w-tokens'), POC.me.tokens);
     $('w-earned').textContent = POC.me.earned;
     let rw = $('w-reward');
     if (!rw && $('w-earned')) {
@@ -235,7 +238,7 @@ window.POC = window.POC || {};
 
   POC.refresh = async () => {
     try { POC.me = await api('/api/me'); } catch { POC.me = null; }
-    renderHeader(); renderWallet(); POC.renderMobileMenu?.();
+    renderHeader(); renderWallet(); POC.renderMobileMenu?.(); announce();
   };
   function msg(text, ok) {
     const el = $('wallet-msg');
@@ -258,6 +261,7 @@ window.POC = window.POC || {};
       if (wasSignup) { localStorage.setItem('poc_age_ok', '1'); try { localStorage.removeItem(REF_KEY); } catch {} if ($('auth-ref')) $('auth-ref').value = ''; }
       hide('auth-modal'); $('auth-pass').value = ''; if ($('auth-email')) $('auth-email').value = '';
       await POC.refresh();
+      if (wasSignup) POC.pop?.celebrate(`🎉 Welcome, $${POC.me?.username || ''}!`);
       if (wasSignup && !email) POC.offerRecovery?.(password); // no email: offer one-time recovery codes
       else if (wasSignup && POC.needsMembership?.()) POC.showJoin?.(); // pick Join free or Join for $20
     } catch (err) {
@@ -295,6 +299,7 @@ window.POC = window.POC || {};
     try {
       const r = await api('/api/send', { to: $('send-to').value.replace(/^\$/, ''), amount: $('send-amt').value });
       msg(`Sent ${r.amount} tokens. They received ${r.net}.`, true);
+      POC.fx?.coinsAt($('send-form').querySelector('button'), 16);
       $('send-amt').value = ''; await POC.refresh();
     } catch (err) { msg(err.message, false); }
   });
@@ -365,6 +370,7 @@ window.POC = window.POC || {};
       const r = await api('/api/cashout', { tokens: t });
       msg(`Cash-out requested: ${r.tokens} tokens = ${usd(r.grossCents)} − ${usd(r.feeCents)} fee (${r.feePercent}%) = ${usd(r.payoutCents)} to you. We'll review it.`, true);
       $('cashout-amt').value = ''; await POC.refresh();
+      POC.pop?.celebrate(`💸 Cash-out requested: ${usd(r.payoutCents)}`);
     } catch (err) { msg(err.message, false); }
     finally { btn.disabled = false; cashoutPreview(); }
   });
@@ -376,6 +382,6 @@ window.POC = window.POC || {};
 
   (async () => {
     try { POC.accounts = (await api('/api/config')).accounts; } catch { POC.accounts = false; }
-    if (POC.accounts) await POC.refresh(); else { renderHeader(); POC.renderMobileMenu?.(); }
+    if (POC.accounts) await POC.refresh(); else { renderHeader(); POC.renderMobileMenu?.(); announce(); }
   })();
 })();

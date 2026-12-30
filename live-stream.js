@@ -19,6 +19,8 @@ window.POC = window.POC || {};
   };
   const id = parseInt(location.pathname.split('/')[2], 10) || 0;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let videoSender = null, micOn = true, camOn = true;
+  POC.liveLocal = () => local;
   let st = null, seq = 0, pc = null, local = null, pubVersion = 0, connecting = false, ended = false, kicked = false;
   let hostNeedsTap = false, nextTry = 0; // stop auto-retrying a denied camera; back off a failed viewer connect
   // Owner decision 2026-12-30: 480p / 24 fps / 800 kbps to stretch the free 5 GB/month SFU allowance. Audio unchanged.
@@ -55,6 +57,9 @@ window.POC = window.POC || {};
         });
       }
       const v = $('ls-video'); v.srcObject = local; v.muted = true; v.play().catch(() => {});
+      $('ls-cam-help')?.classList.add('hidden');
+      POC.Cam?.mirror(v, local.getVideoTracks()[0]);
+      POC.Cam?.canSwitch().then((ok) => $('ls-flip').classList.toggle('hidden', !ok));
       teardown();
       pc = newPc();
       pc.addTransceiver('video'); // a first media line so the session can be created (as in Metered's quick start)
@@ -69,6 +74,7 @@ window.POC = window.POC || {};
       const scale = st.height > VIDEO_H ? st.height / VIDEO_H : 1; // encoder downscale if the camera still delivers more than 480p
       const enc = { maxBitrate: VIDEO_MAX_BPS, maxFramerate: VIDEO_FPS, ...(scale > 1 ? { scaleResolutionDownBy: scale } : {}) };
       const tv = pc.addTransceiver(vt, { direction: 'sendonly', sendEncodings: [enc] });
+      videoSender = tv.sender;
       const ta = at ? pc.addTransceiver(at, { direction: 'sendonly' }) : null;
       await pc.setLocalDescription(await pc.createOffer());
       const tracks = [{ trackId: vt.id, mid: tv.mid, kind: 'video' }, ...(ta ? [{ trackId: at.id, mid: ta.mid, kind: 'audio' }] : [])];
@@ -84,9 +90,11 @@ window.POC = window.POC || {};
         if (pc && ['failed', 'disconnected'].includes(pc.connectionState) && !ended) setTimeout(() => { if (pc && pc.connectionState !== 'connected') startHost(); }, 4000);
       });
       overlay('');
+      POC.LiveReplay?.start(local); // the host's own outgoing camera + mic, for "Post your live"
       refresh();
     } catch (e) {
       overlay(e.name === 'NotAllowedError' ? 'Allow camera and microphone access to go live, then tap Start camera.' : (e.message || 'Could not start your camera.'));
+      if (['NotAllowedError', 'NotFoundError', 'NotReadableError', 'SecurityError', 'OverconstrainedError'].includes(e.name)) POC.Cam?.help($('ls-cam-help'), e);
       teardown(); hostNeedsTap = true;
       $('ls-start').classList.remove('hidden');
     } finally { connecting = false; }
@@ -159,7 +167,7 @@ window.POC = window.POC || {};
     if (events.length) list.insertAdjacentHTML('beforeend', events.map(chatLine).join(''));
     for (const h of hidden || []) list.querySelector(`[data-eid="${h}"]`)?.remove();
     while (list.children.length > 200) list.firstElementChild.remove();
-    if (!first) events.filter((e) => e.kind === 'tip').forEach(tipPop);
+    if (!first) events.filter((e) => e.kind === 'tip').forEach((e) => { tipPop(e); if (st?.isHost) POC.fx?.coinsAt($('ls-video'), 14); });
     if (atBottom || first) list.scrollTop = list.scrollHeight;
   }
   function renderProgress(p) {
@@ -182,6 +190,7 @@ window.POC = window.POC || {};
     $('ls-viewers').textContent = isLive && st.viewers != null ? `👁 ${st.viewers}` : '';
     $('ls-time').classList.toggle('hidden', !isLive);
     if (st.status === 'ended') {
+      if (st.isHost && !ended) POC.LiveReplay?.finish({ allowPost: st.endReason !== 'reports' });
       ended = true; teardown();
       if (local) { local.getTracks().forEach((t) => t.stop()); local = null; }
       const why = { reports: 'This stream was ended after reports from viewers.', time_limit: 'This stream reached the 4-hour limit.', host_left: 'The host lost connection.', never_started: "This stream didn't start." }[st.endReason] || 'This stream has ended.';
@@ -240,6 +249,7 @@ window.POC = window.POC || {};
       const r = await api('POST', `/api/live/${id}/tip`, { amount });
       m.textContent = `You tipped ${r.amount} tokens. $${st.host.username} received ${r.net}.`; m.className = 'text-sm text-emerald-400';
       tipPop({ user: POC.me?.username || 'you', amount: r.amount });
+      POC.fx?.coinsAt(document.activeElement && document.activeElement.closest?.('#ls-viewer-panel') ? document.activeElement : $('ls-video'), 16);
       POC.refresh?.(); refresh();
     } catch (e) { m.textContent = e.message; m.className = 'text-sm text-rose-400'; }
   }
@@ -281,12 +291,31 @@ window.POC = window.POC || {};
   $('ls-start').addEventListener('click', () => { hostNeedsTap = false; startHost(); });
   $('ls-mic').addEventListener('click', () => {
     const t = local?.getAudioTracks()[0]; if (!t) return;
-    t.enabled = !t.enabled; $('ls-mic').textContent = t.enabled ? 'Mute mic' : 'Unmute mic';
+    t.enabled = !t.enabled; micOn = t.enabled;
+    $('ls-mic').textContent = t.enabled ? '🎙️ Mute mic' : '🔇 Unmute mic'; $('ls-mic').setAttribute('aria-pressed', String(!t.enabled));
   });
   $('ls-cam').addEventListener('click', () => {
     const t = local?.getVideoTracks()[0]; if (!t) return;
-    t.enabled = !t.enabled; $('ls-cam').textContent = t.enabled ? 'Camera off' : 'Camera on';
+    t.enabled = !t.enabled; camOn = t.enabled;
+    $('ls-cam').textContent = t.enabled ? '📷 Camera off' : '🚫 Camera on'; $('ls-cam').setAttribute('aria-pressed', String(!t.enabled));
   });
+  // Switch camera while live: the new camera replaces the old one on the same sender (replaceTrack), so viewers stay
+  // connected and nothing is renegotiated with the SFU. The 480p / 24 fps cap is re-applied to the new camera.
+  $('ls-flip').addEventListener('click', async () => {
+    const b = $('ls-flip');
+    if (!local || b.disabled) return;
+    b.disabled = true;
+    try {
+      const { track } = await POC.Cam.switchCamera({ stream: local, senders: videoSender ? [videoSender] : [],
+        base: { width: { ideal: VIDEO_W, max: VIDEO_W }, height: { ideal: VIDEO_H, max: VIDEO_H }, frameRate: { ideal: VIDEO_FPS, max: VIDEO_FPS } } });
+      try { await track.applyConstraints({ width: { max: VIDEO_W }, height: { max: VIDEO_H }, frameRate: { max: VIDEO_FPS } }); } catch {}
+      const v = $('ls-video'); v.srcObject = null; v.srcObject = local; v.play().catch(() => {});
+      POC.Cam.mirror(v, track);
+      POC.LiveReplay?.setSource(track);
+    } catch (e) { msg(esc(POC.Cam.explain(e)), 'warn'); setTimeout(() => msg(''), 5000); }
+    finally { b.disabled = false; }
+  });
+  POC.liveHost = { state: () => ({ sender: videoSender && videoSender.track && videoSender.track.id, local: local && local.getVideoTracks().map((t) => t.id), pc: pc && pc.connectionState }) };
   // Heartbeats: the host every 10 s (2 minutes without one ends the stream), viewers every 15 s (counts them as watching).
   setInterval(async () => {
     if (!st || ended || st.loginRequired) return;

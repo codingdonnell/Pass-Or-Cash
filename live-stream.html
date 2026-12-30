@@ -91,6 +91,8 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 @keyframes tipFloat { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.08); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90px) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .tip-pop { animation: none; } .live-badge::before { animation: none; } }
 </style>
+<link rel="stylesheet" href="/pop.css">
+<script src="/pop.js"></script>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -141,19 +143,23 @@ justify-between">
 <video id="ls-video" autoplay playsinline muted class="w-full h-full object-contain bg-black"></video>
 <div id="ls-overlay" class="absolute inset-0 grid place-items-center text-center p-4 bg-black/60 text-slate-100 text-sm"></div>
 <div id="ls-tips-layer" class="absolute inset-0 pointer-events-none" aria-live="polite"></div>
+<span id="ls-rec" class="pop-chip hidden absolute top-2 right-2 bg-black/60 text-white" aria-live="polite"></span>
 <span id="ls-time" class="absolute top-2 left-2 text-xs font-semibold bg-black/60 rounded-md px-2 py-0.5 hidden"></span>
 <button id="ls-sound" type="button" class="hidden absolute bottom-2 right-2 text-xs font-semibold bg-black/70 hover:bg-black/90 rounded-lg px-3 py-1.5">🔊 Tap for sound</button>
 </div>
 <div id="ls-host-panel" class="hidden rounded-2xl bg-dark-800 border border-dark-700 p-4 space-y-3">
 <div class="flex flex-wrap items-center justify-between gap-2">
 <p class="font-semibold">You're live</p>
-<div class="flex gap-2">
-<button id="ls-mic" type="button" class="px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Mute mic</button>
-<button id="ls-cam" type="button" class="px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Camera off</button>
+<div class="flex flex-wrap gap-2">
+<button id="ls-flip" type="button" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm font-semibold" aria-label="Switch camera">🔄 Switch camera</button>
+<button id="ls-mic" type="button" class="px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm" aria-pressed="false">🎙️ Mute mic</button>
+<button id="ls-cam" type="button" class="px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm" aria-pressed="false">📷 Camera off</button>
 <button id="ls-start" type="button" class="hidden match-btn px-3 py-1.5 rounded-lg text-sm font-semibold">Start camera</button>
 <button id="ls-end" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold">End stream</button>
 </div>
 </div>
+<div id="ls-cam-help" class="hidden"></div>
+<button id="ls-rec-toggle" type="button" class="hidden text-xs px-3 py-1.5 rounded-full bg-dark-900 border border-dark-700 hover:border-pink-300/60">⏺ Recording for replay</button>
 <div>
 <p class="text-sm"><span class="text-slate-400">Live reward:</span> <span id="ls-progress" class="font-semibold"></span></p>
 <div class="h-2 rounded-full bg-dark-900 mt-1 overflow-hidden"><div id="ls-progress-bar" class="h-full bg-emerald-400" style="width:0%"></div></div>
@@ -256,6 +262,9 @@ items-center justify-between text-sm text-slate-400">
 <script src="/account.js"></script>
 <script src="/challenges-ui.js"></script>
 <script src="/notify.js"></script>
+<script src="/posts-ui.js"></script>
+<script src="/cam.js"></script>
+<script src="/live-replay.js"></script>
 <script src="/live-stream.js"></script>
 <script>
 (() => {

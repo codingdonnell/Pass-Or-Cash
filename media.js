@@ -10,6 +10,7 @@
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 15 * 1024 * 1024;
 const AUDIO_MAX_BYTES = 10 * 1024 * 1024; // music posts (beta)
+const REPLAY_MAX_BYTES = 40 * 1024 * 1024; // a Go Live replay posted as a video (up to 10 minutes)
 const COVER_MAX_BYTES = 2 * 1024 * 1024; // music cover art
 const PREVIEW_MAX_BYTES = 64 * 1024; // tiny blurred preview of a paid post (made in the browser)
 const AUDIO_BRANDS = new Set(['M4A ', 'M4B ', 'M4P ']);
@@ -165,9 +166,15 @@ function mp4HasVideo(buf) {
 // asMusic: the poster picked "Music", so only an audio file is accepted (an .m4a with a generic MP4 brand is
 // accepted as audio when it has no video track).
 // asReel: the poster picked "Reel", so only a video is accepted (stored as kind 'reel').
-function prepareUpload(buf, { asMusic = false, asReel = false } = {}) {
-  if (!buf || !Buffer.isBuffer(buf) || !buf.length) throw new Error(asMusic ? 'Choose a song to post.' : asReel ? 'Record or choose a video for your reel.' : 'Choose a photo or video to post.');
+function prepareUpload(buf, { asMusic = false, asReel = false, asReplay = false } = {}) {
+  if (!buf || !Buffer.isBuffer(buf) || !buf.length) throw new Error(asMusic ? 'Choose a song to post.' : asReel ? 'Record or choose a video for your reel.' : asReplay ? 'Your live replay is empty.' : 'Choose a photo or video to post.');
   let t = sniff(buf);
+  // asReplay: the replay of the poster's own Go Live stream (recorded in their browser), stored as a video post.
+  if (asReplay) {
+    if (!t || t.kind !== 'video') throw new Error('Live replays must be a WebM or MP4 video.');
+    if (buf.length > REPLAY_MAX_BYTES) throw new Error('Live replays must be under 40 MB. Trim it shorter.');
+    return { kind: 'video', mime: t.mime, data: buf };
+  }
   if (asReel) {
     if (!t || t.kind !== 'video') throw new Error('Reels must be a WebM, MP4 or MOV video.');
     if (buf.length > VIDEO_MAX_BYTES) throw new Error('Reels must be under 15 MB during the beta (about 60 seconds).');
@@ -254,4 +261,4 @@ function prepareImage(buf, maxBytes, what) {
   return { mime: t.mime, data: stripMetadata(buf, t.mime) };
 }
 
-module.exports = { sniff, stripMetadata, prepareUpload, videoDurationMs, prepareImage, mp4HasVideo, sendBytes, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES, AUDIO_MAX_BYTES, COVER_MAX_BYTES, PREVIEW_MAX_BYTES, orientationSegment, jpegOrientation };
+module.exports = { sniff, stripMetadata, prepareUpload, videoDurationMs, prepareImage, mp4HasVideo, sendBytes, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES, AUDIO_MAX_BYTES, REPLAY_MAX_BYTES, COVER_MAX_BYTES, PREVIEW_MAX_BYTES, orientationSegment, jpegOrientation };

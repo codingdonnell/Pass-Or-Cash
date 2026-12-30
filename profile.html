@@ -134,6 +134,8 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 #c-mode-reel:not(.bg-indigo-600) { background: linear-gradient(100deg, rgba(255,111,181,.3), rgba(87,216,255,.25)); box-shadow: 0 0 14px rgba(255,111,181,.35); }
 @media (prefers-reduced-motion: reduce) { .reel-prompt { transition: none; } .reel-prompt:hover { transform: none; } }
 </style>
+<link rel="stylesheet" href="/pop.css">
+<script src="/pop.js"></script>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -172,7 +174,7 @@ justify-between">
 <section class="rounded-3xl overflow-hidden border border-dark-700 bg-dark-800">
 <div id="p-banner" class="h-40 sm:h-52"></div>
 <div class="px-6 pb-6 pt-3 flex flex-col sm:flex-row sm:items-end gap-4">
-<div id="p-avatar" class="-mt-16 shrink-0 w-28 h-28 rounded-full grid place-items-center text-6xl bg-dark-900 border-4"></div>
+<div id="p-avatar" class="pop-ring -mt-16 shrink-0 w-28 h-28 rounded-full grid place-items-center text-6xl bg-dark-900 border-4"></div>
 <div class="flex-1 min-w-0">
 <div class="flex flex-wrap items-center gap-3"><h1 id="p-name" class="text-3xl font-extrabold tracking-tight"></h1><span id="p-online" class="text-xs px-2 py-0.5 rounded-full"></span></div>
 <p id="p-headline" class="text-slate-300 font-medium"></p>
@@ -243,6 +245,7 @@ justify-between">
 </div>
 <div class="flex flex-wrap gap-2">
 <button id="c-cam" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600">Turn on camera</button>
+<button id="c-flip" class="hidden px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600" aria-label="Switch camera">🔄 Flip</button>
 <button id="c-rec" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 font-semibold disabled:opacity-40" disabled>Record (60s max)</button>
 <button id="c-stop" class="hidden px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">Stop</button>
 <label class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer">Upload a video<input id="c-file" type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden"></label>
@@ -304,9 +307,9 @@ justify-between">
 <p class="text-xs text-slate-500">Photos up to 5 MB (location data is removed), videos up to 60 seconds / 15 MB, songs up to 10 MB. Up to 30 posts during the beta. No nudity or sexual content in any post, paid ones especially. Posts must follow the <a href="/guidelines" class="underline">Community Guidelines</a>, friends-only and private ones too; posts reported by 3 members are hidden. Reward tokens can be spent but not cashed out.</p>
 </div>
 <div id="c-grid" role="tabpanel" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
-<p id="c-empty" class="hidden text-slate-500">No posts yet.</p>
+<div id="c-empty" class="hidden"><div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">📸</div><p class="pop-empty-title">No posts yet.</p><p class="pop-empty-sub">Photos, videos, songs and links show up here.</p></div></div>
 <div id="c-reels" role="tabpanel" class="hidden grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"></div>
-<p id="c-reels-empty" class="hidden text-slate-500">No reels yet.</p>
+<div id="c-reels-empty" class="hidden"><div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">🎬</div><p class="pop-empty-title">No reels yet.</p><p class="pop-empty-sub">60-second vertical videos land here and in the Reels feed.</p></div></div>
 </section>
 </div>
 </main>
@@ -382,6 +385,7 @@ items-center justify-between text-sm text-slate-400">
 <script src="/challenges-ui.js"></script>
 <script src="/notify.js"></script>
 <script src="/posts-ui.js"></script>
+<script src="/cam.js"></script>
 <script src="/profile.js"></script>
 <script src="/shop-theme.js"></script>
 <script src="/shop-ui.js"></script>

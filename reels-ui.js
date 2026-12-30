@@ -3,7 +3,7 @@
 // is loaded ahead. "For you" = recent public reels ranked by likes and recency; "Following" = your friends' reels.
 // A view is counted after 2 seconds of watching (the server counts one per viewer per reel per day).
 // Look: glass buttons with a neon glow, spinning gradient ring on the creator's avatar, progress bar, double-tap ❤️ burst,
-// token-coin burst on tips, counters that count up; all effects skip under prefers-reduced-motion (POC.fx in posts-ui.js).
+// token-coin burst on tips, counters that count up; all effects skip under prefers-reduced-motion (POC.fx in pop.js).
 (() => {
   const $ = (id) => document.getElementById(id);
   const gate = $('age-gate'), ageCheck = $('age-check'), ageYes = $('age-yes');
@@ -54,7 +54,7 @@
         ${p.locked ? '' : `<button type="button" class="reel-btn" data-mute aria-label="${muted ? 'Unmute' : 'Mute'}"><span class="ic">${muted ? '🔇' : '🔊'}</span><span>${muted ? 'Sound' : 'Mute'}</span></button>`}
       </div>
       <div class="reel-info space-y-1">
-        <div class="flex items-center gap-2 flex-wrap"><a href="/u/${encodeURIComponent(a.username)}" class="reel-name hover:underline">$${esc(a.username)}</a>${badge(p)}</div>
+        <div class="flex items-center gap-2 flex-wrap"><a href="/u/${encodeURIComponent(a.username)}" class="reel-name hover:underline">$${esc(a.username)}</a>${badge(p)}${p.origin === 'live' ? '<span class="reel-chip">🔴 From live</span>' : ''}</div>
         ${p.caption ? `<p class="text-sm break-words">${esc(p.caption)}</p>` : ''}
         ${p.views != null ? `<p class="text-xs text-slate-200">👁 <span data-n="views" data-v="${p.views || 0}">${fmt(p.views)}</span> <span data-l="views">${p.views === 1 ? 'view' : 'views'}</span></p>` : ''}
       </div>

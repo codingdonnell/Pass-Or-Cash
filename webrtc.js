@@ -17,6 +17,9 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
   const partnerNameEl = $('partner-name'), tipToast = $('tip-toast'), tipMenu = $('tip-menu');
   function toast(text) { tipToast.textContent = text; tipToast.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => tipToast.classList.add('hidden'), 3500); }
 
+  const micBtn = $('mic-btn'), camOffBtn = $('camoff-btn'), flipBtn = $('flip-btn');
+  const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  let micOn = true, camOn = true;
   let ws, pc, localStream, rawStream, matchTarget = new URLSearchParams(location.search).get('match'), iceServers, timer, secondsLeft, makingOffer = false, polite = false;
 
   function setStatus(text) {
@@ -137,8 +140,8 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
           break;
         case 'partner-left': next('find'); break;
         case 'report-received': setStatus('Thanks. They were removed and flagged. Finding someone new...'); break;
-        case 'tip-sent': toast(`You tipped ${msg.amount} tokens`); window.POC?.refresh(); break;
-        case 'tip-received': toast(`$${msg.from} tipped you ${msg.net} tokens!`); window.POC?.refresh(); break;
+        case 'tip-sent': toast(`You tipped ${msg.amount} tokens`); POC.fx?.coinsAt(tipBtn, 16); window.POC?.refresh(); break;
+        case 'tip-received': toast(`$${msg.from} tipped you ${msg.net} tokens!`); POC.fx?.coinsAt(remoteVideo, 20); window.POC?.refresh(); break;
         case 'tokens-received': window.POC?.refresh(); break;
         case 'friend-request': toast(`$${msg.from} sent you a friend request`); window.POC?.refresh(); break;
         case 'friend-accepted': toast(`$${msg.by} accepted your friend request`); break;
@@ -154,16 +157,22 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     startBtn.disabled = true;
     startBtn.textContent = 'Starting camera...';
     try {
-      rawStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+      $('cam-help')?.classList.add('hidden');
+      rawStream = await navigator.mediaDevices.getUserMedia({ video: { ...VIDEO, facingMode: 'user' }, audio: true });
       const saved = localStorage.getItem('poc_filter');
       if (saved) await window.POC?.Filters?.set(saved);
       localStream = window.POC?.Filters ? await POC.Filters.wrap(rawStream) : rawStream;
     } catch (err) {
-      alert('Camera and microphone access is needed to start.');
+      if (POC.Cam && $('cam-help')) POC.Cam.help($('cam-help'), err, () => startBtn.click());
+      else alert('Camera and microphone access is needed to start.');
       startBtn.disabled = false;
       startBtn.textContent = 'Start Instant Room';
       return;
     }
+    micOn = true; camOn = true; setCtl();
+    POC.Cam?.canSwitch().then((ok) => flipBtn.classList.toggle('hidden', !ok));
+    POC.Cam?.mirror(localVideo, rawStream.getVideoTracks()[0]);
+    POC.pop?.immersive(true);
     localVideo.srcObject = localStream;
     localVideo.classList.remove('hidden');
     $('pip-overlay').classList.remove('hidden');
@@ -189,11 +198,47 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     $('pip-overlay').classList.add('hidden');
     $('local-placeholder').classList.remove('hidden');
     stage.classList.add('hidden');
+    POC.pop?.immersive(false);
     hero.classList.remove('hidden');
     document.getElementById('pricing').classList.remove('hidden');
     startBtn.disabled = false;
     startBtn.textContent = 'Start Instant Room';
   }
+
+  // ---------- Mic mute, camera on/off, switch camera (front/back on phones, next camera on computers) ----------
+  function setCtl() {
+    micBtn.textContent = micOn ? '🎙️' : '🔇'; micBtn.classList.toggle('off', !micOn);
+    micBtn.title = micBtn.ariaLabel = micOn ? 'Mute microphone' : 'Unmute microphone'; micBtn.setAttribute('aria-pressed', String(!micOn));
+    camOffBtn.textContent = camOn ? '📷' : '🚫'; camOffBtn.classList.toggle('off', !camOn);
+    camOffBtn.title = camOffBtn.ariaLabel = camOn ? 'Turn camera off' : 'Turn camera on'; camOffBtn.setAttribute('aria-pressed', String(!camOn));
+  }
+  micBtn.addEventListener('click', () => {
+    micOn = !micOn;
+    rawStream?.getAudioTracks().forEach((t) => { t.enabled = micOn; });
+    localStream?.getAudioTracks().forEach((t) => { t.enabled = micOn; });
+    setCtl();
+  });
+  camOffBtn.addEventListener('click', () => {
+    camOn = !camOn;
+    rawStream?.getVideoTracks().forEach((t) => { t.enabled = camOn; });
+    localStream?.getVideoTracks().forEach((t) => { t.enabled = camOn; });
+    setCtl();
+  });
+  flipBtn.addEventListener('click', async () => {
+    if (!rawStream || flipBtn.disabled) return;
+    flipBtn.disabled = true; flipBtn.classList.remove('spin'); void flipBtn.offsetWidth; flipBtn.classList.add('spin');
+    try {
+      const filtered = localStream !== rawStream;
+      // Unfiltered: the camera track itself is being sent, so swap it in the peer connection (replaceTrack, no renegotiation).
+      // Filtered: the canvas track is sent; only the canvas's source changes.
+      const { track } = await POC.Cam.switchCamera({ stream: rawStream, senders: !filtered && pc ? pc.getSenders() : [], base: VIDEO });
+      if (filtered) { await POC.Filters.setSource(rawStream); localStream.getVideoTracks().forEach((t) => { t.enabled = camOn; }); }
+      else { localVideo.srcObject = null; localVideo.srcObject = localStream; }
+      POC.Cam.mirror(localVideo, track);
+    } catch (e) { toast(POC.Cam.explain(e)); }
+    finally { flipBtn.disabled = false; }
+  });
+  POC.match = { state: () => ({ pc, rawStream, localStream, senders: pc ? pc.getSenders().map((s) => s.track && s.track.id) : [] }) };
 
   // 18+ gate
   const gate = $('age-gate'), ageCheck = $('age-check'), ageYes = $('age-yes');

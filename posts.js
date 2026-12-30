@@ -40,6 +40,13 @@ const MAX_REELS = 10; // per user during the beta; reels also count toward MAX_P
 // Total bytes all reels may use (protects the Neon free tier's 0.5 GB). REELS_STORAGE_MB overrides; 0 = no limit.
 const reelsStorageCap = () => { const v = Number(process.env.REELS_STORAGE_MB ?? 250); return Number.isFinite(v) && v > 0 ? v * 1024 * 1024 : 0; };
 const REELS_PAGE = 8;
+// Go Live replays ("Post your live"): the host's own stream, recorded in their browser, posted as a video post up to
+// 10 minutes / 40 MB (or as a highlight reel with the reel rules). origin = 'live' marks both with a "Live" badge.
+const REPLAY_MAX_MS = 600000, REPLAY_MS_SLACK = 1500;
+const MAX_REPLAYS = 3; // video replays per user during the beta (they also count toward MAX_POSTS)
+// Total bytes all post media may use (photos, videos, music, reels, replays). MEDIA_STORAGE_MB overrides; 0 = no limit.
+// Default 400 MB keeps the Neon free tier (0.5 GB) from filling up; REELS_STORAGE_MB still caps reels inside it.
+const mediaStorageCap = () => { const v = Number(process.env.MEDIA_STORAGE_MB ?? 400); return Number.isFinite(v) && v > 0 ? v * 1024 * 1024 : 0; };
 const REEL_VISIBILITIES = ['public', 'locked', 'private'];
 
 const pool = () => db.pool;
@@ -359,10 +366,22 @@ function reelDuration(buf, clientMs) {
   return ms;
 }
 
-async function createPost(userId, buf, { caption, visibility, audience, key, postType, title, rightsConfirmed, price, contentConfirmed, durationMs } = {}) {
-  const asMusic = postType === 'music', asReel = postType === 'reel';
-  const up = media.prepareUpload(buf, { asMusic, asReel });
-  const duration = up.kind === 'reel' ? reelDuration(up.data, durationMs) : null;
+function replayDuration(buf, clientMs) {
+  const fromFile = media.videoDurationMs(buf);
+  const c = Number(clientMs);
+  const fromClient = Number.isFinite(c) && c > 0 ? Math.round(c) : null;
+  const ms = fromFile != null ? fromFile : fromClient;
+  if ((ms != null && ms > REPLAY_MAX_MS + REPLAY_MS_SLACK) || (fromClient != null && fromClient > REPLAY_MAX_MS + REPLAY_MS_SLACK)) {
+    throw new Error('Live replays can be up to 10 minutes. Trim it first.');
+  }
+  return ms;
+}
+
+async function createPost(userId, buf, { caption, visibility, audience, key, postType, title, rightsConfirmed, price, contentConfirmed, durationMs, origin } = {}) {
+  const asMusic = postType === 'music', asReel = postType === 'reel', asReplay = postType === 'replay';
+  const up = media.prepareUpload(buf, { asMusic, asReel, asReplay });
+  const duration = up.kind === 'reel' ? reelDuration(up.data, durationMs) : asReplay ? replayDuration(up.data, durationMs) : null;
+  origin = asReplay || (asReel && origin === 'live') ? 'live' : '';
   caption = String(caption || '').trim();
   const capMax = up.kind === 'reel' ? REEL_CAPTION_MAX : CAPTION_MAX;
   if (caption.length > capMax) throw new Error(`${up.kind === 'reel' ? 'Reel captions' : 'Captions'} can be up to ${capMax} characters.`);
@@ -385,6 +404,16 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]); // serialize this user's posts
     const n = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed', [userId])).rows[0].n;
     if (n >= MAX_POSTS) throw new Error(`You can have up to ${MAX_POSTS} posts during the beta. Delete one first.`);
+    const firstPost = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1', [userId])).rows[0].n === 0;
+    if (asReplay) {
+      const mine = (await client.query("SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND kind = 'video' AND origin = 'live' AND NOT removed", [userId])).rows[0].n;
+      if (mine >= MAX_REPLAYS) throw new Error(`You can have up to ${MAX_REPLAYS} live replays during the beta. Delete one first, or post a highlight reel.`);
+    }
+    const mcap = mediaStorageCap();
+    if (mcap) {
+      const used = Number((await client.query('SELECT COALESCE(sum(size), 0)::bigint AS b FROM posts')).rows[0].b);
+      if (used + up.data.length > mcap) throw Object.assign(new Error('Media storage is full during the beta. Try again later.'), { status: 507 });
+    }
     if (up.kind === 'reel') {
       const mineReels = (await client.query("SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND kind = 'reel' AND NOT removed", [userId])).rows[0].n;
       if (mineReels >= MAX_REELS) throw new Error(`You can have up to ${MAX_REELS} reels during the beta. Delete one first.`);
@@ -395,9 +424,9 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
       }
     }
     const r = await client.query(
-      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version, title, rights_confirmed, price, content_confirmed, duration_ms)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility, postKey, postKey ? 1 : 0, title, up.kind === 'music', price, price > 0, duration]);
+      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version, title, rights_confirmed, price, content_confirmed, duration_ms, origin)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility, postKey, postKey ? 1 : 0, title, up.kind === 'music', price, price > 0, duration, origin]);
     const id = r.rows[0].id;
     if (audienceIds) await setAudienceRows(client, id, audienceIds);
     let reward = 0, rewardNote = visibility === 'locked' ? 'Friends-only posts earn no reward.' : visibility === 'private' ? 'Private posts earn no reward.'
@@ -408,7 +437,7 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
         await client.query('UPDATE posts SET reward_halves = $1 WHERE id = $2', [reward, id]);
       } else rewardNote = `Reward limit reached (${REWARDED_POSTS_PER_DAY} rewarded posts per 24 hours).`;
     }
-    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(duration != null ? { durationMs: duration } : {}), ...(title ? { title } : {}), ...(price ? { price } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
+    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(firstPost ? { firstPost: true } : {}), ...(origin ? { origin } : {}), ...(duration != null ? { durationMs: duration } : {}), ...(title ? { title } : {}), ...(price ? { price } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
   });
 }
 
@@ -657,7 +686,7 @@ async function reportPost(reporterId, postId, reason) {
 // ---------- Listing ----------
 const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at, p.post_key, p.key_version,
   p.title, p.price, p.sales_paused, p.review_status, p.sale_count, p.sale_cash, p.sale_reward, p.cover_ver, p.preview_ver,
-  (p.cover IS NOT NULL) AS has_cover, (p.preview IS NOT NULL) AS has_preview, p.view_count, p.duration_ms,
+  (p.cover IS NOT NULL) AS has_cover, (p.preview IS NOT NULL) AS has_preview, p.view_count, p.duration_ms, p.origin,
   u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo`;
 
 async function myReactions(viewerId, ids) {
@@ -682,6 +711,7 @@ function shape(p, { visible, mine, myReaction, audienceCount, unlocks, bought, a
   const base = { id: p.id, kind: p.kind, visibility: p.visibility, created_at: p.created_at, mine,
     ...(p.kind === 'music' && (visible || paid) ? { title: p.title } : {}),
     ...(p.kind === 'reel' && (visible || paid) ? { reel: true, views: p.view_count || 0, durationMs: p.duration_ms ?? null } : {}),
+    ...(p.origin === 'live' ? { origin: 'live', ...(p.kind === 'video' && p.duration_ms != null ? { durationMs: p.duration_ms } : {}) } : {}),
     // Paid posts: price and status for everyone; sales and tokens earned only for the creator (and admins).
     ...(paid ? { paid: true, price: p.price, salesPaused: !!p.sales_paused, purchased: !!bought } : {}),
     ...(paid && (mine || admin) ? { sales: p.sale_count, earnedTokens: p.sale_cash + p.sale_reward, earnedCash: p.sale_cash, earnedReward: p.sale_reward, underReview: p.review_status === 'pending' } : {}),
@@ -838,7 +868,7 @@ async function postIdForLegacyVideo(videoId) {
   return r.rows[0]?.id || null;
 }
 
-module.exports = { REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
+module.exports = { REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
   TITLE_MAX, PRICE_MIN, PRICE_MAX, PAID_REPORTS_TO_HIDE, parsePrice, splitPrice, setCover, setPreview, getPostImage, buyPost, hasPurchase,
   setSalesPaused, adminRefundPurchase, adminRefundPost, adminRestorePost, adminSetSalesPaused, adminListPaid, adminPurchases, MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,

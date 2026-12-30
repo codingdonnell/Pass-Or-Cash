@@ -91,6 +91,8 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 @keyframes tipFloat { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.08); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90px) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .tip-pop { animation: none; } .live-badge::before { animation: none; } }
 </style>
+<link rel="stylesheet" href="/pop.css">
+<script src="/pop.js"></script>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -138,6 +140,7 @@ justify-between">
 <button id="golive-btn" class="match-btn font-semibold px-5 py-2 rounded-lg">Go live</button>
 </div>
 <p id="golive-reward" class="text-xs text-emerald-300"></p>
+<label id="golive-replay-row" class="flex items-start gap-2 text-sm"><input id="golive-replay" type="checkbox" checked class="mt-1"> <span><b>⏺ Record for replay</b>: your own camera and mic are recorded on this device while you're live, so you can post a highlight reel or the replay when you end. Nothing is uploaded unless you post it.</span></label>
 <p class="text-xs text-amber-200">Everyone logged in can watch you. Keep it clean: no nudity or sexual content, no gambling, nothing illegal. Tips are voluntary gifts, not payment for any act. Streams end after 4 hours; 3 reports from viewers end a stream and pause going live for 24 hours.</p>
 <p id="golive-msg" class="text-sm hidden"></p>
 </form>

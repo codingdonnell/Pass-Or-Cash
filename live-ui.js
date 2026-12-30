@@ -33,7 +33,7 @@ window.POC = window.POC || {};
           <p class="text-xs text-slate-400 truncate">$${esc(x.host.username)}${x.category ? ' · ' + esc(x.category) : ''}</p></div>
           <span class="live-badge">LIVE</span></div>
         <div class="flex justify-between text-sm mt-3 text-slate-300"><span>👁 ${x.viewers} watching</span><span class="tabular-nums" data-since="${esc(x.startedAt)}">${POC.fmtDuration(Date.now() - new Date(x.startedAt))}</span></div>
-      </a>`).join('') || '<p class="text-slate-500 text-sm">Nobody is live right now. Check back soon' + (data.canGoLive ? ', or go live yourself above.' : '.') + '</p>';
+      </a>`).join('') || `<div class="sm:col-span-2">${POC.pop ? POC.pop.empty('📡', 'Nobody is live right now.', 'Check back soon' + (data.canGoLive ? ', or go live yourself above.' : '.')) : '<p class="text-slate-500 text-sm">Nobody is live right now. Check back soon' + (data.canGoLive ? ', or go live yourself above.' : '.') + '</p>'}</div>`;
   }
   function renderForm() {
     const f = $('golive-form');
@@ -69,6 +69,10 @@ window.POC = window.POC || {};
     }
     renderForm(); renderList();
   }
+  // "Record for replay" (on by default): remembered on this device and read by the stream page.
+  try { $('golive-replay').checked = localStorage.getItem('poc_live_replay') !== '0'; } catch {}
+  $('golive-replay').addEventListener('change', () => { try { localStorage.setItem('poc_live_replay', $('golive-replay').checked ? '1' : '0'); } catch {} });
+  if (!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream)) $('golive-replay-row').classList.add('hidden');
   $('golive-title').addEventListener('input', () => { $('golive-count').textContent = `${[...$('golive-title').value].length}/60`; });
   $('golive-form').addEventListener('submit', async (e) => {
     e.preventDefault();

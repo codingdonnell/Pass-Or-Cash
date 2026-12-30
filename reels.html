@@ -84,6 +84,8 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
    Animations use transform/opacity only (cheap on phones) and all stop under prefers-reduced-motion. */
 :root { --pink: #ff6fb5; --cyan: #57d8ff; --gold: #ffcf64; --deep: #241438; --spring: cubic-bezier(.34,1.56,.64,1); --vh: calc(100dvh - 4rem); --vw: calc(var(--vh) * 9 / 16); }
 html, body { height: 100%; overflow: hidden; }
+/* phones: leave room for the bottom tab bar (pop.css) */
+body.pop-has-tabbar { --vh: calc(100dvh - 4rem - var(--pop-tab-h)); --vw: calc(var(--vh) * 9 / 16); }
 #r-feed { height: var(--vh); overflow-y: auto; scroll-snap-type: y mandatory; scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 #r-feed::-webkit-scrollbar { display: none; }
 .reel { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: grid; place-items: center; overflow: hidden;
@@ -149,6 +151,8 @@ html, body { height: 100%; overflow: hidden; }
   .reel video, .reel .reel-lockbg { transform: none; opacity: 1; }
 }
 </style>
+<link rel="stylesheet" href="/pop.css">
+<script src="/pop.js"></script>
 </head>
 <body class="bg-dark-900 text-slate-100 h-screen flex flex-col
 selection:bg-indigo-500 selection:text-white">

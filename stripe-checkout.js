@@ -51,6 +51,7 @@ window.POC = window.POC || {};
         toast("You're in! Free membership is on. Upgrade anytime for 50 tokens and every feature.");
         $('join-modal')?.classList.add('hidden');
         await POC.refresh?.();
+        POC.pop?.celebrate("🎉 You're in! Welcome to Pass or Cash");
       } else toast(d.error || 'Could not join right now.', false);
     } catch { toast('Could not join right now.', false); }
     if (btn) { btn.disabled = false; btn.textContent = label; }

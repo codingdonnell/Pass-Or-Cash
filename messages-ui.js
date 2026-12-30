@@ -49,7 +49,7 @@ window.POC = window.POC || {};
       return `<li><a href="/messages/${encodeURIComponent(c.username)}" data-open="${esc(c.username)}" class="flex items-center gap-3 p-2 rounded-xl ${active ? 'bg-dark-700' : 'hover:bg-dark-700/60'}">
         ${avatar(c)}<span class="min-w-0 flex-1"><span class="flex justify-between gap-2"><span class="truncate ${c.unread ? 'font-bold' : 'font-medium'}">$${esc(c.username)}</span><span class="text-xs text-slate-500 shrink-0">${esc(when(c.last.at))}</span></span>
         <span class="flex items-center gap-2"><span class="truncate text-sm ${c.unread ? 'text-slate-100' : 'text-slate-400'}">${c.last.mine ? 'You: ' : ''}${esc(prev)}</span>${c.unread ? `<span class="ml-auto shrink-0 w-2.5 h-2.5 rounded-full bg-rose-500" title="${c.unread} unread"></span><span class="sr-only">${c.unread} unread</span>` : ''}</span></span></a></li>`;
-    }).join('') || '<li class="text-slate-500 text-sm p-2">No conversations yet. Tap New to message a friend.</li>';
+    }).join('') || (POC.pop ? `<li>${POC.pop.empty('💬', 'No conversations yet.', 'Tap New to message a friend.')}</li>` : '<li class="text-slate-500 text-sm p-2">No conversations yet. Tap New to message a friend.</li>');
     $('dm-list').querySelectorAll('[data-open]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); openThread(a.dataset.open); }));
     const friends = list.friends || [];
     $('dm-picker').innerHTML = friends.length ? `<p class="text-xs text-slate-400 px-1 pb-1">Message a friend</p>` + friends.map((f) =>

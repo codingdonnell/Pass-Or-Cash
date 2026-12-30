@@ -65,6 +65,8 @@ header { background: rgba(8, 13, 29, 0.72) !important; border-color: rgba(255, 2
 #start-room-button:hover { filter: brightness(1.08); }
 input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,207,100,.18); outline: none; }
 </style>
+<link rel="stylesheet" href="/pop.css">
+<script src="/pop.js"></script>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -102,6 +104,7 @@ justify-between">
 <p class="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">Get matched face to face with someone new. Pass to meet the next person, or Cash to keep talking and tip tokens.</p>
 <button id="start-room-button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3
 rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
+<div id="cam-help" class="hidden max-w-md mx-auto mt-4 text-left"></div>
 <section id="home-challenges" class="max-w-2xl mx-auto mt-12 text-left">
 <div class="flex justify-between items-end mb-3"><h2 class="text-xl font-bold">Today's challenges</h2><a href="/challenges" class="text-sm underline text-slate-400">See all</a></div>
 <div id="home-challenges-list" class="text-sm"></div>
@@ -173,6 +176,11 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <div id="timer" class="absolute top-4 left-1/2 -translate-x-1/2 bg-dark-900/80 px-4 py-1 rounded-full font-mono text-2xl hidden">01:00</div>
 <div id="partner-name" class="absolute top-4 left-4 bg-dark-900/80 text-white text-sm font-semibold px-3 py-1 rounded-full hidden"></div>
 <div id="tip-toast" class="absolute bottom-4 left-1/2 -translate-x-1/2 bg-emerald-600 text-white text-sm font-semibold px-4 py-2 rounded-full hidden"></div>
+<div class="absolute bottom-4 left-4 z-10 flex gap-2" aria-label="Your camera and mic">
+<button id="mic-btn" type="button" class="pop-ctl" aria-label="Mute microphone" title="Mute microphone">🎙️</button>
+<button id="camoff-btn" type="button" class="pop-ctl" aria-label="Turn camera off" title="Turn camera off">📷</button>
+<button id="flip-btn" type="button" class="pop-ctl hidden" aria-label="Switch camera" title="Switch camera">🔄</button>
+</div>
 <div id="partner-cash" class="absolute top-4 right-4 bg-emerald-600/90 text-white text-xs font-semibold px-3 py-1 rounded-full hidden">They tapped Cash</div>
 </div>
 <div class="flex items-center justify-center gap-4 mt-6">
@@ -277,6 +285,7 @@ items-center justify-between text-sm text-slate-400">
 <script src="/account.js"></script>
 <script src="/challenges-ui.js"></script>
 <script src="/notify.js"></script>
+<script src="/cam.js"></script>
 <script src="/webrtc.js"></script>
 <script src="/sponsor-ui.js"></script>
 </body>
