@@ -22,12 +22,22 @@ const live = require('./live');
 const sfu = require('./sfu');
 const shop = require('./shop');
 const shopRoutes = require('./shop-routes');
+const notifications = require('./notifications'); // wave 1: bell + Web Push
+const social = require('./social');
+const push = require('./push');
+const access = require('./access');
 
 const app = express();
 const port = process.env.PORT || 3000;
 
 // Stripe webhook needs the raw body, so it is mounted before the JSON parser.
-stripePay.mount(app, { db, notifyUser: (...a) => notifyUser(...a) });
+// Stripe events that mean "you have a new order" also land in the bell (wave 1).
+const notifyFromStripe = (userId, msg) => {
+  notifyUser(userId, msg);
+  if (msg && msg.type === 'shop-sale') notifications.notify(userId, 'order', { text: `New sale (#${msg.order})! Ship it and add tracking to get paid.`, link: '/shop/orders', dedupe: `order:${msg.order}:sale` });
+  if (msg && msg.type === 'shop-order') notifications.notify(userId, 'order', { text: `Order #${msg.order} is paid. The seller will ship it soon.`, link: '/shop/orders', dedupe: `order:${msg.order}:paid` });
+};
+stripePay.mount(app, { db, notifyUser: (...a) => notifyFromStripe(...a) });
 // /advertise checkout carries the banner image, so it gets its own larger JSON limit before the global parser.
 require('./advertise').mountEarly(app);
 app.use(express.json());
@@ -35,7 +45,7 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
@@ -188,6 +198,7 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
     dailyAsReward: !tiers.isPaid(req.user),
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
     referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id),
+    notifUnread: await notifications.unreadCount(id), privateAccount: !!req.user.private_account, followRequests: (await social.followRequests(id)).length,
     cashouts: await db.listCashouts(id, 10), cashoutFeePercent: db.CASHOUT_FEE_BPS / 100 }); // private: only ever sent to the account owner
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
@@ -195,6 +206,7 @@ app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   if (!toId) throw new Error('No player with that username.');
   const r = await db.transfer(req.user.id, toId, req.body.amount);
   notifyUser(toId, { type: 'tokens-received', from: req.user.username, net: r.net });
+  notifications.notify(toId, 'tip', { actorId: req.user.id, text: `sent you ${r.net} tokens`, link: '/?wallet=1' });
   res.json(r);
 }));
 app.post('/api/daily', needDb, requireUser, wrap(async (req, res) => {
@@ -204,7 +216,9 @@ app.post('/api/daily', needDb, requireUser, wrap(async (req, res) => {
 }));
 app.post('/api/cashout', needDb, requireUser, wrap(async (req, res) => {
   // Paid members: 100 earned tokens minimum. Free members: 200. Only earned tokens ever cash out.
-  res.json(await db.requestCashout(req.user.id, req.body.tokens, { min: tiers.cashoutMin(req.user) }));
+  const co = await db.requestCashout(req.user.id, req.body.tokens, { min: tiers.cashoutMin(req.user) });
+  notifications.notify(req.user.id, 'cashout', { text: `Cash-out requested: ${co.tokens} tokens → $${Number(co.payoutUsd).toFixed(2)}. It's pending review.`, link: '/?wallet=1' });
+  res.json(co);
 }));
 
 // ---------- Account security ----------
@@ -272,9 +286,17 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   const isMe = !!me && me.id === p.id;
   res.setHeader('Cache-Control', 'private, no-store'); // per-viewer: locked posts, unlocks, and (for the owner) post keys
+  // Wave 1: blocks, private accounts, follows.
+  const blk = me && !isMe ? await access.blockState(me.id, p.id) : { iBlocked: false, theyBlocked: false };
+  if (blk.theyBlocked) return res.status(404).json({ error: 'No player with that username.' });
+  const seeAll = !blk.iBlocked && await access.canSeeAccount(p.id, me ? me.id : null, { admin: challenges.isAdmin(me), ownerPrivate: p.private_account });
+  const fs = me && !isMe ? await social.followState(me.id, p.id) : { follow: 'none', followsMe: false };
   res.json({
     username: p.username, bio: p.bio, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver), accent: p.accent, banner: p.banner, headline: p.headline,
     joined: p.created_at, online: isOnline(p.id), isMe,
+    privateAccount: !!p.private_account, privateLocked: !seeAll && !blk.iBlocked, blocked: blk.iBlocked,
+    follow: fs.follow, followsMe: fs.followsMe, ...(await social.counts(p.id)),
+    followRequests: isMe ? await social.followRequests(p.id) : undefined,
     // iAddedThem: they can see my locked posts. theyAddedMe: I can see their locked posts.
     iAddedThem: !!me && !isMe && await posts.isFriend(me.id, p.id),
     theyAddedMe: !!me && !isMe && await posts.isFriend(p.id, me.id),
@@ -284,7 +306,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
     friendRequests: isMe ? await posts.incomingRequestCount(p.id) : undefined,
     referral: isMe ? await referrals.stats(p.id, p.username) : undefined, // private: only on your own page
     links: await profileLinks.get(p.id), // social / website / custom links, always https (profile-links.js)
-    posts: await posts.listForProfile(p.id, me ? me.id : null, { admin: challenges.isAdmin(me) })
+    posts: seeAll ? await posts.listForProfile(p.id, me ? me.id : null, { admin: challenges.isAdmin(me) }) : []
   });
 }));
 app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, accents: db.ACCENTS, banners: db.BANNERS, maxPosts: posts.MAX_POSTS, captionMax: posts.CAPTION_MAX,
@@ -348,6 +370,7 @@ async function handleUpload(req, res, visibility) {
     rightsConfirmed: req.headers['x-music-rights'], contentConfirmed: req.headers['x-content-confirm'],
     durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null, origin: String(req.headers['x-origin'] || '').toLowerCase() });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
+  social.notifyPostMentions(req.user.id, r.id).catch(() => {});
   res.json(r);
 }
 const rawMediaSmall = express.raw({ type: ['image/*', 'video/*', 'audio/*', 'application/octet-stream'], limit: '16mb' });
@@ -371,7 +394,9 @@ app.post('/api/link-preview', needDb, requireUser, postWrap(async (req, res) => 
 app.post('/api/posts/link', needDb, requireUser, postWrap(async (req, res) => {
   if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many posts. Try again in an hour.' });
   const b = req.body || {};
-  res.json(await posts.createLinkPost(req.user.id, { url: b.url, caption: b.caption, visibility: b.visibility, audience: b.audience, key: b.key }));
+  const lp = await posts.createLinkPost(req.user.id, { url: b.url, caption: b.caption, visibility: b.visibility, audience: b.audience, key: b.key });
+  social.notifyPostMentions(req.user.id, lp.id).catch(() => {});
+  res.json(lp);
 }));
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
@@ -403,7 +428,12 @@ app.post('/api/posts/:id/buy', needDb, requireUser, postWrap(async (req, res) =>
   if (!tiers.hasJoined(req.user)) return res.status(403).json(tiers.joinError('unlock posts'));
   if (limited('post-buy:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
   const r = await posts.buyPost(req.user.id, parseInt(req.params.id, 10) || 0);
-  if (r.charged) notifyUser(r.creatorId, { type: 'tokens-received' });
+  if (r.charged) {
+    notifyUser(r.creatorId, { type: 'tokens-received' });
+    const pid = parseInt(req.params.id, 10) || 0, meta = await posts.getPostMeta(pid);
+    notifications.notify(r.creatorId, 'unlock', { actorId: req.user.id, postId: pid, text: `unlocked your ${meta?.kind === 'reel' ? 'reel' : meta?.kind === 'music' ? 'song' : 'post'} for ${r.charged} tokens`,
+      link: meta?.kind === 'reel' ? `/reels?r=${pid}` : `/u/${encodeURIComponent(meta?.username || '')}?p=${pid}` });
+  }
   res.json({ unlocked: true, already: !!r.already, charged: r.charged || 0 });
 }));
 // Creator: pause / resume new sales (buyers keep access).
@@ -442,11 +472,17 @@ app.post('/api/posts/:id/react', needDb, requireUser, wrap(async (req, res) => {
   if (limited('react:' + req.user.id, 120, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
   const r = await posts.react(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reaction ?? null);
   notifyUser(r.posterId, { type: 'tokens-received' });
+  if (r.reaction === 'like' && r.prev !== 'like') {
+    const pid = parseInt(req.params.id, 10) || 0, meta = await posts.getPostMeta(pid);
+    notifications.notify(r.posterId, 'like', { actorId: req.user.id, postId: pid, text: `liked your ${r.kind === 'reel' ? 'reel' : r.kind === 'music' ? 'song' : 'post'}`,
+      link: r.kind === 'reel' ? `/reels?r=${pid}` : `/u/${encodeURIComponent(meta?.username || '')}?p=${pid}`, dedupe: `like:${req.user.id}:${pid}`, dedupeHours: 24 * 30 });
+  }
   res.json({ reaction: r.reaction, likes: r.likes, dislikes: r.dislikes });
 }));
 app.get('/api/feed', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
-  res.json(await posts.feed(me ? me.id : null, req.query.before, { admin: challenges.isAdmin(me) }));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(await posts.feed(me ? me.id : null, req.query.before, { admin: challenges.isAdmin(me), filter: req.query.filter === 'following' ? 'following' : 'all' }));
 }));
 // ---------- Reels ----------
 // GET /api/reels?tab=foryou&offset=N (ranked) or ?tab=following&before=ID (friends, newest first).
@@ -459,7 +495,7 @@ app.get('/api/reels/:id', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   res.setHeader('Cache-Control', 'private, no-store');
   const r = await posts.getReel(parseInt(req.params.id, 10) || 0, me ? me.id : null, { admin: challenges.isAdmin(me) });
-  if (r.status === 403) return res.status(403).json({ error: 'Only friends of this player can see this reel.', locked: true });
+  if (r.status === 403) return res.status(403).json({ error: r.privateAccount ? 'This account is private. Follow them to see their reels.' : 'Only friends of this player can see this reel.', locked: true });
   if (r.status !== 200) return res.status(404).json({ error: 'Reel not found.' });
   res.json({ reel: r.reel });
 }));
@@ -480,6 +516,8 @@ async function sendRequest(req, res) {
   const r = await posts.sendFriendRequest(req.user.id, req.body?.username);
   if (r.status === 'requested') notifyUser(r.toId, { type: 'friend-request', from: req.user.username });
   if (r.status === 'friends') notifyUser(r.toId, { type: 'friend-accepted', by: req.user.username });
+  if (r.status === 'requested') notifications.notify(r.toId, 'friend_request', { actorId: req.user.id, text: 'sent you a friend request', link: `/u/${encodeURIComponent(r.username)}`, dedupe: `fr:${req.user.id}`, dedupeHours: 24 * 7 });
+  if (r.status === 'friends') notifications.notify(r.toId, 'friend_accept', { actorId: req.user.id, text: 'is now your friend', link: `/u/${encodeURIComponent(req.user.username)}` });
   res.json({ username: r.username, status: r.status });
 }
 app.get('/api/friends', needDb, requireUser, wrap(async (req, res) => res.json({
@@ -492,6 +530,7 @@ app.post('/api/friends/requests', needDb, requireUser, frSend, wrap(sendRequest)
 app.post('/api/friends/requests/:username/accept', needDb, requireUser, frAct, wrap(async (req, res) => {
   const r = await posts.acceptFriendRequest(req.user.id, req.params.username);
   notifyUser(r.fromId, { type: 'friend-accepted', by: req.user.username });
+  notifications.notify(r.fromId, 'friend_accept', { actorId: req.user.id, text: 'accepted your friend request', link: `/u/${encodeURIComponent(req.user.username)}` });
   res.json({ username: r.username, status: r.status });
 }));
 app.post('/api/friends/requests/:username/decline', needDb, requireUser, frAct, wrap(async (req, res) => res.json(await posts.declineFriendRequest(req.user.id, req.params.username))));
@@ -723,6 +762,7 @@ for (const [act, approve] of [['approve', true], ['reject', false]]) {
   app.post(`/api/admin/submissions/:id/${act}`, needDb, requireAdmin, wrap(async (req, res) => {
     const r = await challenges.decide(req.user.id, idParam(req), approve, req.body?.note);
     notifyUser(r.userId, { type: 'tokens-received' });
+    notifications.notify(r.userId, 'challenge', { text: approve ? `Challenge approved! +${r.paid} reward tokens.` : 'Your challenge submission was not approved.', link: '/challenges' });
     res.json(r);
   }));
 }
@@ -736,7 +776,9 @@ const challengeGate = (req, res, next) => (!tiers.hasJoined(req.user)
   ? res.status(403).json(tiers.joinError('earn challenge rewards')) : next());
 app.post('/api/challenges/:id/claim', needDb, requireUser, challengeGate, wrap(async (req, res) => {
   if (limited('chal:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
-  res.json(await challenges.claim(req.user.id, idParam(req)));
+  const cr = await challenges.claim(req.user.id, idParam(req));
+  notifications.notify(req.user.id, 'challenge', { text: `Challenge completed! +${cr.reward} reward tokens.`, link: '/challenges' });
+  res.json(cr);
 }));
 app.post('/api/challenges/:id/submit', needDb, requireUser, challengeGate, wrap(async (req, res) => {
   if (limited('chal:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
@@ -855,7 +897,9 @@ app.get('/api/live', needDb, liveWrap(async (req, res) => {
 }));
 app.post('/api/live', needDb, liveOn, requireUser, liveLimit('live-go', 10, 60 * 60 * 1000), liveWrap(async (req, res) => {
   if (tiers.locked(req.user, 'goLive')) return res.status(403).json(tiers.upgradeError('goLive'));
-  res.json(await live.goLive(req.user, req.body || {}));
+  const lr = await live.goLive(req.user, req.body || {});
+  if (lr.id && !lr.resumed) notifyFollowersLive(req.user, lr.id).catch(() => {});
+  res.json(lr);
 }));
 app.get('/api/live/:id', needDb, liveWrap(async (req, res) => {
   const s = await live.getStream(liveId(req));
@@ -909,6 +953,7 @@ app.post('/api/live/:id/tip', needDb, requireUser, liveWrap(async (req, res) => 
   const r = await db.transfer(req.user.id, s.host_id, req.body?.amount, 'live_tip');
   live.pushEvent(s.id, { kind: 'tip', user: req.user.username, amount: r.amount });
   notifyUser(s.host_id, { type: 'tokens-received', from: req.user.username, net: r.net });
+  notifications.notify(s.host_id, 'tip', { actorId: req.user.id, text: `tipped you ${r.net} tokens on your live`, link: `/live/${s.id}` });
   res.json(r);
 }));
 app.post('/api/live/:id/chat', needDb, requireUser, liveWrap(async (req, res) => {
@@ -935,8 +980,10 @@ if (db.enabled) {
 }
 
 // ---------- Shop: marketplace for physical items (shop.js, shop-routes.js, stripe/shop.js) ----------
-shopRoutes.mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, isAdmin: (u) => challenges.isAdmin(u), notifyUser: (...a) => notifyUser(...a), stripePay, posts });
-stripePay.mountShop(app, { db, requireUser, limited, isMember, notifyUser: (...a) => notifyUser(...a) });
+shopRoutes.mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, isAdmin: (u) => challenges.isAdmin(u), notifyUser: (...a) => notifyUser(...a), stripePay, posts, notifications });
+stripePay.mountShop(app, { db, requireUser, limited, isMember, notifyUser: (...a) => notifyFromStripe(...a) });
+// Wave 1 social: comments, follows, blocks, mentions, saved, reposts, notifications, Web Push.
+require('./social-routes').mount(app, { requireUser, requireAdmin, viewer, limited, isAdmin: (u) => challenges.isAdmin(u) });
 // ---------- Paid advertising: seller boosts + sponsor banners (ads.js) ----------
 require('./ads').mount(app, { db, requireUser, requireAdmin, viewer, limited, stripePay, clientIp });
 require('./advertise').mount(app, { db, requireAdmin, viewer, limited, stripePay, clientIp });
@@ -1038,6 +1085,13 @@ function gatedMatch(id, target) {
 
 function notifyUser(userId, msg) {
   for (const c of clients.values()) if (c.user && c.user.id === userId) send(c.id, msg);
+}
+notifications.setSink((userId, msg) => notifyUser(userId, msg));
+// "Someone you follow went live": every approved follower (newest 2000), at most once per host per hour.
+async function notifyFollowersLive(host, streamId) {
+  const r = await db.pool.query(`SELECT f.follower_id AS id FROM follows f JOIN users u ON u.id = f.follower_id
+    WHERE f.followee_id = $1 AND f.status = 'active' AND NOT u.is_banned ORDER BY f.created_at DESC LIMIT 2000`, [host.id]);
+  for (const x of r.rows) await notifications.notify(x.id, 'live', { actorId: host.id, text: 'is live now', link: `/live/${streamId}`, dedupe: `live:${host.id}`, dedupeHours: 1 });
 }
 
 // ---------- Group rooms: who is in each room right now, and room-scoped signaling ----------
@@ -1254,6 +1308,7 @@ wss.on('connection', async (ws, req) => {
           .then((r) => {
             send(id, { type: 'tip-sent', amount: r.amount, net: r.net });
             send(p.id, { type: 'tip-received', from: c.user.username, net: r.net });
+            notifications.notify(p.user.id, 'tip', { actorId: c.user.id, text: `tipped you ${r.net} tokens in a match`, link: '/?wallet=1' });
           })
           .catch((e) => send(id, { type: 'tip-error', error: e.message }));
         break;
@@ -1276,7 +1331,7 @@ wss.on('connection', async (ws, req) => {
 // keep-alive pings so proxies don't drop idle sockets
 setInterval(() => wss.clients.forEach((ws) => ws.readyState === 1 && ws.ping()), 25000);
 
-db.init().catch((e) => console.error('DB init failed:', e.message));
+db.init().then(() => push.init()).catch((e) => console.error('DB init failed:', e.message));
 server.listen(port, () => {
   console.log(`Server running at http://localhost:${port}`);
   // Load the offline geo database in the background so the first login doesn't pause for it.

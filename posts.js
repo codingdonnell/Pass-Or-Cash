@@ -55,6 +55,7 @@ const REEL_VISIBILITIES = ['public', 'locked', 'private'];
 // they don't count toward the 30-post beta storage cap.
 const LINK_POSTS_PER_DAY = 20;
 const linkmeta = require('./linkmeta');
+const access = require('./access'); // blocks + private accounts (wave 1)
 
 const pool = () => db.pool;
 
@@ -224,6 +225,8 @@ async function hasPurchase(postId, viewerId) {
 }
 // opts.admin: admins always see paid posts (for review).
 async function canView(post, viewerId, opts = {}) {
+  // Blocks (either way) and private accounts come first: nothing of theirs is visible.
+  if (viewerId !== post.user_id && !(await access.canSeeAccount(post.user_id, viewerId, { admin: !!opts.admin, ownerPrivate: post.private_account }))) return false;
   if (post.price > 0) {
     if (!viewerId) return false;
     if (viewerId === post.user_id || opts.admin) return true;
@@ -502,6 +505,7 @@ async function setPreview(ownerId, postId, buf) {
 async function getPostImage(id, viewerId, which, opts = {}) {
   const meta = await getPostMeta(id);
   if (!meta || meta.removed || meta.is_banned) return { status: 404 };
+  if (viewerId !== meta.user_id && !(await access.canSeeAccount(meta.user_id, viewerId, { admin: !!opts.admin, ownerPrivate: meta.private_account }))) return { status: 403 };
   if (!(meta.price > 0 && meta.visibility === 'public') && !(await canView(meta, viewerId, opts))) return { status: 403 };
   const col = which === 'cover' ? 'cover' : 'preview';
   const d = (await pool().query(`SELECT ${col} AS data, ${col}_mime AS mime FROM posts WHERE id = $1`, [id])).rows[0];
@@ -630,7 +634,7 @@ async function adminPurchases(postId) {
 
 async function getPostMeta(id) {
   const r = await pool().query(
-    `SELECT p.id, p.user_id, p.kind, p.mime, p.visibility, p.removed, p.key_version, p.price, u.is_banned
+    `SELECT p.id, p.user_id, p.kind, p.mime, p.visibility, p.removed, p.key_version, p.price, p.comments_off, p.caption, u.is_banned, u.private_account, u.username
      FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = $1`, [id]);
   return r.rows[0] || null;
 }
@@ -676,6 +680,7 @@ async function react(userId, postId, reaction) {
     if (p.visibility === 'private' && p.user_id !== userId && !(await inAudience(p.id, userId))) throw new Error('Post not found.');
     if (p.visibility !== 'public') throw new Error('Only public posts can be liked or disliked.');
     if (p.user_id === userId) throw new Error("You can't react to your own post.");
+    if (!(await access.canSeeAccount(p.user_id, userId))) throw new Error('Post not found.');
     const poster = (await client.query('SELECT is_banned FROM users WHERE id = $1 FOR UPDATE', [p.user_id])).rows[0];
     if (!poster || poster.is_banned) throw new Error('Post not found.');
     const row = (await client.query('SELECT reaction, applied_halves FROM post_reactions WHERE post_id = $1 AND user_id = $2', [postId, userId])).rows[0];
@@ -689,7 +694,7 @@ async function react(userId, postId, reaction) {
     const dl = (prev === 'like' ? -1 : 0) + (next === 'like' ? 1 : 0);
     const dd = (prev === 'dislike' ? -1 : 0) + (next === 'dislike' ? 1 : 0);
     const c = (await client.query('UPDATE posts SET like_count = like_count + $1::int, dislike_count = dislike_count + $2::int WHERE id = $3 RETURNING like_count, dislike_count', [dl, dd, postId])).rows[0];
-    return { reaction: next, likes: c.like_count, dislikes: c.dislike_count, posterId: p.user_id };
+    return { reaction: next, prev, likes: c.like_count, dislikes: c.dislike_count, posterId: p.user_id, kind: p.kind };
   });
 }
 
@@ -725,6 +730,7 @@ async function reportPost(reporterId, postId, reason) {
 const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at, p.post_key, p.key_version,
   p.title, p.price, p.sales_paused, p.review_status, p.sale_count, p.sale_cash, p.sale_reward, p.cover_ver, p.preview_ver,
   (p.cover IS NOT NULL) AS has_cover, (p.preview IS NOT NULL) AS has_preview, p.view_count, p.duration_ms, p.origin, p.link_meta,
+  p.comment_count, p.comments_off, p.repost_count, u.private_account,
   u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo`;
 
 async function myReactions(viewerId, ids) {
@@ -757,8 +763,11 @@ function shape(p, { visible, mine, myReaction, audienceCount, unlocks, bought, a
     ...(mine && p.visibility === 'key' ? { key: p.post_key, keyVersion: p.key_version, unlocks: unlocks || 0 } : {}), // the key only ever goes to its poster
     author: { username: p.username, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver) } };
   // Paid and locked: the storefront (title, caption, price, cover art / blurred preview), never the media.
-  if (!visible && paid) return { ...base, locked: true, payLocked: true, caption: p.caption, media: null, cover, preview };
+  if (!visible && paid) return { ...base, locked: true, payLocked: true, caption: p.caption, media: null, cover, preview, commentsOff: !!p.comments_off };
   if (!visible) return { ...base, locked: true, caption: '', media: null }; // placeholder only: no caption, no media URL
+  // Wave 1 social: comment count / comments off, reposts (public posts only can be reposted).
+  Object.assign(base, { commentCount: p.comment_count || 0, commentsOff: !!p.comments_off, repostCount: p.repost_count || 0,
+    canRepost: p.visibility === 'public' && !mine && !p.private_account });
   if (p.kind === 'link') {
     let m = null; try { m = JSON.parse(p.link_meta || 'null'); } catch {}
     return { ...base, locked: false, caption: p.caption, media: null, link: linkView(m),
@@ -770,6 +779,7 @@ function shape(p, { visible, mine, myReaction, audienceCount, unlocks, bought, a
 }
 
 async function listForProfile(ownerId, viewerId, { admin = false } = {}) {
+  if (!(await access.canSeeAccount(ownerId, viewerId, { admin }))) return []; // blocked, or a private account they don't follow
   const r = await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
     WHERE p.user_id = $1 AND NOT p.removed ORDER BY p.id DESC`, [ownerId]);
   const mine = !!viewerId && viewerId === ownerId;
@@ -809,27 +819,96 @@ async function listForProfile(ownerId, viewerId, { admin = false } = {}) {
   const bought = await myPurchases(mine ? null : viewerId, rows.filter((p) => p.price > 0).map((p) => p.id));
   const visibleFor = (p) => (p.price > 0 ? mine || admin || bought.has(p.id)
     : p.visibility === 'public' || p.visibility === 'private' || (p.visibility === 'key' ? mine || opened.has(p.id) : friend));
-  return rows.map((p) => ({ ...shape(p, { visible: visibleFor(p), mine, myReaction: reacts[p.id], audienceCount: counts[p.id], unlocks: unlocks[p.id], bought: bought.has(p.id), admin }),
-    ...(p.visibility === 'key' && !mine ? { keyLocked: !opened.has(p.id) } : {}) }));
+  return decorate(viewerId, rows.map((p) => ({ ...shape(p, { visible: visibleFor(p), mine, myReaction: reacts[p.id], audienceCount: counts[p.id], unlocks: unlocks[p.id], bought: bought.has(p.id), admin }),
+    ...(p.visibility === 'key' && !mine ? { keyLocked: !opened.has(p.id) } : {}) })));
 }
 
-async function feed(viewerId, before, { admin = false } = {}) {
+// Wave 1: per-viewer flags on shaped posts (saved 🔖, reposted ↻).
+async function decorate(viewerId, list) {
+  const ids = list.filter((p) => !p.locked || p.payLocked).map((p) => p.id);
+  if (!viewerId || !ids.length) return list;
+  const ph = ids.map((_, i) => '$' + (i + 2)).join(',');
+  const [sv, rp] = await Promise.all([
+    pool().query(`SELECT post_id FROM saves WHERE user_id = $1 AND post_id IN (${ph})`, [viewerId, ...ids]),
+    pool().query(`SELECT post_id FROM reposts WHERE user_id = $1 AND post_id IN (${ph})`, [viewerId, ...ids])]);
+  const saved = new Set(sv.rows.map((x) => x.post_id)), rep = new Set(rp.rows.map((x) => x.post_id));
+  for (const p of list) if (ids.includes(p.id)) { p.saved = saved.has(p.id); p.reposted = rep.has(p.id); }
+  return list;
+}
+// Shape arbitrary rows (LIST_COLS) for one viewer, checking each post's own visibility. Rows the viewer may not see
+// are dropped, except paid storefronts. Used by Saved and the Following feed's reposts.
+async function shapeRows(rows, viewerId, { admin = false } = {}) {
+  const out = [];
+  const bought = await myPurchases(viewerId, rows.filter((p) => p.price > 0 && p.user_id !== viewerId).map((p) => p.id));
+  const reacts = await myReactions(viewerId, rows.filter((p) => p.visibility === 'public').map((p) => p.id));
+  for (const p of rows) {
+    const mine = !!viewerId && viewerId === p.user_id;
+    if (!mine && !(await access.canSeeAccount(p.user_id, viewerId, { admin, ownerPrivate: p.private_account }))) continue;
+    const visible = await canView(p, viewerId, { admin });
+    if (!visible && !(p.price > 0 && p.visibility === 'public')) continue;
+    out.push(shape(p, { visible, mine, myReaction: reacts[p.id], bought: bought.has(p.id), admin }));
+  }
+  return decorate(viewerId, out);
+}
+
+async function feed(viewerId, before, { admin = false, filter = 'all' } = {}) {
+  if (filter === 'following') return followingFeed(viewerId, before, { admin });
   before = parseInt(before, 10);
   const params = [FEED_PAGE + 1];
   let where = "p.visibility = 'public' AND p.kind <> 'reel' AND NOT p.removed AND NOT u.is_banned"; // reels have their own feed (/reels)
-  if (Number.isInteger(before) && before > 0) { params.push(before); where += ' AND p.id < $2'; }
+  if (Number.isInteger(before) && before > 0) { params.push(before); where += ` AND p.id < $${params.length}`; }
+  where += await access.authorFilter(viewerId, params, { admin });
   const r = await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
     WHERE ${where} ORDER BY p.id DESC LIMIT $1`, params);
   const rows = r.rows.slice(0, FEED_PAGE);
   const reacts = await myReactions(viewerId, rows.map((p) => p.id));
   const bought = await myPurchases(viewerId, rows.filter((p) => p.price > 0 && p.user_id !== viewerId).map((p) => p.id));
   return {
-    posts: rows.map((p) => {
+    posts: await decorate(viewerId, rows.map((p) => {
       const mine = viewerId === p.user_id;
       return shape(p, { visible: p.price > 0 ? mine || admin || bought.has(p.id) : true, mine, myReaction: reacts[p.id], bought: bought.has(p.id), admin });
-    }),
+    })),
     next: r.rows.length > FEED_PAGE ? rows[rows.length - 1].id : null
   };
+}
+
+// Following feed: public posts by creators you follow + public posts they reposted (with "↻ reposted by"), newest
+// first. Cursor = a time in ms ("before"), because posts and reposts interleave.
+async function followeeIds(viewerId) {
+  if (!viewerId) return [];
+  return (await pool().query("SELECT followee_id AS id FROM follows WHERE follower_id = $1 AND status = 'active'", [viewerId])).rows.map((x) => x.id);
+}
+async function followingFeed(viewerId, before, { admin = false } = {}) {
+  if (!viewerId) return { filter: 'following', posts: [], next: null, needLogin: true };
+  const ids = await followeeIds(viewerId);
+  if (!ids.length) return { filter: 'following', posts: [], next: null, noFollows: true };
+  const b = Number(before);
+  const cut = Number.isFinite(b) && b > 0 ? new Date(b) : new Date(Date.now() + 60000);
+  const pa = [FEED_PAGE + 1, cut];
+  const inList = (arr) => arr.map((id) => { pa.push(id); return '$' + pa.length; }).join(',');
+  let w = `p.visibility = 'public' AND p.kind <> 'reel' AND NOT p.removed AND NOT u.is_banned AND p.created_at < $2 AND p.user_id IN (${inList(ids)})`;
+  w += await access.authorFilter(viewerId, pa, { admin });
+  const own = (await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id WHERE ${w} ORDER BY p.created_at DESC LIMIT $1`, pa)).rows;
+  const pr = [FEED_PAGE + 1, cut];
+  const inR = (arr) => arr.map((id) => { pr.push(id); return '$' + pr.length; }).join(',');
+  let wr = `p.visibility = 'public' AND NOT p.removed AND NOT u.is_banned AND r.created_at < $2 AND r.user_id IN (${inR(ids)}) AND NOT ru.is_banned`;
+  wr += await access.authorFilter(viewerId, pr, { admin });
+  const reps = (await pool().query(`SELECT ${LIST_COLS}, r.created_at AS r_at, r.quote AS r_quote, ru.username AS r_username, ru.avatar AS r_avatar, ru.avatar_ver AS r_avatar_ver,
+      (ru.avatar_photo IS NOT NULL) AS r_has_photo FROM reposts r JOIN posts p ON p.id = r.post_id JOIN users u ON u.id = p.user_id JOIN users ru ON ru.id = r.user_id
+      WHERE ${wr} ORDER BY r.created_at DESC LIMIT $1`, pr)).rows;
+  const items = [...own.map((p) => ({ p, at: new Date(p.created_at).getTime() })), ...reps.map((p) => ({ p, at: new Date(p.r_at).getTime(), rep: true }))]
+    .sort((x, y) => y.at - x.at);
+  const seen = new Set(), page = [];
+  for (const it of items) { if (page.length >= FEED_PAGE) break; if (seen.has(it.p.id)) continue; seen.add(it.p.id); page.push(it); }
+  const shaped = await shapeRows(page.map((it) => it.p), viewerId, { admin });
+  const byId = new Map(shaped.map((x) => [x.id, x]));
+  const posts = [];
+  for (const it of page) {
+    const s = byId.get(it.p.id); if (!s) continue;
+    posts.push(it.rep ? { ...s, repost: { by: { username: it.p.r_username, avatar: it.p.r_avatar, avatarUrl: db.avatarUrl(it.p.r_username, it.p.r_has_photo, it.p.r_avatar_ver) }, quote: it.p.r_quote || '', at: it.p.r_at } } : s);
+  }
+  const more = items.length > page.length;
+  return { filter: 'following', posts, next: more && page.length ? page[page.length - 1].at : null };
 }
 
 // ---------- Reels ----------
@@ -843,21 +922,27 @@ function reelScore(p, now) {
 async function shapeReels(rows, viewerId, admin) {
   const reacts = await myReactions(viewerId, rows.filter((p) => p.visibility === 'public' && !(p.price > 0)).map((p) => p.id));
   const bought = await myPurchases(viewerId, rows.filter((p) => p.price > 0 && p.user_id !== viewerId).map((p) => p.id));
-  return rows.map((p) => {
+  return decorate(viewerId, rows.map((p) => {
     const mine = !!viewerId && viewerId === p.user_id;
     return shape(p, { visible: p.price > 0 ? mine || admin || bought.has(p.id) : true, mine, myReaction: reacts[p.id], bought: bought.has(p.id), admin });
-  });
+  }));
 }
 async function reelsFeed(viewerId, { tab = 'foryou', offset, before, admin = false, now = Date.now() } = {}) {
   if (tab === 'following') {
     if (!viewerId) return { tab, reels: [], next: null, needLogin: true };
+    // Your friends' reels you may see (public, friends-only, private ones you were picked for) + public reels of creators you follow.
     const f = await pool().query(
       'SELECT a.friend_id AS id FROM friends a JOIN friends b ON b.owner_id = a.friend_id AND b.friend_id = a.owner_id WHERE a.owner_id = $1', [viewerId]);
-    const ids = f.rows.map((x) => x.id);
-    if (!ids.length) return { tab, reels: [], next: null, noFriends: true };
-    const params = [viewerId, REELS_PAGE + 1, ...ids];
-    let where = `p.kind = 'reel' AND NOT p.removed AND NOT u.is_banned AND p.user_id IN (${ids.map((_, i) => '$' + (i + 3)).join(',')})
-      AND (p.visibility = 'public' OR p.visibility = 'locked' OR (p.visibility = 'private' AND pa.user_id IS NOT NULL))`;
+    const friendIds = f.rows.map((x) => x.id);
+    const follow = (await followeeIds(viewerId)).filter((id) => !friendIds.includes(id));
+    if (!friendIds.length && !follow.length) return { tab, reels: [], next: null, noFriends: true };
+    const params = [viewerId, REELS_PAGE + 1];
+    const inList = (arr) => arr.map((id) => { params.push(id); return '$' + params.length; }).join(',');
+    const parts = [];
+    if (friendIds.length) parts.push(`(p.user_id IN (${inList(friendIds)}) AND (p.visibility = 'public' OR p.visibility = 'locked' OR (p.visibility = 'private' AND pa.user_id IS NOT NULL)))`);
+    if (follow.length) parts.push(`(p.user_id IN (${inList(follow)}) AND p.visibility = 'public')`);
+    let where = `p.kind = 'reel' AND NOT p.removed AND NOT u.is_banned AND (${parts.join(' OR ')})`;
+    where += await access.authorFilter(viewerId, params, { admin });
     const b = parseInt(before, 10);
     if (Number.isInteger(b) && b > 0) { params.push(b); where += ` AND p.id < $${params.length}`; }
     const r = await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
@@ -866,8 +951,10 @@ async function reelsFeed(viewerId, { tab = 'foryou', offset, before, admin = fal
     const rows = r.rows.slice(0, REELS_PAGE);
     return { tab, reels: await shapeReels(rows, viewerId, admin), next: r.rows.length > REELS_PAGE ? rows[rows.length - 1].id : null };
   }
+  const fp = [];
+  const af = await access.authorFilter(viewerId, fp, { admin });
   const r = await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
-    WHERE p.kind = 'reel' AND p.visibility = 'public' AND NOT p.removed AND NOT u.is_banned ORDER BY p.id DESC LIMIT 500`);
+    WHERE p.kind = 'reel' AND p.visibility = 'public' AND NOT p.removed AND NOT u.is_banned${af} ORDER BY p.id DESC LIMIT 500`, fp);
   const sorted = r.rows.map((p) => ({ p, s: reelScore(p, now) })).sort((x, y) => y.s - x.s || y.p.id - x.p.id).map((x) => x.p);
   const off = Math.max(0, parseInt(offset, 10) || 0);
   const rows = sorted.slice(off, off + REELS_PAGE);
@@ -881,6 +968,8 @@ async function getReel(id, viewerId, { admin = false } = {}) {
   const p = r.rows[0];
   if (!p) return { status: 404 };
   const mine = !!viewerId && viewerId === p.user_id;
+  if (!mine && viewerId && await access.isBlocked(p.user_id, viewerId)) return { status: 404 };
+  if (!mine && !(await access.canSeeAccount(p.user_id, viewerId, { admin, ownerPrivate: p.private_account }))) return { status: 403, privateAccount: true };
   if (p.visibility === 'private' && !mine && !admin && !(await inAudience(p.id, viewerId))) return { status: 404 };
   if (p.visibility === 'locked' && !mine && !admin && !(await isFriend(p.user_id, viewerId))) return { status: 403 };
   return { status: 200, reel: (await shapeReels([p], viewerId, admin))[0] };
@@ -911,7 +1000,7 @@ async function postIdForLegacyVideo(videoId) {
   return r.rows[0]?.id || null;
 }
 
-module.exports = { createLinkPost, LINK_POSTS_PER_DAY, REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
+module.exports = { decorate, shapeRows, followeeIds, followingFeed, LIST_COLS, getPostMeta, createLinkPost, LINK_POSTS_PER_DAY, REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
   TITLE_MAX, PRICE_MIN, PRICE_MAX, PAID_REPORTS_TO_HIDE, parsePrice, splitPrice, setCover, setPreview, getPostImage, buyPost, hasPurchase,
   setSalesPaused, adminRefundPurchase, adminRefundPost, adminRestorePost, adminSetSalesPaused, adminListPaid, adminPurchases, MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,

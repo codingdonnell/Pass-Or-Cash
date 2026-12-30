@@ -132,6 +132,8 @@ async function block(meId, username) {
   const other = await findOther(username);
   if (other.id === meId) throw new Error("You can't block yourself.");
   await pool().query('INSERT INTO dm_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [meId, other.id]);
+  // One block list everywhere (wave 1): blocking also ends follows both ways.
+  await pool().query('DELETE FROM follows WHERE (follower_id = $1 AND followee_id = $2) OR (follower_id = $2 AND followee_id = $1)', [meId, other.id]);
   return { other, blocked: true };
 }
 async function unblock(meId, username) {
@@ -145,6 +147,7 @@ async function report(meId, username, reason) {
   if (other.id === meId) throw new Error("You can't report yourself.");
   await db.logReport(meId, other.id, ('[dm] ' + String(reason || 'unspecified')).slice(0, 200));
   await pool().query('INSERT INTO dm_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [meId, other.id]);
+  await pool().query('DELETE FROM follows WHERE (follower_id = $1 AND followee_id = $2) OR (follower_id = $2 AND followee_id = $1)', [meId, other.id]);
   return { other, reported: true, blocked: true };
 }
 

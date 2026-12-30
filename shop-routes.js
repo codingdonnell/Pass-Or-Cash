@@ -8,7 +8,7 @@ const shopImport = require('./shop-import');
 const theme = require('./shop-theme');
 const media = require('./media');
 
-function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, isAdmin, notifyUser, stripePay, posts }) {
+function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, isAdmin, notifyUser, stripePay, posts, notifications }) {
   const page = (req, res) => res.sendFile(path.join(__dirname, 'shop.html'));
   app.get(['/shop', '/shop/sell', '/shop/orders', '/shop/board'], page);
   app.get('/shop/item/:id(\\d+)', page);
@@ -183,16 +183,23 @@ function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, 
     const r = await fn(req);
     const o = await shop.orderById(id(req));
     if (o) { notifyUser(o.buyer_id, { type: 'shop-order-update', order: o.id }); notifyUser(o.seller_id, { type: 'shop-order-update', order: o.id }); }
+    // Wave 1 bell: tell the other side of the order (not the one who acted).
+    if (o && notifications) {
+      const other = req.user.id === o.buyer_id ? o.seller_id : o.buyer_id;
+      const verb = { ship: 'marked your order as shipped', trust: 'trusted the hand-off for an order', received: 'marked an order as received', handoff: 'confirmed a hand-off',
+        cancel: 'canceled an order', refund: 'refunded your order', 'retry-payout': 'retried a payout' }[note] || 'updated an order';
+      notifications.notify(other, 'order', { actorId: req.user.id, text: `${verb} (#${o.id})`, link: '/shop/orders', dedupe: `order:${o.id}:${note || 'x'}`, dedupeHours: 1 });
+    }
     res.json({ ok: true, ...r });
   });
   const act = rate('shop-order-act', 120, 60 * 60 * 1000);
-  app.post('/api/shop/orders/:id(\\d+)/ship', needDb, requireUser, act, orderAct((req) => shop.markShipped(req.user.id, id(req), req.body || {})));
-  app.post('/api/shop/orders/:id(\\d+)/trust', needDb, requireUser, act, orderAct((req) => shop.buyerTrust(req.user.id, id(req))));
-  app.post('/api/shop/orders/:id(\\d+)/received', needDb, requireUser, act, orderAct((req) => shop.buyerReceived(req.user.id, id(req))));
-  app.post('/api/shop/orders/:id(\\d+)/handoff', needDb, requireUser, act, orderAct((req) => shop.trustedHandoff(req.user.id, id(req))));
-  app.post('/api/shop/orders/:id(\\d+)/cancel', needDb, requireUser, act, orderAct((req) => shop.buyerCancel(req.user.id, id(req))));
-  app.post('/api/shop/orders/:id(\\d+)/refund', needDb, requireUser, act, orderAct((req) => shop.sellerRefund(req.user.id, id(req))));
-  app.post('/api/shop/orders/:id(\\d+)/retry-payout', needDb, requireUser, act, orderAct((req) => shop.retryPayout(req.user.id, id(req))));
+  app.post('/api/shop/orders/:id(\\d+)/ship', needDb, requireUser, act, orderAct((req) => shop.markShipped(req.user.id, id(req), req.body || {}), 'ship'));
+  app.post('/api/shop/orders/:id(\\d+)/trust', needDb, requireUser, act, orderAct((req) => shop.buyerTrust(req.user.id, id(req)), 'trust'));
+  app.post('/api/shop/orders/:id(\\d+)/received', needDb, requireUser, act, orderAct((req) => shop.buyerReceived(req.user.id, id(req)), 'received'));
+  app.post('/api/shop/orders/:id(\\d+)/handoff', needDb, requireUser, act, orderAct((req) => shop.trustedHandoff(req.user.id, id(req)), 'handoff'));
+  app.post('/api/shop/orders/:id(\\d+)/cancel', needDb, requireUser, act, orderAct((req) => shop.buyerCancel(req.user.id, id(req)), 'cancel'));
+  app.post('/api/shop/orders/:id(\\d+)/refund', needDb, requireUser, act, orderAct((req) => shop.sellerRefund(req.user.id, id(req)), 'refund'));
+  app.post('/api/shop/orders/:id(\\d+)/retry-payout', needDb, requireUser, act, orderAct((req) => shop.retryPayout(req.user.id, id(req)), 'retry-payout'));
   app.get('/api/shop/orders/:id(\\d+)/messages', needDb, requireUser, wrap(async (req, res) => { noStore(res); const r = await shop.orderMessages(req.user.id, id(req)); delete r.otherId; res.json(r); }));
   app.post('/api/shop/orders/:id(\\d+)/messages', needDb, requireUser, rate('shop-msg', 60, 60 * 60 * 1000), wrap(async (req, res) => {
     const r = await shop.sendOrderMessage(req.user.id, id(req), req.body?.text);

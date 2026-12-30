@@ -1,4 +1,4 @@
-// Pass or Cash service worker: just enough to make the site installable and to receive "Share to Pass or Cash"
+// Pass or Cash service worker: makes the site installable, receives "Share to Pass or Cash" and shows Web Push notifications
 // (Web Share Target). Pages are never cached here, so the site is always fresh.
 // A share arrives as a multipart POST to /share-target: files are kept in the 'poc-share' cache for the composer,
 // then the browser is sent to /post?shared=1 with the title / text / url, where the composer opens prefilled.
@@ -27,3 +27,24 @@ async function receiveShare(request) {
   } catch (e) { q.set('share_error', '1'); }
   return Response.redirect('/post?' + q.toString(), 303);
 }
+
+// ---------- Web Push (wave 1): show the notification, open its page when tapped ----------
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { d = { body: event.data ? event.data.text() : '' }; }
+  const title = d.title || 'Pass or Cash';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: d.tag || undefined, renotify: !!d.tag,
+    data: { url: typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/' }
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) { if (w.url === url && 'focus' in w) return w.focus(); }
+    for (const w of wins) { if ('navigate' in w && 'focus' in w) { await w.focus(); return w.navigate(url); } }
+    return self.clients.openWindow(url);
+  })());
+});

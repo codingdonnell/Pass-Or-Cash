@@ -17,7 +17,8 @@ const PAID_ONLY = {
   boosts:         'Boost your listings and spotlight your shop',
   sellPosts:      'Sell locked posts',
   premiumFilters: 'Unlock premium camera filters',
-  reactions:      'Like and dislike posts'
+  reactions:      'Like and dislike posts',
+  commentLikes:   'Like comments'
 };
 
 // Cash-out minimums, in earned tokens (only tokens earned from other players ever cash out; reward tokens never do).
