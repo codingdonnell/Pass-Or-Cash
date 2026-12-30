@@ -177,7 +177,8 @@ async function tray(viewerId) {
   const list = [...by.values()];
   const mine = list.find((g) => g.mine);
   const others = list.filter((g) => !g.mine).sort((a, b) => (b.unseen > 0) - (a.unseen > 0) || new Date(b.latestAt) - new Date(a.latestAt));
-  return { me: mine ? strip(mine) : null, rings: others.map(strip), max: MAX_ACTIVE };
+  const self = (await pool().query(`SELECT ${USER_COLS} FROM users u WHERE u.id = $1`, [viewerId])).rows[0];
+  return { me: mine ? strip(mine) : null, self: self ? shapeUser(self) : null, rings: others.map(strip), max: MAX_ACTIVE };
 }
 const strip = (g) => ({ user: g.user, count: g.count, unseen: g.unseen, hasUnseen: g.unseen > 0, latestAt: g.latestAt, close: g.close, mine: g.mine });
 

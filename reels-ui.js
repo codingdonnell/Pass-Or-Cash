@@ -53,12 +53,13 @@
         ${p.canRepost || p.reposted ? `<button type="button" class="reel-btn" data-repost aria-pressed="${!!p.reposted}" aria-label="Repost"><span class="ic">↻</span><span data-n="reposts">${fmt(p.repostCount)}</span></button>` : ''}
         ${p.locked && !p.payLocked ? '' : `<button type="button" class="reel-btn" data-save aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Saved' : 'Save'}"><span class="ic">🔖</span><span class="lbl">${p.saved ? 'Saved' : 'Save'}</span></button>`}
         <button type="button" class="reel-btn" data-share aria-label="Share"><span class="ic">↗</span><span>Share</span></button>
+        ${p.canRemix ? '<button type="button" class="reel-btn" data-remix aria-label="Duet or stitch this reel"><span class="ic">🎭</span><span>Remix</span></button>' : ''}
         ${p.mine ? '' : `<button type="button" class="reel-btn" data-tip aria-label="Send tokens to $${esc(a.username)}"><span class="ic">🪙</span><span>Tip</span></button>`}
         ${p.mine || p.locked ? '' : '<button type="button" class="reel-btn" data-rep aria-label="Report"><span class="ic">⚑</span><span>Report</span></button>'}
         ${p.locked ? '' : `<button type="button" class="reel-btn" data-mute aria-label="${muted ? 'Unmute' : 'Mute'}"><span class="ic">${muted ? '🔇' : '🔊'}</span><span>${muted ? 'Sound' : 'Mute'}</span></button>`}
       </div>
       <div class="reel-info space-y-1">
-        <div class="flex items-center gap-2 flex-wrap"><a href="/u/${encodeURIComponent(a.username)}" class="reel-name hover:underline">$${esc(a.username)}</a>${badge(p)}${p.origin === 'live' ? '<span class="reel-chip">🔴 From live</span>' : ''}</div>
+        <div class="flex items-center gap-2 flex-wrap"><a href="/u/${encodeURIComponent(a.username)}" class="reel-name hover:underline">$${esc(a.username)}</a>${badge(p)}${p.origin === 'live' ? '<span class="reel-chip">🔴 From live</span>' : ''}${p.remix ? `<a class="reel-chip w2-remix-chip" ${p.remix.available ? `href="/reels?r=${p.remix.of}"` : ''}>🎭 ${p.remix.kind === 'stitch' ? 'Stitched' : 'Duet'} with $${esc(p.remix.username || 'a creator')}</a>` : ''}</div>
         ${p.caption ? `<p class="text-sm break-words">${POC.captionHtml ? POC.captionHtml(p.caption) : esc(p.caption)}</p>` : ''}
         ${p.views != null ? `<p class="text-xs text-slate-200">👁 <span data-n="views" data-v="${p.views || 0}">${fmt(p.views)}</span> <span data-l="views">${p.views === 1 ? 'view' : 'views'}</span></p>` : ''}
       </div>

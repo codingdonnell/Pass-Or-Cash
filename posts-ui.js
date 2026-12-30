@@ -102,6 +102,7 @@ window.POC = window.POC || {};
     }
     if (p.kind === 'music') return musicHtml(p);
     if (p.kind === 'link') return `<div class="bg-dark-900">${POC.linkHtml(p.link)}</div>`;
+    if (p.kind === 'poll') return p.poll ? `<div class="p-3 pb-0">${POC.pollHtml(p.poll)}</div>` : '';
     // Reel: a vertical thumbnail that opens the full-screen player (/reels?r=ID).
     if (p.kind === 'reel') {
       return `<a href="/reels?r=${p.id}" class="block relative bg-black" aria-label="Watch this reel">
@@ -119,8 +120,45 @@ window.POC = window.POC || {};
   }
 
   // Captions: @mentions link to the player's page (the server only notifies people who can see the post).
-  const captionHtml = (t) => esc(t).replace(/(^|[^A-Za-z0-9_@$.&;])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_])/g, (m, pre, n) => `${pre}<a class="mention" href="/u/${encodeURIComponent(n)}">@${n}</a>`);
+  // Wave 2: #hashtags link to their page (/explore/tags/tag). Runs on escaped text; "&#39;" never matches (letter first, no "&" before).
+  POC.tagify = (html) => html.replace(/(^|[^A-Za-z0-9_&#;])#([A-Za-z][A-Za-z0-9_]{1,29})(?![A-Za-z0-9_])/g, (m, pre, t) => `${pre}<a class="hashtag" href="/explore/tags/${t.toLowerCase()}">#${t}</a>`);
+  const captionHtml = (t) => POC.tagify(esc(t).replace(/(^|[^A-Za-z0-9_@$.&;])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_])/g, (m, pre, n) => `${pre}<a class="mention" href="/u/${encodeURIComponent(n)}">@${n}</a>`));
   POC.captionHtml = captionHtml;
+  // Wave 2 polls (poll posts and story poll stickers): vote buttons until you vote, then animated result bars.
+  const left = (t) => { const ms = new Date(t) - Date.now(); if (ms <= 0) return 'Final results'; const h = ms / 3.6e6; return h >= 24 ? `${Math.ceil(h / 24)}d left` : h >= 1 ? `${Math.ceil(h)}h left` : `${Math.max(1, Math.ceil(ms / 60000))}m left`; };
+  POC.pollHtml = (poll, { compact = false } = {}) => {
+    if (!poll) return '';
+    const shown = poll.total !== undefined;
+    const top = shown ? Math.max(...poll.options.map((o) => o.votes || 0)) : 0;
+    const opts = poll.options.map((o, i) => {
+      if (poll.canVote) return `<button type="button" class="w2-opt" data-poll-vote="${poll.id}" data-choice="${i}">${esc(o.text)}</button>`;
+      if (!shown) return `<div class="w2-bar"><span>${esc(o.text)}</span></div>`;
+      const pct = poll.total ? Math.round(((o.votes || 0) / poll.total) * 100) : 0;
+      return `<div class="w2-bar${poll.myVote === i ? ' me' : ''}${o.votes && o.votes === top ? ' top' : ''}"><i style="--w:${pct}%"></i><span>${esc(o.text)}${poll.myVote === i ? ' ✓' : ''}</span><b>${pct}%</b></div>`;
+    }).join('');
+    const foot = shown ? `${poll.total} ${poll.total === 1 ? 'vote' : 'votes'} · ${poll.ended ? 'Final results' : left(poll.endsAt)}` : poll.ended ? 'Final results' : poll.mine ? left(poll.endsAt) : `Vote to see results · ${left(poll.endsAt)}`;
+    return `<div class="w2-poll${compact ? ' compact' : ''}" data-poll="${poll.id}"><p class="w2-poll-q">📊 ${esc(poll.question)}</p><div class="w2-opts">${opts}</div><p class="w2-poll-foot">${foot}</p><p class="w2-poll-err"></p></div>`;
+  };
+  if (!window.__w2PollVote) {
+    window.__w2PollVote = true;
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-poll-vote]');
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!POC.me) { POC.openAuth?.('login'); return; }
+      const box = b.closest('[data-poll]');
+      box.querySelectorAll('[data-poll-vote]').forEach((x) => { x.disabled = true; });
+      try {
+        const r = await fetch(`/api/polls/${b.dataset.pollVote}/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choice: +b.dataset.choice }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { if (d && POC.handleGate?.(d)) return; throw new Error(d.error || 'Could not vote.'); }
+        const tmp = document.createElement('div'); tmp.innerHTML = POC.pollHtml(d.poll, { compact: box.classList.contains('compact') });
+        const el = tmp.firstElementChild; box.replaceWith(el);
+        requestAnimationFrame(() => el.classList.add('voted'));
+        document.dispatchEvent(new CustomEvent('poc:poll-voted', { detail: d.poll }));
+      } catch (err) { box.querySelector('.w2-poll-err').textContent = err.message; box.querySelectorAll('[data-poll-vote]').forEach((x) => { x.disabled = false; }); }
+    }, true);
+  }
   POC.postCard = (p, { showAuthor = false } = {}) => {
     const active = 'bg-indigo-600 text-white', idle = 'bg-dark-700 hover:bg-dark-600';
     const reactions = p.locked || p.paid || p.visibility !== 'public' ? '' : `
@@ -157,7 +195,8 @@ window.POC = window.POC || {};
       ${showAuthor ? `<div class="flex items-center gap-2 px-3 py-2"><a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 min-w-0 hover:underline">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold truncate">$${esc(p.author.username)}</span></a>${follow}</div>` : ''}
       ${mediaHtml(p)}
       <div class="p-3 space-y-2">
-        ${p.caption ? `<p class="text-sm text-slate-300 break-words">${captionHtml(p.caption)}</p>` : ''}
+        ${p.remix ? `<p class="w2-remix">🎭 ${p.remix.kind === 'stitch' ? 'Stitched' : 'Duet'} with ${p.remix.username ? (p.remix.available ? `<a href="/reels?r=${p.remix.of}" class="hover:underline">$${esc(p.remix.username)}</a>` : `$${esc(p.remix.username)}`) : 'a reel'}</p>` : ''}
+        ${p.caption && p.kind !== 'poll' ? `<p class="text-sm text-slate-300 break-words">${captionHtml(p.caption)}</p>` : ''}
         ${social}
         <div class="flex items-center justify-between gap-2">${reactions || badge || '<span></span>'}<span class="flex items-center gap-3 shrink-0">${share}${action}</span></div>
         ${reactions && badge ? badge : ''}

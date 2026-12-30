@@ -254,6 +254,11 @@ window.POC = window.POC || {};
   function social() {
     if (NO_TABBAR.test(location.pathname) || document.getElementById('poc-social-js')) return;
     const s = document.createElement('script'); s.id = 'poc-social-js'; s.src = '/social-ui.js'; s.defer = true; document.head.appendChild(s);
+    // Wave 2: stories ring / viewer / camera (stories-ui.js), search button, polls, scheduled lives (wave2-ui.js),
+    // duets and stitches on /reels (duet-ui.js).
+    const add = (id, src) => { const x = document.createElement('script'); x.id = id; x.src = src; x.defer = true; document.head.appendChild(x); };
+    add('poc-stories-js', '/stories-ui.js'); add('poc-wave2-js', '/wave2-ui.js');
+    if (location.pathname.startsWith('/reels')) add('poc-duet-js', '/duet-ui.js');
   }
   social();
   function ready() { tabbar(); entrance(); urlMilestones(); pwa(); }

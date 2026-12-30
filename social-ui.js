@@ -30,8 +30,10 @@ window.POC = window.POC || {};
   // @mentions → links. known: the usernames the server resolved (comments); without it every @handle links (captions).
   POC.linkify = (text, known) => {
     const set = known ? new Set(known.map((x) => String(x).toLowerCase())) : null;
-    return esc(text).replace(/(^|[^A-Za-z0-9_@$.&;])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_])/g, (m, pre, name) =>
+    const html = esc(text).replace(/(^|[^A-Za-z0-9_@$.&;])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_])/g, (m, pre, name) =>
       (!set || set.has(name.toLowerCase()) ? `${pre}<a class="mention" href="/u/${encodeURIComponent(name)}">@${name}</a>` : m));
+    // Wave 2: #hashtags → their page.
+    return html.replace(/(^|[^A-Za-z0-9_&#;])#([A-Za-z][A-Za-z0-9_]{1,29})(?![A-Za-z0-9_])/g, (m, pre, t) => `${pre}<a class="hashtag" href="/explore/tags/${t.toLowerCase()}">#${t}</a>`);
   };
   function toast(html, ms = 3200, href) {
     document.querySelectorAll('.soc-toast').forEach((x) => x.remove());
@@ -58,6 +60,7 @@ window.POC = window.POC || {};
     const s = { wrap, el: wrap.querySelector('.soc-sheet'), head: wrap.querySelector('.soc-head'), body: wrap.querySelector('.soc-body'), foot: wrap.querySelector('.soc-foot'), close };
     return s;
   }
+  POC.sheet = sheet; // wave 2 (stories, polls, schedules, duets) reuses the bottom sheet
 
   // ---------- @mention autocomplete ----------
   POC.mentionInput = (ta, host = ta.parentElement) => {
