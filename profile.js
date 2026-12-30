@@ -38,6 +38,14 @@ function POC_setAvatar(el, p) {
       $('c-composer').classList.remove('hidden'); setMode('reel'); showTab('reels');
       $('c-composer').scrollIntoView({ block: 'start' });
     }
+    // ?p=ID (a shared post link): scroll to that post and make it glow for a moment.
+    const pid = new URLSearchParams(location.search).get('p');
+    if (pid) {
+      const target = (profile.posts || []).find((x) => String(x.id) === pid);
+      if (target && target.kind === 'reel') showTab('reels');
+      const el = document.querySelector(`[data-post="${CSS.escape(pid)}"]`);
+      if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('pop-focus'); setTimeout(() => el.classList.remove('pop-focus'), 2600); }
+    }
     // /post (the glowing + Post tab, or "Share to Pass or Cash") lands here with ?compose=1: open the composer.
     if (profile.isMe && new URLSearchParams(location.search).get('compose') === '1') {
       $('c-composer').classList.remove('hidden');
@@ -362,7 +370,8 @@ function POC_setAvatar(el, p) {
   let reelStream = null, reelRec = null, reelChunks = [], reel = null, reelMs = 0, reelTimer = null, reelFacing = 'user';
   const PHOTO_MAX = 5 * 1024 * 1024, VIDEO_MAX = 15 * 1024 * 1024, AUDIO_MAX = 10 * 1024 * 1024, COVER_MAX = 2 * 1024 * 1024;
   const REEL_MAX_S = 60, REEL_CAPTION_MAX = 150;
-  const current = () => (mode === 'photo' ? photo : mode === 'video' ? clip : mode === 'reel' ? reel : song);
+  let linkPrev = null; // the previewed link (mode 'link')
+  const current = () => (mode === 'photo' ? photo : mode === 'video' ? clip : mode === 'reel' ? reel : mode === 'link' ? linkPrev : song);
   // Pay to unlock (paid members only: tiers.PAID_ONLY.sellPosts).
   const sellLocked = () => !!POC.isLocked?.('sellPosts');
   $('c-sell-on').addEventListener('change', () => {
@@ -407,7 +416,8 @@ function POC_setAvatar(el, p) {
   const keyRadio = () => document.querySelector('input[name="c-vis"][value="key"]');
   function setMode(m) {
     mode = m;
-    for (const k of ['photo', 'video', 'music', 'reel']) {
+    $('c-sell').classList.toggle('hidden', m === 'link'); // links can't be sold
+    for (const k of ['photo', 'video', 'music', 'reel', 'link']) {
       $(`c-${k}-box`).classList.toggle('hidden', m !== k);
       $(`c-mode-${k}`).className = 'px-4 py-2 rounded-lg font-semibold ' + (m === k ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
     }
@@ -427,6 +437,70 @@ function POC_setAvatar(el, p) {
   $('c-mode-video').addEventListener('click', () => setMode('video'));
   $('c-mode-music').addEventListener('click', () => setMode('music'));
   $('c-mode-reel').addEventListener('click', () => setMode('reel'));
+  $('c-mode-link').addEventListener('click', () => { setMode('link'); $('c-link-url').focus(); });
+  // ----- Link: paste a URL, preview it (official player or Open Graph card), post it -----
+  let linkSeq = 0, linkFor = ''; // linkFor: the URL already previewed (or being previewed)
+  async function previewLink(raw) {
+    const url = String(raw || '').trim();
+    const box = $('c-link-preview');
+    // Same URL again (e.g. the field's change event when the user taps Post after pasting): keep the preview,
+    // or re-previewing would disable Post mid-tap and swallow the click.
+    if (url && url === linkFor) return;
+    linkFor = url;
+    linkPrev = null; $('c-post').disabled = true;
+    if (!url) { box.classList.add('hidden'); return; }
+    const my = ++linkSeq;
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="p-4 text-sm text-slate-400 flex items-center gap-2"><span class="pop-rec-dot" style="background:#57d8ff;box-shadow:0 0 10px #57d8ff"></span> Getting the preview…</div>';
+    const r = await fetch('/api/link-preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : { error: "Couldn't reach Pass or Cash. Check your connection and try again." };
+    if (my !== linkSeq) return;
+    if (!r || !r.ok) { linkFor = ''; box.innerHTML = `<p class="p-4 text-sm text-rose-300">${esc(d.error || "Couldn't preview that link.")}</p>`; return; }
+    linkPrev = d;
+    box.innerHTML = POC.linkHtml(d, { preview: true }) + (d.unfetched ? '<p class="px-3 py-2 text-xs text-amber-200">That site didn\'t send a preview, so the post will show a simple link card.</p>' : '');
+    if (mode === 'link') $('c-post').disabled = false;
+  }
+  POC.previewLink = previewLink;
+  $('c-link-form').addEventListener('submit', (e) => { e.preventDefault(); previewLink($('c-link-url').value); });
+  $('c-link-url').addEventListener('paste', () => setTimeout(() => previewLink($('c-link-url').value), 0));
+  $('c-link-url').addEventListener('change', () => previewLink($('c-link-url').value));
+  // ----- Shared from another app (Share → Pass or Cash, via the service worker) or a /post?url= link -----
+  const URL_RE = /https?:\/\/[^\s<>"']+/i;
+  async function fileFromShare(i) {
+    try {
+      const c = await caches.open('poc-share');
+      const res = await c.match(`/__share/${i}`);
+      if (!res) return null;
+      const blob = await res.blob();
+      await c.delete(`/__share/${i}`);
+      return new File([blob], decodeURIComponent(res.headers.get('X-Name') || 'shared'), { type: blob.type || res.headers.get('Content-Type') || '' });
+    } catch { return null; }
+  }
+  function putFile(input, f) { const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); }
+  POC.applyShared = async () => {
+    const q = new URLSearchParams(location.search);
+    const text = (q.get('text') || '').trim(), title = (q.get('title') || '').trim();
+    let url = (q.get('url') || '').trim();
+    if (!url) { const m = URL_RE.exec(text) || URL_RE.exec(title); if (m) url = m[0].replace(/[),.!?]+$/, ''); }
+    const capFrom = [title, text.replace(URL_RE, '').trim()].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+    if (q.get('share_error')) msg("We couldn't receive what you shared. Try sharing it again, or paste the link here.", false);
+    const nFiles = parseInt(q.get('files') || '0', 10);
+    let used = false;
+    if (nFiles > 0 && 'caches' in window) {
+      const f = await fileFromShare(0);
+      if (f && f.type.startsWith('image/')) { setMode('photo'); putFile($('c-photo-file'), f); used = true; }
+      else if (f && f.type.startsWith('video/')) {
+        const meta = await new Promise((ok) => { const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true; v.onloadedmetadata = () => ok({ d: v.duration, w: v.videoWidth, h: v.videoHeight }); v.onerror = () => ok({}); v.src = URL.createObjectURL(f); setTimeout(() => ok({}), 4000); });
+        if (meta.h > meta.w && meta.d <= 60.5) { setMode('reel'); putFile($('c-reel-file'), f); } else { setMode('video'); putFile($('c-file'), f); }
+        used = true;
+      }
+      for (let i = 1; i < nFiles; i++) await fileFromShare(i); // only the first file is used; clear the rest
+      if (nFiles > 1) msg('You shared several files: we picked the first one.', true);
+    }
+    if (!used && url) { setMode('link'); $('c-link-url').value = url; previewLink(url); }
+    if (capFrom && (used || url)) $('c-caption').value = capFrom.slice(0, mode === 'reel' ? REEL_CAPTION_MAX : 200);
+    if (q.get('shared') || url) history.replaceState(null, '', location.pathname + '?compose=1');
+  };
   // Fun caption starters: tap one to drop it in the caption (shuffled each time the composer opens on Reel).
   const REEL_PROMPTS = ['POV: you just hit Cash 💸', 'Wait for it… 👀', 'Rate my fit 1-10 🔥', 'Day in my life 🎬', 'Unpopular opinion:', 'Tell me you\'re a gamer without telling me 🎮',
     'This took me 47 tries 😅', 'Duet this if you dare', 'My Pass or Cash era ✨', 'Glow-up check ✅', 'Things I\'d never pass on:', 'Caught in 4K 📸'];
@@ -631,6 +705,7 @@ function POC_setAvatar(el, p) {
   $('c-post').addEventListener('click', async () => {
     const file = current();
     if (!file) return;
+    if (mode === 'link') { await postLink(); return; }
     if (mode === 'music' && !$('c-title').value.trim()) { msg('Give your song a title.', false); return; }
     if (mode === 'music' && !$('c-rights').checked) { msg('Confirm that you own or have the rights to this music.', false); return; }
     const selling = $('c-sell-on').checked;
@@ -685,6 +760,23 @@ function POC_setAvatar(el, p) {
     $('c-photo-file').value = ''; $('c-file').value = '';
     POC.refresh?.();
   });
+
+  async function postLink() {
+    const visibility = document.querySelector('input[name="c-vis"]:checked')?.value || 'public';
+    const audience = visibility === 'private' ? (audPicker ? audPicker.selected() : []) : [];
+    if (visibility === 'private' && !audience.length) { msg('Pick at least one friend who can see this post.', false); return; }
+    const key = visibility === 'key' ? $('c-key').value.trim() : '';
+    $('c-post').disabled = true; msg('Sharing…', true); $('c-key-result').classList.add('hidden');
+    const r = await fetch('/api/posts/link', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: linkPrev.url, caption: $('c-caption').value, visibility, audience, key }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { if (POC.handleGate?.(d)) { $('c-post').disabled = false; return; } msg(d.error || 'Could not share that link.', false); $('c-post').disabled = false; return; }
+    msg('Shared! ' + (d.rewardNote || ''), true);
+    if (d.key) POC.showPostKey?.($('c-key-result'), d.key);
+    if (d.firstPost) POC.pop?.celebrate('🎉 Your first post is live!'); else POC.fx?.cheer('🔗 Link shared!');
+    linkPrev = null; linkFor = ''; $('c-link-url').value = ''; $('c-link-preview').classList.add('hidden'); $('c-link-preview').innerHTML = ''; $('c-caption').value = '';
+    await load(true); showTab('posts');
+  }
 
   load();
 })();

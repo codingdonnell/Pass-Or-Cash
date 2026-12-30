@@ -119,6 +119,8 @@ video.pop-mirror { transform: scaleX(-1); }
 #pop-tabbar { display: none; }
 @media (max-width: 767.98px) {
   body.pop-has-tabbar { padding-bottom: var(--pop-tab-h); }
+  /* things scrolled into view (focus, scrollIntoView) stop above the tab bar, never under it */
+  html:has(> body.pop-has-tabbar) { scroll-padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px) + 12px); }
   body.pop-has-tabbar .fixed.bottom-6, body.pop-has-tabbar .fixed.bottom-4 { bottom: calc(var(--pop-tab-h) + 12px) !important; }
   #pop-tabbar { display: grid; grid-template-columns: repeat(5, 1fr); align-items: end; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
     height: var(--pop-tab-h); padding: 0 6px env(safe-area-inset-bottom, 0px);
@@ -140,6 +142,29 @@ video.pop-mirror { transform: scaleX(-1); }
 @keyframes popPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 111, 181, .5), 0 8px 26px rgba(255, 111, 181, .55); } 50% { box-shadow: 0 0 0 10px rgba(255, 111, 181, 0), 0 8px 30px rgba(87, 216, 255, .55); } }
 .tb-dot { position: absolute; top: 9px; margin-left: 20px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 9999px; background: #f43f5e; color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
 
+/* ---------- Install app prompt ---------- */
+#pop-install { position: fixed; z-index: 80; left: 12px; right: 12px; bottom: calc(var(--pop-tab-h) + 12px); margin: 0 auto; max-width: 440px;
+  display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 12px; border-radius: 22px; color: #fff;
+  background: linear-gradient(145deg, rgba(66, 38, 92, .97), rgba(30, 18, 52, .98)); border: 1px solid rgba(255, 111, 181, .35);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .5), 0 0 34px rgba(255, 111, 181, .35), 0 0 60px rgba(87, 216, 255, .15); animation: popIn .6s var(--pop-spring) both; }
+#pop-install .pop-install-icon img { border-radius: 12px; box-shadow: 0 0 16px rgba(255, 111, 181, .55); }
+#pop-install .pop-install-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: #e6dcef; }
+#pop-install .pop-install-text b:first-child { display: block; font-size: 15px; color: #fff; }
+#pop-install .pop-install-x { width: 30px; height: 30px; border-radius: 9999px; color: #c7b9b2; font-size: 20px; }
+@media (min-width: 768px) { #pop-install { left: auto; right: 24px; bottom: 24px; } }
+
+/* ---------- Link posts ---------- */
+.pop-link { display: block; text-decoration: none; color: inherit; background: rgba(10, 5, 25, .45); }
+.pop-link-img { width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; background: #12091f; display: block; }
+.pop-link-body { padding: 10px 12px; }
+.pop-link-site { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #ff8fc4; }
+.pop-link-title { font-weight: 800; line-height: 1.25; margin-top: 2px; }
+.pop-link-desc { font-size: 13px; color: #c7b9b2; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pop-embed { position: relative; width: 100%; margin: 0 auto; background: #000; }
+.pop-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.pop-embed-src { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; font-size: 12px; color: #c7b9b2; background: rgba(10, 5, 25, .55); }
+.pop-embed-src a { color: #57d8ff; font-weight: 700; }
+
 /* ---------- Small helpers ---------- */
 .pop-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 9999px; font-size: 12px; font-weight: 800;
   background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .18); }
@@ -153,3 +178,5 @@ video.pop-mirror { transform: scaleX(-1); }
   .pop-in, .bump { animation: none !important; }
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+/* a post opened from a shared link */
+.pop-focus { outline: 2px solid #ff6fb5; outline-offset: 3px; box-shadow: 0 0 0 6px rgba(255, 111, 181, .25), 0 0 40px rgba(255, 111, 181, .55) !important; transition: box-shadow .4s, outline-color .4s; }

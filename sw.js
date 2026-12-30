@@ -1,0 +1,29 @@
+// Pass or Cash service worker: just enough to make the site installable and to receive "Share to Pass or Cash"
+// (Web Share Target). Pages are never cached here, so the site is always fresh.
+// A share arrives as a multipart POST to /share-target: files are kept in the 'poc-share' cache for the composer,
+// then the browser is sent to /post?shared=1 with the title / text / url, where the composer opens prefilled.
+const SHARE_CACHE = 'poc-share';
+const MAX_FILES = 4, MAX_FILE_BYTES = 40 * 1024 * 1024;
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method === 'POST' && url.origin === location.origin && url.pathname === '/share-target') {
+    event.respondWith(receiveShare(event.request));
+  }
+});
+async function receiveShare(request) {
+  const q = new URLSearchParams({ shared: '1' });
+  try {
+    const form = await request.formData();
+    for (const k of ['title', 'text', 'url']) { const v = form.get(k); if (typeof v === 'string' && v.trim()) q.set(k, v.slice(0, 2000)); }
+    const files = form.getAll('media').filter((f) => f && typeof f === 'object' && f.size > 0 && f.size <= MAX_FILE_BYTES && /^(image|video)\//.test(f.type)).slice(0, MAX_FILES);
+    const cache = await caches.open(SHARE_CACHE);
+    for (const key of await cache.keys()) await cache.delete(key);
+    for (let i = 0; i < files.length; i++) {
+      await cache.put(`/__share/${i}`, new Response(files[i], { headers: { 'Content-Type': files[i].type, 'X-Name': encodeURIComponent(files[i].name || 'shared') } }));
+    }
+    if (files.length) q.set('files', String(files.length));
+  } catch (e) { q.set('share_error', '1'); }
+  return Response.redirect('/post?' + q.toString(), 303);
+}

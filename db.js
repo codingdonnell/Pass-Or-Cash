@@ -316,6 +316,9 @@ async function init() {
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS view_count INTEGER NOT NULL DEFAULT 0;
     -- origin = 'live': a Go Live replay (video) or highlight (reel) the host recorded in their browser and posted.
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT '';
+    -- Link posts (kind = 'link'): the shared URL and its preview (JSON: title, description, image, siteName, embed).
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_url TEXT;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_meta TEXT;
     CREATE INDEX IF NOT EXISTS posts_kind_idx ON posts (kind, id);
     CREATE TABLE IF NOT EXISTS reel_views (
       post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,

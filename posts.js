@@ -49,6 +49,13 @@ const MAX_REPLAYS = 3; // video replays per user during the beta (they also coun
 const mediaStorageCap = () => { const v = Number(process.env.MEDIA_STORAGE_MB ?? 400); return Number.isFinite(v) && v > 0 ? v * 1024 * 1024 : 0; };
 const REEL_VISIBILITIES = ['public', 'locked', 'private'];
 
+// Link posts: kind 'link', a URL from another site shown as a rich preview card or that site's official player
+// (linkmeta.js). Same visibilities, reports and Community Guidelines as other posts. No +0.5 post reward (keeps link
+// spam out of the reward), no pay-to-unlock, and up to 20 link posts per rolling 24 hours. They store no media, so
+// they don't count toward the 30-post beta storage cap.
+const LINK_POSTS_PER_DAY = 20;
+const linkmeta = require('./linkmeta');
+
 const pool = () => db.pool;
 
 async function tx(fn) {
@@ -366,6 +373,35 @@ function reelDuration(buf, clientMs) {
   return ms;
 }
 
+async function createLinkPost(userId, { url, caption, visibility, audience, key } = {}) {
+  caption = String(caption || '').trim();
+  if (caption.length > CAPTION_MAX) throw new Error(`Captions can be up to ${CAPTION_MAX} characters.`);
+  visibility = VISIBILITIES.includes(visibility) ? visibility : 'public';
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const recent = (await pool().query("SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND kind = 'link' AND created_at > $2", [userId, since])).rows[0].n;
+  if (recent >= LINK_POSTS_PER_DAY) throw Object.assign(new Error(`You can share up to ${LINK_POSTS_PER_DAY} links a day. Try again tomorrow.`), { status: 429 });
+  const meta = await linkmeta.preview(url); // throws for http, private/local addresses, bad redirects
+  const postKey = visibility === 'key' ? (cleanCustomKey(key) || generateKey()) : null;
+  return tx(async (client) => {
+    const audienceIds = visibility === 'private' ? await resolveAudience(client, userId, audience) : null;
+    await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    const firstPost = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1', [userId])).rows[0].n === 0;
+    const r = await client.query(
+      `INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version, link_url, link_meta)
+       VALUES ($1, 'link', $2, 'text/uri-list', 0, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [userId, caption, Buffer.alloc(0), visibility, postKey, postKey ? 1 : 0, meta.url, JSON.stringify(meta)]);
+    const id = r.rows[0].id;
+    if (audienceIds) await setAudienceRows(client, id, audienceIds);
+    return { id, kind: 'link', visibility, reward: 0, rewardNote: 'Shared links earn no post reward.', link: linkView(meta),
+      ...(firstPost ? { firstPost: true } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
+  });
+}
+// What a viewer gets for a link post (only when they may see the post).
+function linkView(m) {
+  if (!m) return null;
+  return { url: m.url, host: m.host, title: m.title, description: m.description, image: m.image, siteName: m.siteName, embed: m.embed || null };
+}
+
 function replayDuration(buf, clientMs) {
   const fromFile = media.videoDurationMs(buf);
   const c = Number(clientMs);
@@ -378,6 +414,7 @@ function replayDuration(buf, clientMs) {
 }
 
 async function createPost(userId, buf, { caption, visibility, audience, key, postType, title, rightsConfirmed, price, contentConfirmed, durationMs, origin } = {}) {
+  if (postType === 'link') throw new Error('Share links with POST /api/posts/link.');
   const asMusic = postType === 'music', asReel = postType === 'reel', asReplay = postType === 'replay';
   const up = media.prepareUpload(buf, { asMusic, asReel, asReplay });
   const duration = up.kind === 'reel' ? reelDuration(up.data, durationMs) : asReplay ? replayDuration(up.data, durationMs) : null;
@@ -402,7 +439,7 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
   return tx(async (client) => {
     const audienceIds = visibility === 'private' ? await resolveAudience(client, userId, audience) : null;
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]); // serialize this user's posts
-    const n = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed', [userId])).rows[0].n;
+    const n = (await client.query("SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed AND kind <> 'link'", [userId])).rows[0].n;
     if (n >= MAX_POSTS) throw new Error(`You can have up to ${MAX_POSTS} posts during the beta. Delete one first.`);
     const firstPost = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1', [userId])).rows[0].n === 0;
     if (asReplay) {
@@ -604,7 +641,8 @@ async function getPostMedia(id, viewerId, opts = {}) {
     if (!(meta && opts.admin && !meta.is_banned)) return { status: 404 }; // admins can still open hidden posts to review them
   }
   if (!(await canView(meta, viewerId, opts))) return { status: 403 };
-  const d = (await pool().query('SELECT data FROM posts WHERE id = $1', [id])).rows[0];
+  const d = (await pool().query('SELECT data, kind FROM posts WHERE id = $1', [id])).rows[0];
+  if (!d || d.kind === 'link') return { status: 404 }; // link posts have no media of their own
   return { status: 200, post: { ...meta, data: d.data } };
 }
 
@@ -632,7 +670,7 @@ async function react(userId, postId, reaction) {
   const next = target > 0 ? 'like' : target < 0 ? 'dislike' : null;
   if (reaction != null && reaction !== '' && reaction !== 'none' && !next) throw new Error('Pick like or dislike.');
   return tx(async (client) => {
-    const p = (await client.query('SELECT id, user_id, visibility, removed, price FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    const p = (await client.query('SELECT id, user_id, visibility, removed, price, kind FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
     if (!p || p.removed) throw new Error('Post not found.');
     if (p.price > 0) throw new Error('Paid posts earn from unlocks, so they can\'t be liked or disliked.');
     if (p.visibility === 'private' && p.user_id !== userId && !(await inAudience(p.id, userId))) throw new Error('Post not found.');
@@ -643,7 +681,7 @@ async function react(userId, postId, reaction) {
     const row = (await client.query('SELECT reaction, applied_halves FROM post_reactions WHERE post_id = $1 AND user_id = $2', [postId, userId])).rows[0];
     const prev = row ? row.reaction : null;
     let applied = row ? row.applied_halves : 0;
-    const diff = target - applied;
+    const diff = (p.kind === 'link' ? 0 : target) - applied; // shared links: likes count, but move no reward tokens
     if (diff > 0) applied += await creditReward(client, p.user_id, diff, next === 'like' ? 'like_reward' : 'dislike_reversal');
     else if (diff < 0) applied -= await debitReward(client, p.user_id, -diff, next === 'dislike' ? 'dislike_penalty' : 'reward_reversal');
     if (row) await client.query('UPDATE post_reactions SET reaction = $1, applied_halves = $2, updated_at = now() WHERE post_id = $3 AND user_id = $4', [next, applied, postId, userId]);
@@ -686,7 +724,7 @@ async function reportPost(reporterId, postId, reason) {
 // ---------- Listing ----------
 const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at, p.post_key, p.key_version,
   p.title, p.price, p.sales_paused, p.review_status, p.sale_count, p.sale_cash, p.sale_reward, p.cover_ver, p.preview_ver,
-  (p.cover IS NOT NULL) AS has_cover, (p.preview IS NOT NULL) AS has_preview, p.view_count, p.duration_ms, p.origin,
+  (p.cover IS NOT NULL) AS has_cover, (p.preview IS NOT NULL) AS has_preview, p.view_count, p.duration_ms, p.origin, p.link_meta,
   u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo`;
 
 async function myReactions(viewerId, ids) {
@@ -721,6 +759,11 @@ function shape(p, { visible, mine, myReaction, audienceCount, unlocks, bought, a
   // Paid and locked: the storefront (title, caption, price, cover art / blurred preview), never the media.
   if (!visible && paid) return { ...base, locked: true, payLocked: true, caption: p.caption, media: null, cover, preview };
   if (!visible) return { ...base, locked: true, caption: '', media: null }; // placeholder only: no caption, no media URL
+  if (p.kind === 'link') {
+    let m = null; try { m = JSON.parse(p.link_meta || 'null'); } catch {}
+    return { ...base, locked: false, caption: p.caption, media: null, link: linkView(m),
+      likes: p.like_count, dislikes: p.dislike_count, myReaction: myReaction || null, canReact: p.visibility === 'public' && !mine };
+  }
   return { ...base, locked: false, caption: p.caption, media: `/api/posts/${p.id}/media`, ...(cover ? { cover } : {}),
     likes: p.like_count, dislikes: p.dislike_count, myReaction: myReaction || null,
     canReact: p.visibility === 'public' && !mine && !paid };
@@ -868,7 +911,7 @@ async function postIdForLegacyVideo(videoId) {
   return r.rows[0]?.id || null;
 }
 
-module.exports = { REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
+module.exports = { createLinkPost, LINK_POSTS_PER_DAY, REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
   TITLE_MAX, PRICE_MIN, PRICE_MAX, PAID_REPORTS_TO_HIDE, parsePrice, splitPrice, setCover, setPreview, getPostImage, buyPost, hasPurchase,
   setSalesPaused, adminRefundPurchase, adminRefundPost, adminRestorePost, adminSetSalesPaused, adminListPaid, adminPurchases, MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,

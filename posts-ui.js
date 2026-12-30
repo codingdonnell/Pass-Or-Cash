@@ -21,7 +21,46 @@ window.POC = window.POC || {};
     });
   };
 
-  const what = (p) => (p.kind === 'video' ? 'video' : p.kind === 'reel' ? 'reel' : p.kind === 'music' ? 'song' : 'photo');
+  const what = (p) => (p.kind === 'video' ? 'video' : p.kind === 'reel' ? 'reel' : p.kind === 'music' ? 'song' : p.kind === 'link' ? 'link' : 'photo');
+  // Link posts: the site's official player (sandboxed, lazy-loaded iframe; src built by the server from the link's id)
+  // or a rich preview card (Open Graph title, description, image). Outbound links are nofollow/ugc and open a new tab.
+  const EMBED_HOSTS = /^https:\/\/(www\.youtube-nocookie\.com|www\.tiktok\.com|www\.instagram\.com|platform\.twitter\.com|www\.facebook\.com|player\.twitch\.tv|clips\.twitch\.tv|w\.soundcloud\.com|open\.spotify\.com)\//;
+  const NAMES = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', x: 'X', facebook: 'Facebook', twitch: 'Twitch', soundcloud: 'SoundCloud', spotify: 'Spotify' };
+  POC.linkHtml = (l, { preview = false } = {}) => {
+    if (!l) return '';
+    const out = `href="${esc(l.url)}" target="_blank" rel="noopener noreferrer nofollow ugc"`;
+    const e = l.embed;
+    if (e && EMBED_HOSTS.test(e.src || '')) {
+      const src = e.src + (e.needsParent ? '&parent=' + encodeURIComponent(location.hostname) : '');
+      const size = e.ratio ? `aspect-ratio:${Number(e.ratio).toFixed(4)}` : `height:${Number(e.height) || 360}px`;
+      const name = NAMES[e.provider] || l.siteName || l.host;
+      return `<div class="pop-embed" data-embed="${esc(e.provider)}" style="${size};${e.maxWidth ? `max-width:${Number(e.maxWidth)}px` : ''}">
+        <iframe src="${esc(src)}" title="${esc(name)}: ${esc(l.title || '')}" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write"></iframe></div>
+        <div class="pop-embed-src"><span class="truncate">▶ ${esc(name)}${l.title && l.title !== name ? ' · ' + esc(l.title) : ''}</span><a ${out}>Open ↗</a></div>`;
+    }
+    return `<a class="pop-link" ${out} data-link-card>
+      ${l.image ? `<img class="pop-link-img" src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+      <div class="pop-link-body"><p class="pop-link-site">🔗 ${esc(l.siteName || l.host || 'Link')}</p><p class="pop-link-title">${esc(l.title || l.url)}</p>
+      ${l.description ? `<p class="pop-link-desc">${esc(l.description)}</p>` : ''}${preview ? '' : `<p class="text-[11px] text-slate-400 mt-1 truncate">${esc(l.host || '')}</p>`}</div></a>`;
+  };
+  // Where a post lives (for Share): reels open in the Reels player, the rest on the poster's page.
+  POC.postUrl = (p) => location.origin + (p.kind === 'reel' ? `/reels?r=${p.id}` : `/u/${encodeURIComponent(p.author.username)}?p=${p.id}`);
+  // Share: the phone's share sheet when there is one, otherwise copy the link.
+  POC.sharePost = async (p, btn) => {
+    const url = POC.postUrl(p);
+    const title = `$${p.author.username} on Pass or Cash`;
+    try {
+      if (navigator.share) { await navigator.share({ title, text: p.caption || title, url }); return 'shared'; }
+    } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+    let copied = false;
+    try { await navigator.clipboard.writeText(url); copied = true; } catch {}
+    if (!copied) { const ta = document.createElement('textarea'); ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { copied = document.execCommand('copy'); } catch {} ta.remove(); }
+    if (!copied) { prompt('Copy this link:', url); return 'prompt'; }
+    if (btn) { const t = btn.innerHTML; btn.innerHTML = '✓ Link copied'; setTimeout(() => { btn.innerHTML = t; }, 1800); }
+    return 'copied';
+  };
   const views = (n) => `${Number(n) || 0} ${n === 1 ? 'view' : 'views'}`;
   // Music: cover art (or a 🎵 tile), title and an audio player.
   function musicHtml(p) {
@@ -62,6 +101,7 @@ window.POC = window.POC || {};
         <p class="text-xs text-slate-400 mt-1">Only friends $${esc(p.author.username)} picked can see this ${what(p)}.</p></div></div>`;
     }
     if (p.kind === 'music') return musicHtml(p);
+    if (p.kind === 'link') return `<div class="bg-dark-900">${POC.linkHtml(p.link)}</div>`;
     // Reel: a vertical thumbnail that opens the full-screen player (/reels?r=ID).
     if (p.kind === 'reel') {
       return `<a href="/reels?r=${p.id}" class="block relative bg-black" aria-label="Watch this reel">
@@ -100,12 +140,13 @@ window.POC = window.POC || {};
     const action = p.mine
       ? `<span class="flex gap-3 shrink-0">${p.paid ? `<button data-pause class="text-xs text-emerald-300 hover:text-emerald-200">${p.salesPaused ? 'Resume sales' : 'Pause sales'}</button>` : ''}${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}${p.visibility === 'key' ? '<button data-chkey class="text-xs text-amber-200 hover:text-amber-100">Change key</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
       : (p.locked ? '' : `<button data-rep class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`);
+    const share = p.locked && !p.payLocked ? '' : '<button type="button" data-share class="text-xs font-semibold text-cyan-200 hover:text-white shrink-0" aria-label="Share this post">↗ Share</button>';
     return `<div class="rounded-2xl overflow-hidden border border-dark-700 bg-dark-800" data-post="${p.id}">
       ${showAuthor ? `<a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 px-3 py-2 hover:bg-dark-700/40">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold">$${esc(p.author.username)}</span></a>` : ''}
       ${mediaHtml(p)}
       <div class="p-3 space-y-2">
         ${p.caption ? `<p class="text-sm text-slate-300 break-words">${esc(p.caption)}</p>` : ''}
-        <div class="flex items-center justify-between gap-2">${reactions || badge || '<span></span>'}${action}</div>
+        <div class="flex items-center justify-between gap-2">${reactions || badge || '<span></span>'}<span class="flex items-center gap-3 shrink-0">${share}${action}</span></div>
         ${reactions && badge ? badge : ''}
       </div>
     </div>`;
@@ -222,6 +263,7 @@ window.POC = window.POC || {};
       Object.assign(p, { myReaction: d.reaction, likes: d.likes, dislikes: d.dislikes });
       onChange();
     }));
+    container.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', () => POC.sharePost(find(b), b)));
     container.querySelectorAll('[data-aud]').forEach((b) => b.addEventListener('click', () => editAudience(find(b), onChange)));
     container.querySelectorAll('[data-showkey]').forEach((b) => b.addEventListener('click', () => keyModal(find(b), onChange, false)));
     container.querySelectorAll('[data-chkey]').forEach((b) => b.addEventListener('click', () => keyModal(find(b), onChange, true)));

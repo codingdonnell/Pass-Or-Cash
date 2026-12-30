@@ -210,6 +210,46 @@ window.POC = window.POC || {};
     if (auth === 'login' || auth === 'signup') setTimeout(() => { if (!POC.me) POC.openAuth?.(auth); }, 700);
   }
 
-  function ready() { tabbar(); entrance(); urlMilestones(); }
+  // ---------- Installable app (PWA): service worker + "Install app" prompt ----------
+  const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || ''));
+  const DISMISS = 'poc_install_dismissed';
+  const dismissedRecently = () => { try { return Date.now() - Number(localStorage.getItem(DISMISS) || 0) < 14 * 864e5; } catch { return false; } };
+  let deferred = null;
+  POC.pop.canInstall = () => !!deferred;
+  function installCard(ios) {
+    if (document.getElementById('pop-install') || standalone()) return;
+    const el = document.createElement('div');
+    el.id = 'pop-install'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Install Pass or Cash');
+    el.innerHTML = `<div class="pop-install-icon" aria-hidden="true"><img src="/icons/icon-192.png" alt="" width="44" height="44"></div>
+      <div class="pop-install-text"><b>Install Pass or Cash</b><span>${ios ? 'Tap <b>Share</b> ⬆︎ then <b>Add to Home Screen</b>. On iPhone, paste links into + Post to share them here.'
+        : 'One tap from your home screen, and <b>Share → Pass or Cash</b> from other apps.'}</span></div>
+      ${ios ? '' : '<button type="button" class="pop-install-go pop-btn px-4 py-2 text-sm">Install</button>'}
+      <button type="button" class="pop-install-x" aria-label="Not now">×</button>`;
+    document.body.appendChild(el);
+    el.querySelector('.pop-install-x').addEventListener('click', () => { try { localStorage.setItem(DISMISS, String(Date.now())); } catch {} el.remove(); });
+    el.querySelector('.pop-install-go')?.addEventListener('click', async () => {
+      if (!deferred) { el.remove(); return; }
+      deferred.prompt();
+      const choice = await deferred.userChoice.catch(() => ({}));
+      deferred = null; el.remove();
+      if (choice.outcome === 'accepted') POC.fx.cheer('📲 Installed! Share to Pass or Cash from any app');
+    });
+  }
+  POC.pop.showInstall = installCard;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); deferred = e;
+    if (!dismissedRecently() && !NO_TABBAR.test(location.pathname)) setTimeout(() => installCard(false), 2500);
+  });
+  window.addEventListener('appinstalled', () => { deferred = null; document.getElementById('pop-install')?.remove(); });
+  function pwa() {
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    }
+    // iPhone / iPad Safari has no install prompt (and no Share Target): a one-time hint on the home page.
+    if (isIOS() && !standalone() && location.pathname === '/' && !dismissedRecently()) setTimeout(() => installCard(true), 4000);
+  }
+
+  function ready() { tabbar(); entrance(); urlMilestones(); pwa(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();

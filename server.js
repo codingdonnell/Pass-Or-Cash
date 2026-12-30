@@ -51,6 +51,13 @@ app.get('/advertise/status/:token', (req, res) => {
 app.get('/live', (req, res) => res.sendFile(path.join(__dirname, 'live.html')));
 app.get('/live/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'live-stream.html')));
 app.get(['/messages', '/messages/:username'], (req, res) => res.sendFile(path.join(__dirname, 'messages.html')));
+// Installable app (PWA): manifest, icons and a minimal service worker (Share to Pass or Cash on Android / desktop Chrome).
+app.get('/manifest.webmanifest', (req, res) => { res.type('application/manifest+json'); res.setHeader('Cache-Control', 'public, max-age=3600'); res.sendFile(path.join(__dirname, 'manifest.webmanifest')); });
+app.get('/sw.js', (req, res) => { res.type('application/javascript'); res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Service-Worker-Allowed', '/'); res.sendFile(path.join(__dirname, 'sw.js')); });
+app.get(/^\/icons\/(icon-(192|512)|icon-maskable-(192|512)|apple-touch-icon)\.png$/, (req, res) => { res.setHeader('Cache-Control', 'public, max-age=604800'); res.sendFile(path.join(__dirname, req.path)); });
+app.get('/apple-touch-icon.png', (req, res) => res.sendFile(path.join(__dirname, 'icons/apple-touch-icon.png')));
+// A share that reached the server (the service worker wasn't running yet): open the composer and say so.
+app.post('/share-target', (req, res) => { req.resume(); res.redirect(303, '/post?shared=1&share_error=1'); });
 // "+ Post" (phone tab bar, shared links): your own page with the post composer open. Logged out: home, sign up, then back here.
 app.get('/post', async (req, res) => {
   const me = await viewer(req);
@@ -355,6 +362,17 @@ const rawMedia = (req, res, next) => {
   });
 };
 app.post('/api/posts', needDb, requireUser, rawMedia, postWrap(async (req, res) => handleUpload(req, res, String(req.headers['x-visibility'] || 'public'))));
+// Link posts: preview a URL (Open Graph card or the site's official player), then share it.
+const linkmeta = require('./linkmeta');
+app.post('/api/link-preview', needDb, requireUser, postWrap(async (req, res) => {
+  if (limited('linkprev:' + req.user.id, 30, 60 * 1000)) return res.status(429).json({ error: 'Too many previews. Wait a minute.' });
+  res.json(await linkmeta.preview(req.body?.url));
+}));
+app.post('/api/posts/link', needDb, requireUser, postWrap(async (req, res) => {
+  if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many posts. Try again in an hour.' });
+  const b = req.body || {};
+  res.json(await posts.createLinkPost(req.user.id, { url: b.url, caption: b.caption, visibility: b.visibility, audience: b.audience, key: b.key }));
+}));
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   const r = await posts.getPostMedia(parseInt(req.params.id, 10) || 0, me ? me.id : null, { admin: challenges.isAdmin(me) });
