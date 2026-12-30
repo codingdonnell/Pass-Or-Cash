@@ -7,7 +7,7 @@ window.POC = window.POC || {};
   async function api(path, body) {
     const res = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
     return data;
   }
   const BADGE = {
@@ -58,7 +58,7 @@ window.POC = window.POC || {};
     const list = opts.compact ? data.challenges.slice(0, 3) : data.challenges;
     let head = '';
     if (!data.loggedIn) head = '<p class="text-sm text-slate-400 mb-3">Log in to track your progress and earn reward tokens.</p>';
-    else if (!data.member) head = '<p class="text-sm text-amber-200 mb-3">Challenges are for members. Join to start earning reward tokens.</p>';
+    else if (!data.member) head = '<p class="text-sm text-amber-200 mb-3">Challenges are for members. Join free to start earning reward tokens.</p>';
     else head = `<p class="text-xs text-slate-400 mb-3">Earned today: ${fmt(data.earnedToday)} / ${data.dailyCap} challenge tokens. Rewards are promotional and can't be cashed out.</p>`;
     el.innerHTML = head + (list.length ? `<div class="grid gap-3 ${opts.compact ? '' : 'sm:grid-cols-2'}">${list.map((c) => card(c, state)).join('')}</div>`
       : '<p class="text-sm text-slate-500">No challenges today. Check back tomorrow.</p>')

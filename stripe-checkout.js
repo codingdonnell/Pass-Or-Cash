@@ -39,17 +39,40 @@ window.POC = window.POC || {};
   POC.join = (btn) => startCheckout('/api/checkout/join', {}, btn);
   POC.buyTokens = (pack, btn) => startCheckout('/api/checkout/tokens', { pack }, btn);
 
-  // "Join for $20" prompt shown when a non-member tries to match.
-  POC.showJoin = () => {
+  // Join free: free tier (0 tokens, no join tokens). Signs the visitor up first if needed.
+  POC.joinFree = async (btn) => {
+    if (!POC.me) { POC.openAuth?.('signup'); return; }
+    const label = btn?.textContent;
+    if (btn) { btn.disabled = true; btn.textContent = 'Joining...'; }
+    try {
+      const r = await fetch('/api/join/free', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        toast("You're in! Free membership is on. Upgrade anytime for 50 tokens and every feature.");
+        $('join-modal')?.classList.add('hidden');
+        await POC.refresh?.();
+      } else toast(d.error || 'Could not join right now.', false);
+    } catch { toast('Could not join right now.', false); }
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    render();
+  };
+
+  const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // One modal, two modes:
+  //   POC.showJoin()            — not joined yet: "Join free" or "Join for $20" (+ promo code).
+  //   POC.showUpgrade(feature)  — free member hit a paid-only feature: "Upgrade to unlock" → the $20 join.
+  function openModal(feature) {
     let m = $('join-modal');
     if (!m) {
       m = document.createElement('div');
       m.id = 'join-modal';
       m.className = 'fixed inset-0 z-[95] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6';
       m.innerHTML = `<div class="max-w-sm w-full bg-dark-800 border border-indigo-500/60 rounded-2xl p-6 shadow-2xl text-center space-y-3">
-        <h2 class="text-xl font-bold">Become a member to match</h2>
-        <p class="text-sm text-slate-300">$20 to join (includes your first month and 50 tokens), then $1.99/month. Cancel anytime.</p>
+        <h2 id="join-modal-title" class="text-xl font-bold">Join Pass or Cash</h2>
+        <p id="join-modal-text" class="text-sm text-slate-300"></p>
+        <ul id="join-modal-perks" class="text-left text-sm text-slate-300 space-y-1"></ul>
         <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl">Join for $20</button>
+        <button id="join-modal-free" class="w-full bg-dark-700 hover:bg-dark-600 text-white font-semibold py-3 rounded-xl">Join free</button>
         <button id="join-modal-promo" class="block w-full text-sm text-amber-300 underline">Have a promo code?</button>
         <div id="join-modal-promo-box" class="hidden space-y-2"><input id="join-modal-code" maxlength="40" autocomplete="off" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-center uppercase" placeholder="Enter code">
         <button id="join-modal-redeem" class="w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-xl">Redeem code</button><p id="join-modal-msg" class="text-sm text-rose-300"></p></div>
@@ -57,6 +80,7 @@ window.POC = window.POC || {};
       document.body.appendChild(m);
       $('join-modal-close').addEventListener('click', () => m.classList.add('hidden'));
       $('join-modal-btn').addEventListener('click', (e) => POC.join(e.currentTarget));
+      $('join-modal-free').addEventListener('click', (e) => POC.joinFree(e.currentTarget));
       $('join-modal-promo').addEventListener('click', () => { $('join-modal-promo-box').classList.remove('hidden'); $('join-modal-code').focus(); });
       $('join-modal-redeem').addEventListener('click', async () => {
         const msg = $('join-modal-msg');
@@ -68,10 +92,31 @@ window.POC = window.POC || {};
         setTimeout(() => location.reload(), 900);
       });
     }
+    const paidOnly = cfg.paidOnly || {};
+    const upgrade = !!feature;
+    $('join-modal-title').textContent = upgrade ? 'Upgrade to unlock' : 'Join Pass or Cash';
+    $('join-modal-text').innerHTML = upgrade
+      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. $20 to upgrade (your first month and 50 tokens), then $1.99/month. Cancel anytime.`
+      : 'Join free to match, chat, post, message friends, join rooms, watch live and tip. Or join for $20 (first month + 50 tokens, then $1.99/month) to unlock everything.';
+    $('join-modal-perks').innerHTML = Object.values(paidOnly).length
+      ? `<li class="text-xs uppercase tracking-wider text-indigo-300 font-semibold">${upgrade ? 'Paid members also get' : 'Paid unlocks'}</li>` + Object.values(paidOnly).map((t) => `<li>✓ ${esc(t)}</li>`).join('')
+      : '';
+    $('join-modal-btn').textContent = upgrade ? 'Upgrade for $20' : 'Join for $20';
+    $('join-modal-free').classList.toggle('hidden', upgrade || POC.me?.tier === 'free' || POC.me?.tier === 'paid');
     m.classList.remove('hidden');
+  }
+  POC.showJoin = () => openModal(null);
+  POC.showUpgrade = (feature) => openModal(feature || 'this');
+  // Server 403 bodies carry upgradeRequired / joinRequired: show the right prompt. Returns true when handled.
+  POC.handleGate = (data) => {
+    if (data?.upgradeRequired) { POC.showUpgrade(data.feature); return true; }
+    if (data?.joinRequired) { POC.showJoin(); return true; }
+    return false;
   };
-  // Used by webrtc.js before starting: true when this user must join first.
-  POC.needsMembership = () => !!(cfg.stripeEnabled && POC.me && !POC.me.member);
+  // Used by webrtc.js before starting: true when this user must join (free or paid) first.
+  POC.needsMembership = () => !!(cfg.stripeEnabled && POC.me && (POC.me.tier ? POC.me.tier === 'none' : !POC.me.member));
+  // True when a paid-only feature (a key of PAID_ONLY in tiers.js) is locked for this user.
+  POC.isLocked = (feature) => !!(cfg.stripeEnabled && POC.me && (POC.me.locked || []).includes(feature));
 
   function render() {
     const join = $('join-btn'), p15 = $('pack15-btn'), p100 = $('pack100-btn'), lim = $('pack15-limit');
@@ -79,8 +124,15 @@ window.POC = window.POC || {};
     const style = (b, enabled) => { if (!b) return; b.disabled = !enabled; b.classList.toggle('cursor-not-allowed', !enabled); b.classList.toggle('opacity-60', !enabled); };
     if (join) {
       const member = !!POC.me?.member;
-      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : POC.me ? 'Join for $20' : 'Sign up & join for $20';
+      const free = POC.me?.tier === 'free';
+      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : free ? 'Upgrade for $20' : POC.me ? 'Join for $20' : 'Sign up & join for $20';
       style(join, on && !member);
+    }
+    const jf = $('join-free-btn');
+    if (jf) {
+      const t = POC.me?.tier;
+      jf.textContent = !on ? 'Coming soon' : !POC.me ? 'Sign up free' : t === 'paid' ? "You're a paid member" : t === 'free' ? "You're a free member" : 'Join free';
+      style(jf, on && (!POC.me || t === 'none' || !t));
     }
     const left = POC.me?.pack15Left;
     if (p15) {
@@ -103,6 +155,7 @@ window.POC = window.POC || {};
 
   $('billing-btn')?.addEventListener('click', (e) => startCheckout('/api/checkout/portal', {}, e.currentTarget));
   $('join-btn')?.addEventListener('click', (e) => POC.join(e.currentTarget));
+  $('join-free-btn')?.addEventListener('click', (e) => POC.joinFree(e.currentTarget));
   // Promo code entry next to the main Join button.
   (() => {
     const jb = $('join-btn'); if (!jb || $('promo-link')) return;

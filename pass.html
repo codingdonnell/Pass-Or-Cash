@@ -111,17 +111,36 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <!-- Pricing -->
 <section id="pricing" class="max-w-4xl mx-auto py-12">
 <h2 class="text-3xl font-bold text-center mb-2">Pricing</h2>
-<p class="text-center text-slate-400 mb-8">$20 to join (includes your first month and 50 tokens), then $1.99/month. Use tokens for tipping.</p>
-<div class="grid sm:grid-cols-2 gap-6">
+<p class="text-center text-slate-400 mb-8">Join free, or $20 to join (includes your first month and 50 tokens), then $1.99/month. Use tokens for tipping.</p>
+<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+<div class="bg-dark-800 border border-dark-700 rounded-2xl p-6 flex flex-col">
+<p class="text-sm uppercase tracking-wider text-slate-300 font-semibold">Free</p>
+<p class="text-4xl font-extrabold mt-2">$0</p>
+<p class="text-sm text-slate-400 mt-1">Starts with 0 tokens. Upgrade anytime.</p>
+<ul class="mt-4 space-y-2 text-slate-300 text-sm">
+<li>✓ Pass or Cash 1:1 video matches</li>
+<li>✓ Post, feed, friends and private messages</li>
+<li>✓ Join group rooms and watch live streams</li>
+<li>✓ Send and receive tips and tokens, buy token packs</li>
+<li>✓ Daily challenges and a daily 10-token bonus (reward tokens)</li>
+<li>✓ Shop as a buyer</li>
+<li>✓ Cash out earned tokens from 200</li>
+<li class="text-slate-500">🔒 Creating rooms, Go Live, selling, boosts, premium filters and likes are for paid members</li></ul>
+<button id="join-free-btn" class="mt-6 w-full bg-dark-700 hover:bg-dark-600 text-white font-medium px-6 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Coming soon</button>
+</div>
 <div class="bg-dark-800 border border-indigo-500/60 rounded-2xl p-6">
 <p class="text-sm uppercase tracking-wider text-indigo-400 font-semibold">Membership</p>
 <p class="text-4xl font-extrabold mt-2">$20 <span class="text-base font-medium text-slate-400">to join</span></p>
 <p class="text-sm text-slate-400 mt-1">Includes your first month and 50 tokens, then $1.99/month. Cancel anytime.</p>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
-<li>✓ Unlimited Pass or Cash matches</li>
+<li>✓ Everything in Free, plus:</li>
 <li>✓ 50 tokens to start</li>
 <li>✓ 10 free bonus tokens every day</li>
-<li>✓ Invite friends: you both get 50 tokens when they join</li>
+<li>✓ Create group rooms (friends-only and public) and Go Live</li>
+<li>✓ Sell in the Shop and boost your listings</li>
+<li>✓ Premium camera filters and likes on posts</li>
+<li>✓ Cash out earned tokens from 100</li>
+<li>✓ Invite friends: you both get 50 tokens when they join for $20</li>
 <li>✓ Report and block tools</li></ul>
 <button id="join-btn" class="mt-6 w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Sign up (coming soon)</button>
 </div>
@@ -219,7 +238,7 @@ items-center justify-between text-sm text-slate-400">
 <button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
 <p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
 <p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
-<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join for $20 to start matching and get 50 tokens.</p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $20 to get 50 tokens and every feature.</p>
 </form>
 </div>
 <!-- Wallet modal -->
@@ -240,8 +259,8 @@ items-center justify-between text-sm text-slate-400">
 </form>
 <form id="cashout-form" class="space-y-2">
 <p class="font-semibold">Cash out earnings</p>
-<div class="flex gap-2"><input id="cashout-amt" type="number" min="100" placeholder="Tokens (min 100 = $10)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><button class="px-4 bg-dark-700 hover:bg-dark-600 rounded-lg">Request</button></div>
-<p class="text-xs text-slate-400">Earned tokens cash out at $0.10 each, minus a 3% cash-out fee (100 earned = $10.00, $0.30 fee, you get $9.70; minimum 100). Save them up or cash out anytime. Requests are reviewed and paid to verified earners.</p>
+<div class="flex gap-2"><input id="cashout-amt" type="number" min="100" placeholder="Earned tokens (min 100 = $10)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><button class="px-4 bg-dark-700 hover:bg-dark-600 rounded-lg">Request</button></div>
+<p class="text-xs text-slate-400">Earned tokens cash out at $0.10 each, minus a 3% cash-out fee (100 earned = $10.00, $0.30 fee, you get $9.70). Minimum: 100 earned tokens for paid members, 200 for free members. Bonus, reward and purchased tokens never cash out. Save them up or cash out anytime. Requests are reviewed and paid to verified earners.</p>
 </form>
 <p id="wallet-msg" class="text-sm hidden"></p>
 <div><div class="flex justify-between items-center mb-2"><p class="font-semibold">Today's challenges</p><a href="/challenges" class="text-sm underline text-slate-400">All challenges</a></div><div id="w-challenges" class="text-sm"></div></div>

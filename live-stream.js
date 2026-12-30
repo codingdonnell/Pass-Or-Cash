@@ -199,13 +199,13 @@ window.POC = window.POC || {};
       $('ls-viewer-panel').classList.remove('hidden');
       $('ls-tip-host').textContent = st.host.username;
       $('ls-tip-note').textContent = st.canTip ? `Tips are voluntary. You pay the full amount; $${st.host.username} receives ${100 - st.feePercent}% (${st.feePercent}% platform fee).`
-        : (st.membersOnly && !st.member ? 'Join to tip and chat.' : '');
+        : (st.membersOnly && !st.member ? 'Join free to tip and chat.' : '');
       document.querySelectorAll('#ls-tip-row button, #ls-tip-form button, #ls-tip-amt').forEach((b) => { b.disabled = !st.canTip; });
     }
     const canChat = st.member && !kicked;
     $('ls-chat-form').classList.toggle('hidden', !canChat);
     $('ls-chat-note').classList.toggle('hidden', canChat);
-    if (!canChat) $('ls-chat-note').innerHTML = kicked ? 'The host removed you from this stream.' : 'Members can chat. <a href="/#pricing" class="underline">Join</a>';
+    if (!canChat) $('ls-chat-note').innerHTML = kicked ? 'The host removed you from this stream.' : 'Members can chat. <a href="/#pricing" class="underline">Join free</a>';
     if (st.status === 'starting' && !st.isHost) overlay("The stream hasn't started yet…");
     if (first && !$('ls-tip-row').children.length) {
       $('ls-tip-row').innerHTML = (st.tipPresets || [5, 10, 25, 50]).map((n) => `<button type="button" data-tip="${n}" class="tip-btn py-2 rounded-lg">${n}</button>`).join('');

@@ -163,7 +163,8 @@ POC.Filters = (() => {
     const items = [{ key: 'none', name: 'None', price: 0, owned: true }, ...list];
     bar.innerHTML = items.map((f) => {
       const active = POC.Filters.current === f.key;
-      const lock = f.owned ? '' : `<span class="block text-[10px] text-amber-300 font-bold">${f.price} 🪙</span>`;
+      const lock = f.owned ? '' : f.paidOnly ? '<span class="block text-[10px] text-indigo-300 font-bold">🔒 Paid</span>'
+        : `<span class="block text-[10px] text-amber-300 font-bold">${f.price} 🪙</span>`;
       return `<button data-key="${f.key}" class="shrink-0 w-16 rounded-xl px-1 py-2 text-center text-xs border ${active ? 'border-amber-300 bg-dark-700' : 'border-dark-700 bg-dark-900/70 hover:bg-dark-700'}">
         <span class="block text-xl leading-none mb-1">${ICON[f.key] || '✨'}</span><span class="block truncate">${f.name}</span>${lock}</button>`;
     }).join('');
@@ -173,10 +174,11 @@ POC.Filters = (() => {
     const f = list.find((x) => x.key === key);
     if (f && !f.owned) {
       if (!POC.me) { POC.openAuth?.('login'); return; }
+      if (f.paidOnly) { POC.showUpgrade?.('premiumFilters'); return; }
       if (!confirm(`Unlock ${f.name} for ${f.price} tokens? It's yours to keep.`)) return;
       const res = await fetch(`/api/filters/${key}/buy`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { alert(data.error || 'Could not unlock filter.'); return; }
+      if (!res.ok) { if (data.upgradeRequired && POC.showUpgrade) POC.showUpgrade(data.feature); else alert(data.error || 'Could not unlock filter.'); return; }
       f.owned = true;
       POC.refresh?.();
     }

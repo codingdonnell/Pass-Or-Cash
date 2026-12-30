@@ -77,7 +77,7 @@ window.POC = window.POC || {};
     if (!confirm(`${p.name} for ${money(p.cents)}? Your ${p.kind === 'shop' ? 'shop shows in “Featured shops”' : 'item shows in the Sponsored row at the top of the Shop and on the View Board'}, labeled “Sponsored”, for ${p.days} days. Paid by card through Stripe; not refundable once it starts.`)) return;
     b.disabled = true;
     try { location.href = (await api('POST', '/api/ads/boost/checkout', { product: p.id, listingId: b.dataset.lid ? +b.dataset.lid : undefined })).url; }
-    catch (err) { toast(err.message, false); b.disabled = false; }
+    catch (err) { b.disabled = false; if (POC.handleGate?.(err.data)) return; toast(err.message, false); }
   });
   (() => {
     const q = new URLSearchParams(location.search);
@@ -475,14 +475,17 @@ window.POC = window.POC || {};
     const st = $('sell-status');
     if (s.suspended) st.innerHTML = notice('<b>Selling suspended — under review.</b> Your listings are hidden and any payouts are held while the Pass or Cash team reviews reports. Contact codingdonnell@gmail.com if you think this is a mistake.', 'warn');
     else if (!cfg.sellingOpen) st.innerHTML = notice('🛍 <b>Selling opens soon.</b> We’re finishing payment setup. You can still browse and buy.');
-    else if (!cfg.member) st.innerHTML = notice('Selling is for members. <a href="/#pricing" class="underline font-semibold">Join</a> to start selling.');
+    else if (!cfg.member) {
+      st.innerHTML = notice('Selling is for paid members. You can browse and buy now. <button type="button" id="s-upgrade" class="underline font-semibold">Upgrade to unlock</button> selling.');
+      $('s-upgrade')?.addEventListener('click', () => POC.showUpgrade?.('sell'));
+    }
     else if (!s.ready) {
       st.innerHTML = notice(`<p class="font-semibold mb-1">Get paid for what you sell</p><p class="text-slate-300 mb-3">Set up payouts with Stripe (our payment partner). It takes a few minutes: your name, date of birth, last 4 of SSN and a bank account. ${s.connected ? 'You started already. Finish where you left off.' : ''}</p>
         <button id="s-onboard" class="match-btn px-5 py-2 rounded-lg font-bold">${s.connected ? 'Continue seller setup' : 'Start selling'}</button>`);
       $('s-onboard').onclick = async () => {
         $('s-onboard').disabled = true;
         try { location.href = (await api('POST', '/api/shop/seller/onboard', {})).url; }
-        catch (e) { if (e.data?.sellingOpensSoon) { await loadConfig(); pageSell(); return; } toast(e.message, false); $('s-onboard').disabled = false; }
+        catch (e) { if (e.data?.sellingOpensSoon) { await loadConfig(); pageSell(); return; } if (POC.handleGate?.(e.data)) { $('s-onboard').disabled = false; return; } toast(e.message, false); $('s-onboard').disabled = false; }
       };
     } else {
       st.innerHTML = `<div class="flex flex-wrap items-center gap-2 mb-4 text-sm"><span class="badge-soft">✅ Payouts set up</span>${s.trusted ? '<span class="badge-soft">Trusted seller ✓</span>' : ''}

@@ -6,7 +6,7 @@ window.POC = window.POC || {};
   const api = async (method, path, body) => {
     const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
     return data;
   };
   const avatar = (u, size = 'w-10 h-10 text-xl') => u.avatarUrl
@@ -49,10 +49,14 @@ window.POC = window.POC || {};
       f.classList.add('hidden');
       msg(`Your last stream was ended after reports, so you can't go live until ${esc(new Date(data.blockedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}. You can still watch.`, 'warn');
     } else if (!data.loggedIn) {
-      msg('<button type="button" id="live-login" class="underline font-semibold">Log in</button> to watch streams. Members can go live.');
+      msg('<button type="button" id="live-login" class="underline font-semibold">Log in</button> to watch streams. Paid members can go live.');
       $('live-login')?.addEventListener('click', () => POC.openAuth?.('login'));
     } else if (!data.member) {
-      msg('Members can go live and tip. <a href="/#pricing" class="underline font-semibold">Join</a> to go live; you can watch now.');
+      msg('You can watch now. <button type="button" id="live-join" class="underline font-semibold">Join free</button> to tip and chat; paid members can go live.');
+      $('live-join')?.addEventListener('click', () => POC.showJoin?.());
+    } else if (data.goLiveLocked) {
+      msg('Watch, tip and chat any time. Going live is for paid members. <button type="button" id="live-upgrade" class="underline font-semibold">Upgrade to unlock</button> Go Live.');
+      $('live-upgrade')?.addEventListener('click', () => POC.showUpgrade?.('goLive'));
     } else msg('');
   }
   async function load() {
@@ -74,6 +78,7 @@ window.POC = window.POC || {};
       const r = await api('POST', '/api/live', { title: $('golive-title').value, category: $('golive-cat').value });
       location.href = `/live/${r.id}`;
     } catch (err) {
+      if (POC.handleGate?.(err.data)) { b.disabled = false; b.textContent = 'Go live'; return; }
       m.textContent = err.message; m.className = 'text-sm text-rose-400';
       b.disabled = false; b.textContent = 'Go live';
     }

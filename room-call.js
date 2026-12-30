@@ -14,7 +14,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
   const api = async (method, path, body) => {
     const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
     return data;
   };
   const toast = (t, ok = true) => (POC.toast ? POC.toast(t, ok) : alert(t));

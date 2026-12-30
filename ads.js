@@ -1,3 +1,4 @@
+const tiers = require('./tiers');
 // Paid advertising on Pass or Cash.
 //   1. Seller boosts: a normal platform Stripe Checkout charge (not Connect). Fulfilled by the existing platform webhook
 //      (/api/stripe/webhook, checkout.session.completed with metadata.kind 'boost'), idempotent by Checkout Session id.
@@ -361,7 +362,7 @@ function mount(app, { db: database, requireUser, requireAdmin, viewer, limited, 
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       if (!e.status) console.error('ads error:', req.method, req.path, e.type || '', e.message);
-      res.status(e.status || 502).json({ error: e.status ? e.message : 'Something went wrong. Please try again.' });
+      res.status(e.status || 502).json({ error: e.status ? e.message : 'Something went wrong. Please try again.', ...(e.status && e.extra ? e.extra : {}) });
     }
   };
   const noStore = (res) => res.setHeader('Cache-Control', 'private, no-store');
@@ -375,6 +376,7 @@ function mount(app, { db: database, requireUser, requireAdmin, viewer, limited, 
   }));
   app.post('/api/ads/boost/checkout', needDb, requireUser, wrap(async (req, res) => {
     if (!enabled()) throw fail('Boosts coming soon.', 503);
+    if (tiers.locked(req.user, 'boosts')) throw Object.assign(fail(tiers.upgradeError('boosts').error, 403), { extra: { upgradeRequired: true, feature: 'boosts' } });
     if (limited('ad-checkout:' + req.user.id, 20, 60 * 60 * 1000)) throw fail('Slow down a little. Try again soon.', 429);
     const session = await createCheckout(req.user, { product: String(req.body?.product || ''), listingId: req.body?.listingId }, stripePay.config());
     res.json({ url: session.url });

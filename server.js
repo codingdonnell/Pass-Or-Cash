@@ -13,6 +13,8 @@ const rooms = require('./rooms');
 const geo = require('./geo');
 const bans = require('./bans');
 const referrals = require('./referrals');
+const tiers = require('./tiers');
+tiers.configure({ paymentsOn: () => stripePay.enabled && db.enabled });
 const messages = require('./messages');
 const findFriends = require('./findfriends');
 const live = require('./live');
@@ -116,7 +118,8 @@ app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
   res.json({ iceServers: [GOOGLE_STUN, ...(await meteredIceServers())] });
 }));
 
-app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled() }));
+app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled(),
+  freeTier: true, freeCashoutMin: tiers.FREE_CASHOUT_MIN, paidCashoutMin: tiers.PAID_CASHOUT_MIN, paidOnly: tiers.PAID_ONLY }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
   const username = String(req.body.username || '').trim();
@@ -163,6 +166,8 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
   // tokens = total spendable balance (may end in .5); rewardTokens are spendable but never cash-out eligible.
   res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
+    tier: tiers.tier(req.user), joined: tiers.hasJoined(req.user), locked: tiers.lockedList(req.user), cashoutMin: tiers.cashoutMin(req.user),
+    dailyAsReward: !tiers.isPaid(req.user),
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
     referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id),
     cashouts: await db.listCashouts(id, 10), cashoutFeePercent: db.CASHOUT_FEE_BPS / 100 }); // private: only ever sent to the account owner
@@ -175,10 +180,13 @@ app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   res.json(r);
 }));
 app.post('/api/daily', needDb, requireUser, wrap(async (req, res) => {
-  res.json(await db.claimDaily(req.user.id));
+  // Free (and not-yet-joined) accounts get the same 10 tokens as reward tokens: spendable and tippable, never cash-out
+  // eligible even after they're sent, so a pile of free accounts can't be farmed into real money.
+  res.json(await db.claimDaily(req.user.id, { reward: !tiers.isPaid(req.user) }));
 }));
 app.post('/api/cashout', needDb, requireUser, wrap(async (req, res) => {
-  res.json(await db.requestCashout(req.user.id, req.body.tokens));
+  // Paid members: 100 earned tokens minimum. Free members: 200. Only earned tokens ever cash out.
+  res.json(await db.requestCashout(req.user.id, req.body.tokens, { min: tiers.cashoutMin(req.user) }));
 }));
 
 // ---------- Account security ----------
@@ -339,7 +347,7 @@ app.post('/api/posts/:id/report', needDb, requireUser, wrap(async (req, res) => 
 }));
 app.post('/api/posts/:id/react', needDb, requireUser, wrap(async (req, res) => {
   // Members only while paid membership is on (stops free throwaway accounts from farming likes).
-  if (stripePay.enabled && req.user.member_status !== 'active') return res.status(403).json({ error: 'Join to like or dislike posts.' });
+  if (tiers.locked(req.user, 'reactions')) return res.status(403).json(tiers.upgradeError('reactions'));
   if (limited('react:' + req.user.id, 120, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
   const r = await posts.react(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reaction ?? null);
   notifyUser(r.posterId, { type: 'tokens-received' });
@@ -392,16 +400,19 @@ app.get('/api/videos/:id', needDb, wrap(async (req, res) => {
 app.get('/api/filters', wrap(async (req, res) => {
   const me = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;
   const owned = me ? await db.ownedFilters(me.id) : [];
-  res.json(Object.entries(db.FILTERS).map(([key, f]) => ({ key, name: f.name, price: f.price, owned: f.price === 0 || owned.includes(key) })));
+  const premiumLocked = me ? tiers.locked(me, 'premiumFilters') : !!tiers.PAID_ONLY.premiumFilters && stripePay.enabled;
+  res.json(Object.entries(db.FILTERS).map(([key, f]) => ({ key, name: f.name, price: f.price, owned: f.price === 0 || owned.includes(key),
+    paidOnly: f.price > 0 && premiumLocked && !owned.includes(key) })));
 }));
 app.post('/api/filters/:key/buy', needDb, requireUser, wrap(async (req, res) => {
+  if (db.FILTERS[req.params.key]?.price > 0 && tiers.locked(req.user, 'premiumFilters')) return res.status(403).json(tiers.upgradeError('premiumFilters'));
   res.json(await db.buyFilter(req.user.id, req.params.key));
 }));
 
 // ---------- Private messages (mutual friends only) ----------
 // Members only while paid membership is on (same gate as matching). Reading your history stays open.
-const dmGate = (req, res, next) => (stripePay.enabled && req.user.member_status !== 'active'
-  ? res.status(403).json({ error: 'Join to send messages.' }) : next());
+const dmGate = (req, res, next) => (!tiers.hasJoined(req.user)
+  ? res.status(403).json(tiers.joinError('send messages')) : next());
 const dmWrap = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 };
@@ -410,7 +421,7 @@ app.get('/api/messages', needDb, requireUser, dmWrap(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ conversations: await messages.conversations(req.user.id), unread: await messages.unreadCount(req.user.id),
     friends: await posts.listFriends(req.user.id), textMax: messages.TEXT_MAX,
-    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+    membersOnly: stripePay.enabled, member: tiers.hasJoined(req.user), tier: tiers.tier(req.user) });
 }));
 app.get('/api/messages/photo/:id', needDb, async (req, res) => {
   const me = await viewer(req);
@@ -422,7 +433,7 @@ app.get('/api/messages/:username', needDb, requireUser, dmWrap(async (req, res) 
   res.setHeader('Cache-Control', 'no-store');
   const t = await messages.thread(req.user.id, req.params.username, req.query.before);
   if (t.marked) notifyUser(req.user.id, { type: 'dm-read' }); // other tabs update their badge
-  res.json({ ...t, textMax: messages.TEXT_MAX, membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+  res.json({ ...t, textMax: messages.TEXT_MAX, membersOnly: stripePay.enabled, member: tiers.hasJoined(req.user), tier: tiers.tier(req.user) });
 }));
 // Send: JSON { text } or a raw photo body (JPEG/PNG/WebP) with the text URI-encoded in X-Text.
 app.post('/api/messages/:username', needDb, requireUser, dmGate, rawDm, dmWrap(async (req, res) => {
@@ -461,6 +472,14 @@ app.post('/api/messages/:username/report', needDb, requireUser, dmWrap(async (re
 
 // ---------- Daily challenges ----------
 // Admin = a username listed in ADMIN_USERNAMES (comma-separated, case-insensitive; unset → 'ancientintelligenz').
+// ---------- Join free (free tier: 0 tokens, no join tokens, no referral bonus) ----------
+app.post('/api/join/free', needDb, requireUser, wrap(async (req, res) => {
+  if (!stripePay.enabled) return res.json({ ok: true, tier: 'paid' }); // payments off: everyone is already in
+  if (req.user.member_status === 'active') return res.status(409).json({ error: "You're already a paid member." });
+  if (req.user.member_status !== 'free') await db.pool.query("UPDATE users SET member_status = 'free' WHERE id = $1 AND member_status <> 'active'", [req.user.id]);
+  res.json({ ok: true, tier: 'free', tokens: db.balanceOf(req.user) });
+}));
+
 // ---------- Free-join promo code (owner sets JOIN_PROMO_CODE on Render; never in the repo) ----------
 // One use per account; JOIN_PROMO_MAX caps total uses (default 25). Gives membership without the $20, and 0 tokens.
 const PROMO_CODE = String(process.env.JOIN_PROMO_CODE || '').trim().toUpperCase();
@@ -557,11 +576,11 @@ for (const [act, approve] of [['approve', true], ['reject', false]]) {
 app.get('/api/challenges', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   res.json({ ...(await challenges.listForUser(me)), loggedIn: !!me,
-    membersOnly: stripePay.enabled, member: !!me && (!stripePay.enabled || me.member_status === 'active'), isAdmin: challenges.isAdmin(me) });
+    membersOnly: stripePay.enabled, member: !!me && tiers.hasJoined(me), tier: me ? tiers.tier(me) : null, isAdmin: challenges.isAdmin(me) });
 }));
 // Members only while paid membership is on (same gate as reactions: stops throwaway accounts farming rewards).
-const challengeGate = (req, res, next) => (stripePay.enabled && req.user.member_status !== 'active'
-  ? res.status(403).json({ error: 'Join to earn challenge rewards.' }) : next());
+const challengeGate = (req, res, next) => (!tiers.hasJoined(req.user)
+  ? res.status(403).json(tiers.joinError('earn challenge rewards')) : next());
 app.post('/api/challenges/:id/claim', needDb, requireUser, challengeGate, wrap(async (req, res) => {
   if (limited('chal:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
   res.json(await challenges.claim(req.user.id, idParam(req)));
@@ -573,8 +592,9 @@ app.post('/api/challenges/:id/submit', needDb, requireUser, challengeGate, wrap(
 
 // ---------- Group rooms (friends-only, invite-only, up to 6 people) ----------
 // Members only while paid membership is on (same gate as matching). No tips or token sends inside rooms.
-const roomGate = (req, res, next) => (stripePay.enabled && req.user.member_status !== 'active'
-  ? res.status(403).json({ error: 'Join to use group rooms.' }) : next());
+// Joining a room needs a (free or paid) membership; creating one, and inviting to it, is paid-only (tiers.PAID_ONLY.createRooms).
+const roomGate = (req, res, next) => (tiers.locked(req.user, 'createRooms')
+  ? res.status(403).json(tiers.upgradeError('createRooms')) : next());
 const roomLimit = (key, max) => (req, res, next) => (limited(key + ':' + req.user.id, max, 60 * 60 * 1000)
   ? res.status(429).json({ error: 'Slow down a little. Try again soon.' }) : next());
 const liveCount = (roomId) => new Set([...(roomLive.get(roomId)?.members.values() || [])].map((m) => m.userId)).size;
@@ -593,8 +613,8 @@ app.get('/api/rooms', needDb, requireUser, wrap(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   // myArea is the viewer's own coarse area, shown only to them so they know which public rooms they'll see.
   res.json({ ...r, friends: await posts.listFriends(req.user.id), max: rooms.MAX_IN_ROOM, nameMax: rooms.NAME_MAX,
-    myArea: geo.placeLabel(mine), publicBanUntil: banUntil, regions: rooms.REGIONS.map((id) => ({ id, name: rooms.REGION_NAMES[id] })),
-    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+    myArea: geo.placeLabel(mine), publicBanUntil: banUntil, canCreate: !tiers.locked(req.user, 'createRooms'), regions: rooms.REGIONS.map((id) => ({ id, name: rooms.REGION_NAMES[id] })),
+    membersOnly: stripePay.enabled, member: tiers.hasJoined(req.user), tier: tiers.tier(req.user) });
 }));
 app.post('/api/rooms', needDb, requireUser, roomGate, roomLimit('room-create', 30), async (req, res) => {
   try {
@@ -608,7 +628,7 @@ app.get('/api/rooms/public', needDb, requireUser, wrap(async (req, res) => {
   const region = String(req.query.region || 'local');
   res.setHeader('Cache-Control', 'no-store');
   res.json({ region, rooms: await rooms.listPublic(req.user.id, region, liveCount), max: rooms.MAX_IN_ROOM,
-    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+    membersOnly: stripePay.enabled, member: tiers.hasJoined(req.user), tier: tiers.tier(req.user) });
 }));
 const userInRoom = (roomId, userId) => [...(roomLive.get(roomId)?.members.values() || [])].some((m) => m.userId === userId);
 app.get('/api/rooms/:id', needDb, requireUser, async (req, res) => {
@@ -620,7 +640,7 @@ app.get('/api/rooms/:id', needDb, requireUser, async (req, res) => {
   res.json({ id: room.id, name: room.name, host: rooms.shapeUser(room), isHost, live: liveList(room.id), max: rooms.MAX_IN_ROOM,
     kind: pub ? 'public' : 'friends', ...(pub ? { region: room.region, regionName: rooms.REGION_NAMES[room.region], label: geo.roomLabel(room.region, room.host_country ? { country: room.host_country, region: room.host_region } : null), locked: !!room.locked } : {}),
     invited: isHost ? await rooms.listInvited(room.id) : undefined, friends: isHost ? await posts.listFriends(req.user.id) : undefined,
-    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+    membersOnly: stripePay.enabled, member: tiers.hasJoined(req.user), tier: tiers.tier(req.user) });
 });
 app.post('/api/rooms/:id/invite', needDb, requireUser, roomGate, roomLimit('room-invite', 200), wrap(async (req, res) => {
   const r = await rooms.invite(req.user.id, idParam(req), req.body?.usernames ?? req.body?.username);
@@ -661,7 +681,8 @@ app.post('/api/rooms/:id/decline', needDb, requireUser, roomLimit('room-act', 30
 
 // ---------- Go Live: one-to-many live video (Metered Global Cloud SFU) ----------
 // Watching needs a login; going live, tipping and chat need membership while paid membership is on (same gate as matching).
-const isMember = (u) => !stripePay.enabled || u?.member_status === 'active';
+// isMember = paid (selling, Go Live); hasJoined = free or paid (tips, chat).
+const isMember = (u) => tiers.isPaid(u);
 const liveOn = (req, res, next) => (db.enabled && sfu.enabled() ? next() : res.status(503).json({ error: "Live streaming isn't set up yet." }));
 const liveWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
 const liveLimit = (key, max, ms) => (req, res, next) => (limited(key + ':' + req.user.id, max, ms)
@@ -674,12 +695,13 @@ app.get('/api/live', needDb, liveWrap(async (req, res) => {
   const mine = me && enabled ? await live.activeStreamOf(me.id) : null;
   res.setHeader('Cache-Control', 'no-store');
   res.json({ enabled, streams: enabled ? await live.list() : [], categories: live.CATEGORIES, titleMax: live.TITLE_MAX,
-    loggedIn: !!me, member: !!me && isMember(me), membersOnly: stripePay.enabled, canGoLive: enabled && !!me && isMember(me),
+    loggedIn: !!me, member: !!me && tiers.hasJoined(me), tier: me ? tiers.tier(me) : null, membersOnly: stripePay.enabled,
+    canGoLive: enabled && !!me && !tiers.locked(me, 'goLive'), goLiveLocked: !!me && tiers.locked(me, 'goLive'),
     blockedUntil: me ? await live.blockedUntil(me.id) : null, myStream: mine ? { id: mine.id, status: mine.status, title: mine.title } : null,
     rewardTokens: live.REWARD_TOKENS, rewardMinutes: live.REWARD_MS / 60000, rewardViewers: live.REWARD_VIEWERS, maxHours: live.MAX_MS / 3600000 });
 }));
 app.post('/api/live', needDb, liveOn, requireUser, liveLimit('live-go', 10, 60 * 60 * 1000), liveWrap(async (req, res) => {
-  if (!isMember(req.user)) return res.status(403).json({ error: 'Join to go live.' });
+  if (tiers.locked(req.user, 'goLive')) return res.status(403).json(tiers.upgradeError('goLive'));
   res.json(await live.goLive(req.user, req.body || {}));
 }));
 app.get('/api/live/:id', needDb, liveWrap(async (req, res) => {
@@ -693,7 +715,7 @@ app.get('/api/live/:id', needDb, liveWrap(async (req, res) => {
   const isHost = me.id === s.host_id;
   const w = s.status === 'live' ? await live.watchers(s) : [];
   res.json({ ...base, isHost, viewers: w.length, pubVersion: s.pub_version, kicked: !isHost && await live.isKicked(s.id, me.id),
-    ...live.eventsAfter(s.id, req.query.after), member: isMember(me), membersOnly: stripePay.enabled, canTip: !isHost && isMember(me),
+    ...live.eventsAfter(s.id, req.query.after), member: tiers.hasJoined(me), tier: tiers.tier(me), membersOnly: stripePay.enabled, canTip: !isHost && tiers.hasJoined(me),
     tipPresets: live.TIP_PRESETS, feePercent: db.FEE_BPS / 100, chatMax: live.CHAT_MAX, titleMax: live.TITLE_MAX,
     ...(isHost ? { progress: await live.progress(s), viewerList: w.map((x) => live.shapeUser(x)) } : {}) });
 }));
@@ -724,7 +746,7 @@ app.post('/api/live/:id/heartbeat', needDb, requireUser, liveWrap(async (req, re
   res.json(await live.viewerHeartbeat(req.user.id, liveId(req)));
 }));
 app.post('/api/live/:id/tip', needDb, requireUser, liveWrap(async (req, res) => {
-  if (!isMember(req.user)) return res.status(403).json({ error: 'Join to tip.' });
+  if (!tiers.hasJoined(req.user)) return res.status(403).json(tiers.joinError('tip'));
   if (limited('live-tip:' + req.user.id, 10, 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. You can tip 10 times a minute.' });
   const s = await live.getStream(liveId(req));
   if (!s || s.status !== 'live') return res.status(409).json({ error: 'This stream is not live.' });
@@ -737,7 +759,7 @@ app.post('/api/live/:id/tip', needDb, requireUser, liveWrap(async (req, res) => 
   res.json(r);
 }));
 app.post('/api/live/:id/chat', needDb, requireUser, liveWrap(async (req, res) => {
-  if (!isMember(req.user)) return res.status(403).json({ error: 'Join to chat.' });
+  if (!tiers.hasJoined(req.user)) return res.status(403).json(tiers.joinError('chat'));
   if (limited('live-chat:' + req.user.id, 5, 10 * 1000) || limited('live-chat10:' + req.user.id, 60, 10 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again in a few seconds.' });
   const s = await live.getStream(liveId(req));
   if (!s || s.status !== 'live') return res.status(409).json({ error: 'This stream is not live.' });
@@ -845,13 +867,13 @@ function match(id, target) {
   send(otherId, { type: 'matched', initiator: false, seconds: 60, partner: c.user?.username || 'Guest' });
 }
 
-// Membership gate: while Stripe is configured, only active members can join the video queue.
+// Membership gate: while Stripe is configured, only members (free or paid) can join the video queue.
 const membershipRequired = () => db.enabled && stripePay.enabled;
 async function canMatch(c) {
   if (!membershipRequired()) return true;
   if (!c.user) return false;
   const status = await db.memberStatus(c.user.id).catch(() => 'none');
-  if (status === 'active') return true;
+  if (tiers.hasJoined(status)) return true; // free and paid members both match
   send(c.id, { type: 'join-required', status });
   return false;
 }
@@ -908,7 +930,7 @@ async function roomJoin(id, roomId) {
   if (!c) return;
   if (!db.enabled || !c.user) { send(id, { type: 'room-error', error: 'Please log in.' }); return; }
   if (limited('room-join:' + c.user.id, 60, 10 * 60 * 1000)) { send(id, { type: 'room-error', error: 'Slow down a little. Try again soon.' }); return; }
-  if (membershipRequired() && (await db.memberStatus(c.user.id).catch(() => 'none')) !== 'active') { send(id, { type: 'join-required' }); return; }
+  if (membershipRequired() && !tiers.hasJoined(await db.memberStatus(c.user.id).catch(() => 'none'))) { send(id, { type: 'join-required' }); return; }
   let room;
   try { room = await rooms.canJoin(c.user.id, roomId, { inRoom: userInRoom(parseInt(roomId, 10) || 0, c.user.id) }); } catch (e) { send(id, { type: 'room-error', error: e.message }); return; }
   if (rooms.isPublic(room) && room.host_id !== c.user.id && limited('proom-join:' + c.user.id, rooms.PUBLIC_JOINS_PER_HOUR, 60 * 60 * 1000)) {

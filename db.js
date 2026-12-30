@@ -785,9 +785,15 @@ async function userIdByName(username) {
 
 // Request a cash-out of earned tokens. 1 token = $0.10 gross; a 3% fee comes off, so 100 tokens = $10.00 gross,
 // $0.30 fee, $9.70 payout. Paid out manually / via processor later. usd_cents keeps the gross (as before).
-async function requestCashout(userId, tokens) {
+// `min` is the caller's tier minimum (tiers.cashoutMin: 100 paid, 200 free); never below MIN_CASHOUT.
+async function requestCashout(userId, tokens, { min = MIN_CASHOUT } = {}) {
   tokens = Number.parseInt(tokens, 10);
-  if (!Number.isInteger(tokens) || tokens < MIN_CASHOUT) throw new Error(`Minimum cash-out is ${MIN_CASHOUT} tokens.`);
+  min = Math.max(MIN_CASHOUT, Number.parseInt(min, 10) || MIN_CASHOUT);
+  if (!Number.isInteger(tokens) || tokens < min) {
+    throw new Error(min > MIN_CASHOUT
+      ? `Free members can cash out from ${min} earned tokens ($${(min * TOKEN_CENTS / 100).toFixed(2)} gross). Paid members can cash out from ${MIN_CASHOUT}.`
+      : `Minimum cash-out is ${min} tokens.`);
+  }
   if (tokens > 1000000) throw new Error('That cash-out is too large.');
   const b = cashoutBreakdown(tokens);
   const client = await pool.connect();
@@ -820,17 +826,19 @@ async function listCashouts(userId, limit = 10) {
 }
 
 // Daily bonus: 10 tokens once every 24 hours. Bonus tokens are spendable but not cash-out eligible.
-async function claimDaily(userId) {
+// reward: true (free tier) credits them as reward tokens instead, which stay non-cashable even after they're sent on.
+async function claimDaily(userId, { reward = false } = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const r = await client.query(
-      `UPDATE users SET tokens = tokens + $1::int, last_daily = now()
-       WHERE id = $2 AND (last_daily IS NULL OR last_daily < now() - interval '24 hours') RETURNING tokens`, [DAILY_BONUS, userId]);
+      `UPDATE users SET ${reward ? 'reward_halves = reward_halves + $1::int * 2' : 'tokens = tokens + $1::int'}, last_daily = now()
+       WHERE id = $2 AND (last_daily IS NULL OR last_daily < now() - interval '24 hours') RETURNING tokens, reward_halves`, [DAILY_BONUS, userId]);
     if (!r.rows.length) throw new Error('Daily bonus already claimed. Come back tomorrow.');
-    await client.query("INSERT INTO ledger (kind, to_user, amount, net) VALUES ('daily_bonus', $1, $2, $2)", [userId, DAILY_BONUS]);
+    if (reward) await client.query("INSERT INTO ledger (kind, to_user, amount, net, halves) VALUES ('daily_bonus', $1, 0, 0, $2)", [userId, DAILY_BONUS * 2]);
+    else await client.query("INSERT INTO ledger (kind, to_user, amount, net) VALUES ('daily_bonus', $1, $2, $2)", [userId, DAILY_BONUS]);
     await client.query('COMMIT');
-    return { added: DAILY_BONUS, tokens: r.rows[0].tokens };
+    return { added: DAILY_BONUS, tokens: balanceOf(r.rows[0]), reward };
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
 

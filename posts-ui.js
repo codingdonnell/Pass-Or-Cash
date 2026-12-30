@@ -162,6 +162,7 @@ window.POC = window.POC || {};
     const find = (el) => posts.find((p) => String(p.id) === el.closest('[data-post]').dataset.post);
     container.querySelectorAll('[data-react]').forEach((b) => b.addEventListener('click', async () => {
       if (!window.POC?.me) { POC.openAuth?.('login'); return; }
+      if (POC.isLocked?.('reactions')) { POC.showUpgrade?.('reactions'); return; }
       const p = find(b);
       const want = p.myReaction === b.dataset.react ? null : b.dataset.react;
       b.disabled = true;
@@ -169,6 +170,7 @@ window.POC = window.POC || {};
       const d = await r.json().catch(() => ({}));
       b.disabled = false;
       if (!r.ok) {
+        if (POC.handleGate?.(d)) return;
         if (r.status === 403 && POC.showJoin) POC.showJoin(); else alert(d.error || 'Could not save that.');
         return;
       }

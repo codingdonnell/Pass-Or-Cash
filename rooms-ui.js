@@ -7,7 +7,7 @@ window.POC = window.POC || {};
   const api = async (method, path, body) => {
     const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
     return data;
   };
   const avatar = (u, size = 'w-8 h-8 text-lg') => u.avatarUrl
@@ -110,8 +110,12 @@ window.POC = window.POC || {};
   async function load() {
     try {
       data = await api('GET', '/api/rooms');
-      msg(data.member ? '' : 'Group rooms are for members. <button id="rooms-join" class="underline font-semibold">Join</button> to start or join rooms.');
+      msg(!data.member ? 'Join free to join group rooms. <button id="rooms-join" class="underline font-semibold">Join</button>'
+        : data.canCreate === false ? 'You can join rooms you are invited to and public rooms. <button id="rooms-upgrade" class="underline font-semibold">Upgrade to unlock</button> creating your own rooms.' : '');
       $('rooms-join')?.addEventListener('click', () => POC.showJoin?.());
+      $('rooms-upgrade')?.addEventListener('click', () => POC.showUpgrade?.('createRooms'));
+      const cb = $('create-form')?.querySelector('button[type=submit],button:not([type])');
+      if (cb) { cb.dataset.label = cb.dataset.label || cb.textContent; cb.textContent = data.canCreate === false ? '🔒 Upgrade to create rooms' : cb.dataset.label; }
       $('rooms-body').classList.remove('hidden');
       render(); areaLine(); loadPublic();
     } catch (e) {
@@ -128,6 +132,7 @@ window.POC = window.POC || {};
     const out = $('create-msg');
     if (!POC.me) { POC.openAuth?.('login'); return; }
     if (POC.needsMembership?.()) { POC.showJoin?.(); return; }
+    if (data && data.canCreate === false) { POC.showUpgrade?.('createRooms'); return; }
     try {
       const kind = document.querySelector('input[name="room-kind"]:checked')?.value || 'friends';
       const region = document.querySelector('input[name="room-region"]:checked')?.value || 'local';
@@ -137,6 +142,7 @@ window.POC = window.POC || {};
       open.add(r.id);
       await load();
     } catch (err) {
+      if (POC.handleGate?.(err.data)) return;
       if (err.status === 403 && !/public rooms/.test(err.message)) { POC.showJoin?.(); return; }
       out.textContent = err.message; out.className = 'text-sm text-rose-400';
     }
@@ -155,7 +161,7 @@ window.POC = window.POC || {};
       else return;
       await load();
     } catch (err) {
-      if (err.status === 403) POC.showJoin?.(); else msg(esc(err.message));
+      if (POC.handleGate?.(err.data)) { /* prompt shown */ } else if (err.status === 403) POC.showJoin?.(); else msg(esc(err.message));
       b.disabled = false;
     }
   });

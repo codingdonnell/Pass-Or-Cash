@@ -1,3 +1,4 @@
+const tiers = require('./tiers');
 // HTTP routes for the Shop (pages + JSON API). Payment routes (onboarding, Buy now) are in stripe/shop.js.
 const fs = require('fs');
 const path = require('path');
@@ -28,7 +29,7 @@ function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, 
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       if (!e.status) console.error('shop error:', req.method, req.path, e.message);
-      res.status(e.status || 400).json({ error: e.status || !/relation|syntax|column/i.test(e.message) ? e.message : 'Something went wrong.' });
+      res.status(e.status || 400).json({ error: e.status || !/relation|syntax|column/i.test(e.message) ? e.message : 'Something went wrong.', ...(e.extra || {}) });
     }
   };
   const rate = (key, max, ms, msg) => (req, res, next) => (limited(`${key}:${req.user.id}`, max, ms)
@@ -39,7 +40,7 @@ function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, 
   async function sellGate(user) {
     if (!stripePay.enabled) throw Object.assign(new Error('Selling opens soon.'), { status: 503 });
     if (!stripePay.sellingOpen()) throw Object.assign(new Error('Selling opens soon. You can still browse and buy.'), { status: 503 });
-    if (!isMember(user)) throw Object.assign(new Error('Join to start selling.'), { status: 403 });
+    if (!isMember(user)) throw Object.assign(new Error(tiers.upgradeError('sell').error), { status: 403, extra: { upgradeRequired: true, feature: 'sell' } });
     const s = await shop.sellerRow(user.id);
     if (s.shop_suspended) throw Object.assign(new Error('Selling suspended — under review.'), { status: 403 });
     if (!shop.payoutsReady(s)) throw Object.assign(new Error('Finish seller setup (Start selling) so you can get paid, then list your item.'), { status: 409 });

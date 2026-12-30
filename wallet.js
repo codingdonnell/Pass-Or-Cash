@@ -43,7 +43,7 @@ window.POC = window.POC || {};
     const bonus = r.bonus || 50;
     return `<div class="poc-invite space-y-2">
       <p class="font-semibold">Invite friends <span class="text-xs font-normal text-slate-400">(you both get ${bonus} tokens when they join)</span></p>
-      <p class="text-sm text-slate-400">Share your link. When a friend signs up with it (or types $${esc(r.username || POC.me?.username || '')} as who referred them) and becomes a member, you each get ${bonus} spendable tokens for tipping. Referral tokens can't be cashed out. Up to ${r.monthlyCap || 20} referral bonuses a month.</p>
+      <p class="text-sm text-slate-400">Share your link. When a friend signs up with it (or types $${esc(r.username || POC.me?.username || '')} as who referred them) and joins for $20 (joining free doesn't count), you each get ${bonus} spendable tokens for tipping. Referral tokens can't be cashed out. Up to ${r.monthlyCap || 20} referral bonuses a month.</p>
       <div class="flex gap-2"><input readonly value="${esc(r.link)}" aria-label="Your invite link" class="poc-invite-link flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm"><button type="button" class="poc-invite-copy px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg whitespace-nowrap">Copy</button></div>
       <p class="text-sm"><span class="font-semibold">${r.joined}</span> friend${r.joined === 1 ? '' : 's'} joined · <span class="font-semibold text-emerald-400">${r.tokens}</span> tokens earned from referrals${r.pending ? ` · ${r.pending} signed up, not joined yet` : ''}</p>
     </div>`;
@@ -118,7 +118,23 @@ window.POC = window.POC || {};
       rw.id = 'w-reward'; rw.className = 'text-sm text-emerald-100';
       $('w-earned').parentElement.insertAdjacentElement('afterend', rw);
     }
-    if (rw) rw.textContent = `Reward tokens (posts, likes, challenges): ${fmt(POC.me.rewardTokens || 0)} (spendable, not cash-out eligible)`;
+    if (rw) rw.textContent = `Reward tokens (posts, likes, challenges${POC.me.dailyAsReward ? ', daily bonus' : ''}): ${fmt(POC.me.rewardTokens || 0)} (spendable, not cash-out eligible)`;
+    // Membership tier + cash-out requirement (free members need 200 earned tokens, paid members 100).
+    let tl = $('w-tier');
+    if (!tl && $('cashout-form')) {
+      tl = document.createElement('p'); tl.id = 'w-tier'; tl.className = 'text-xs text-slate-300';
+      $('cashout-form').querySelector('p.font-semibold')?.insertAdjacentElement('afterend', tl);
+    }
+    const min = POC.me.cashoutMin || 100;
+    if (tl) {
+      const t = POC.me.tier;
+      const need = Math.max(0, min - (POC.me.earned || 0));
+      tl.innerHTML = (t === 'free' ? `<b>Free member:</b> you can cash out once you have ${min} earned tokens. <button type="button" id="w-upgrade" class="underline text-indigo-300">Upgrade for $20</button> to cash out from 100.`
+        : t === 'none' ? `Join to cash out: free members from 200 earned tokens, paid members from 100.`
+        : `Cash out from ${min} earned tokens.`) + (need > 0 && t !== 'none' ? ` <span class="text-amber-300">${need} more to go.</span>` : '');
+      $('w-upgrade')?.addEventListener('click', () => POC.join?.($('w-upgrade')));
+    }
+    const ca = $('cashout-amt'); if (ca) { ca.min = String(min); ca.placeholder = `Earned tokens (min ${min} = $${(min / 10).toFixed(0)})`; }
     $('w-earned-usd').textContent = (POC.me.earned / 10).toFixed(2);
     renderCashouts();
     const db = $('daily-btn');
@@ -243,6 +259,7 @@ window.POC = window.POC || {};
       hide('auth-modal'); $('auth-pass').value = ''; if ($('auth-email')) $('auth-email').value = '';
       await POC.refresh();
       if (wasSignup && !email) POC.offerRecovery?.(password); // no email: offer one-time recovery codes
+      else if (wasSignup && POC.needsMembership?.()) POC.showJoin?.(); // pick Join free or Join for $20
     } catch (err) {
       const el = $('auth-error');
       el.textContent = err.message; show('auth-error');
@@ -323,7 +340,8 @@ window.POC = window.POC || {};
     pendingCashout = null;
     $('cashout-form').querySelector('button[type=submit],button:not([type])').textContent = 'Request';
     if (!t) { prev.textContent = `A ${feePct()}% cash-out fee comes off the payout.`; return; }
-    if (t < 100) { prev.textContent = 'Minimum cash-out is 100 tokens.'; return; }
+    const min = POC.me?.cashoutMin || 100;
+    if (t < min) { prev.textContent = `Minimum cash-out is ${min} earned tokens${POC.me?.tier === 'free' ? ' for free members (100 for paid members)' : ''}.`; return; }
     const b = POC.cashoutBreakdown(t);
     prev.innerHTML = `${t} tokens = ${usd(b.gross)} · ${feePct()}% fee −${usd(b.fee)} · <b class="text-emerald-400">You get ${usd(b.payout)}</b>`;
   }
@@ -332,7 +350,8 @@ window.POC = window.POC || {};
     e.preventDefault();
     const t = parseInt($('cashout-amt').value, 10) || 0;
     const btn = $('cashout-form').querySelector('button[type=submit],button:not([type])');
-    if (t < 100) { msg('Minimum cash-out is 100 tokens.', false); return; }
+    const minC = POC.me?.cashoutMin || 100;
+    if (t < minC) { msg(`Minimum cash-out is ${minC} earned tokens${POC.me?.tier === 'free' ? ' for free members (100 for paid members)' : ''}.`, false); return; }
     if (pendingCashout !== t) {
       // First tap shows the breakdown; the second tap confirms it.
       cashoutPreview(); pendingCashout = t;
@@ -350,7 +369,7 @@ window.POC = window.POC || {};
     finally { btn.disabled = false; cashoutPreview(); }
   });
   $('daily-btn').addEventListener('click', async () => {
-    try { const r = await api('/api/daily', {}); msg(`+${r.added} tokens added.`, true); await POC.refresh(); }
+    try { const r = await api('/api/daily', {}); msg(`+${r.added} ${r.reward ? "reward " : ""}tokens added.`, true); await POC.refresh(); }
     catch (err) { msg(err.message, false); }
   });
   $('logout-btn').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); POC.me = null; hide('wallet-modal'); renderHeader(); POC.renderMobileMenu?.(); });

@@ -1,3 +1,4 @@
+const tiers = require('../tiers');
 const crypto = require('crypto');
 // Shop payments with Stripe Connect, "separate charges and transfers" (owner rule 2026-12-30):
 //   1. Checkout charges the buyer on the PLATFORM account (transfer_group = the order reference). The money is held.
@@ -87,7 +88,7 @@ function mount(app, { db, requireUser, stripe, limited, isMember, notifyUser }) 
   app.post('/api/shop/seller/onboard', requireUser, wrap(async (req, res) => {
     if (!db.enabled) throw Object.assign(new Error('Accounts are not set up yet.'), { status: 503 });
     if (!sellingOpen(stripe)) throw soon();
-    if (!isMember(req.user)) throw Object.assign(new Error('Join to start selling.'), { status: 403 });
+    if (!isMember(req.user)) throw Object.assign(new Error(tiers.upgradeError('sell').error), { status: 403, extra: { upgradeRequired: true, feature: 'sell' } });
     if (limited('shop-onboard:' + req.user.id, 20, 60 * 60 * 1000)) throw Object.assign(new Error('Slow down a little. Try again soon.'), { status: 429 });
     const s = await shop.sellerRow(req.user.id);
     if (s.shop_suspended) throw Object.assign(new Error('Selling suspended — under review.'), { status: 403 });

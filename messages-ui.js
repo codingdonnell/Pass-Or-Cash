@@ -8,7 +8,7 @@ window.POC = window.POC || {};
     const res = await fetch(path, { method, cache: 'no-store', headers: raw ? headers : { 'Content-Type': 'application/json', ...(headers || {}) },
       body: body == null ? undefined : (raw ? body : JSON.stringify(body)) });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
     return data;
   };
   const avatar = (u, size = 'w-10 h-10 text-xl') => u.avatarUrl
@@ -70,7 +70,7 @@ window.POC = window.POC || {};
     const blockedByMe = info.iBlocked;
     $('dm-block').textContent = blockedByMe ? 'Unblock' : 'Block';
     const memberStop = info.membersOnly && !info.member;
-    const reason = memberStop ? 'Join to send messages.' : (info.canSend ? '' : info.reason || "You can't message this player.");
+    const reason = memberStop ? 'Join free to send messages.' : (info.canSend ? '' : info.reason || "You can't message this player.");
     $('dm-cant').textContent = reason; $('dm-cant').classList.toggle('hidden', !reason);
     $('dm-form').classList.toggle('hidden', !!reason);
   }
