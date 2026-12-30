@@ -64,6 +64,17 @@ function POC_setAvatar(el, p) {
       match.textContent = p.online ? `Match with $${p.username}` : 'Offline';
       match.title = p.online ? 'Start a video chat if they are looking for a match' : 'Match works when they are online';
       renderFriendButton();
+      // Message: friends only.
+      let mb = $('p-message');
+      if (!mb) {
+        mb = document.createElement('a');
+        mb.id = 'p-message';
+        mb.className = 'px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold';
+        mb.textContent = 'Message';
+        $('p-friend').insertAdjacentElement('beforebegin', mb);
+      }
+      mb.href = '/messages/' + encodeURIComponent(p.username);
+      mb.classList.toggle('hidden', p.friendState !== 'friends');
       const note = $('p-friend-note');
       const oneWay = p.theyAddedMe && p.friendState !== 'friends';
       note.classList.toggle('hidden', !oneWay);

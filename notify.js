@@ -35,6 +35,23 @@ window.POC = window.POC || {};
   }
   POC.showReferral = referralToast;
 
+  // New private message while on another page.
+  function dmToast(msg) {
+    let el = document.getElementById('dm-toast');
+    if (!el) {
+      el = document.createElement('a');
+      el.id = 'dm-toast';
+      el.className = 'fixed right-4 bottom-6 z-[120] max-w-[92vw] w-80 rounded-2xl border border-indigo-300/40 bg-dark-800 shadow-2xl p-4 text-sm block hover:border-indigo-300';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+    }
+    const m = msg.message || {};
+    el.href = '/messages/' + encodeURIComponent(msg.from);
+    el.innerHTML = `<p class="font-semibold">💬 New message from $${esc(msg.from)}</p><p class="text-slate-300 truncate">${m.text ? esc(m.text) : (m.photoUrl ? '📷 Photo' : '')}</p>`;
+    clearTimeout(dmToast.t);
+    dmToast.t = setTimeout(() => el.remove(), 10000);
+  }
+
   function connect() {
     if (stopped) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -46,6 +63,11 @@ window.POC = window.POC || {};
       if (msg.type === 'room-invite') { inviteToast(msg); window.dispatchEvent(new CustomEvent('poc:room-invite', { detail: msg })); }
       if (msg.type === 'friend-request' || msg.type === 'tokens-received') POC.refresh?.();
       if (msg.type === 'referral-joined') { referralToast(msg); POC.refresh?.(); }
+      if (msg.type === 'dm') {
+        window.dispatchEvent(new CustomEvent('poc:dm', { detail: msg }));
+        if (msg.from) { POC.refresh?.(); if (!location.pathname.startsWith('/messages')) dmToast(msg); }
+      }
+      if (msg.type === 'dm-read') { POC.refresh?.(); window.dispatchEvent(new CustomEvent('poc:dm-read')); }
     };
     ws.onclose = () => { if (!stopped) { setTimeout(connect, delay); delay = Math.min(delay * 2, 60000); } };
   }

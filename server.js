@@ -11,6 +11,7 @@ const media = require('./media');
 const challenges = require('./challenges');
 const rooms = require('./rooms');
 const referrals = require('./referrals');
+const messages = require('./messages');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -22,11 +23,12 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
+app.get(['/messages', '/messages/:username'], (req, res) => res.sendFile(path.join(__dirname, 'messages.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
 
@@ -131,7 +133,7 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
   res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
-    referral: await referrals.stats(id, username) }); // private: only ever sent to the account owner
+    referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id) }); // private: only ever sent to the account owner
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
@@ -327,6 +329,67 @@ app.get('/api/filters', wrap(async (req, res) => {
 }));
 app.post('/api/filters/:key/buy', needDb, requireUser, wrap(async (req, res) => {
   res.json(await db.buyFilter(req.user.id, req.params.key));
+}));
+
+// ---------- Private messages (mutual friends only) ----------
+// Members only while paid membership is on (same gate as matching). Reading your history stays open.
+const dmGate = (req, res, next) => (stripePay.enabled && req.user.member_status !== 'active'
+  ? res.status(403).json({ error: 'Join to send messages.' }) : next());
+const dmWrap = (fn) => async (req, res) => {
+  try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+};
+const rawDm = express.raw({ type: ['image/*', 'application/octet-stream'], limit: '6mb' });
+app.get('/api/messages', needDb, requireUser, dmWrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ conversations: await messages.conversations(req.user.id), unread: await messages.unreadCount(req.user.id),
+    friends: await posts.listFriends(req.user.id), textMax: messages.TEXT_MAX,
+    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+}));
+app.get('/api/messages/photo/:id', needDb, async (req, res) => {
+  const me = await viewer(req);
+  const p = me ? await messages.photo(me.id, req.params.id).catch(() => null) : null;
+  if (!p) return res.status(404).end();
+  media.sendBytes(req, res, p.data, p.mime, 'private, no-store');
+});
+app.get('/api/messages/:username', needDb, requireUser, dmWrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const t = await messages.thread(req.user.id, req.params.username, req.query.before);
+  if (t.marked) notifyUser(req.user.id, { type: 'dm-read' }); // other tabs update their badge
+  res.json({ ...t, textMax: messages.TEXT_MAX, membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+}));
+// Send: JSON { text } or a raw photo body (JPEG/PNG/WebP) with the text URI-encoded in X-Text.
+app.post('/api/messages/:username', needDb, requireUser, dmGate, rawDm, dmWrap(async (req, res) => {
+  if (limited('dm-min:' + req.user.id, 30, 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. You can send 30 messages a minute.' });
+  let text, photo = null;
+  if (Buffer.isBuffer(req.body)) {
+    photo = req.body;
+    try { text = decodeURIComponent(String(req.headers['x-text'] || '')); } catch { text = String(req.headers['x-text'] || ''); }
+  } else text = req.body?.text;
+  const r = await messages.send(req.user.id, req.params.username, { text, photo });
+  const msgFor = (meId) => messages.shape(r.row, meId);
+  notifyUser(r.other.id, { type: 'dm', from: req.user.username, message: msgFor(r.other.id) });
+  notifyUser(req.user.id, { type: 'dm', to: r.other.username, message: msgFor(req.user.id) }); // my other tabs
+  res.json({ message: msgFor(req.user.id) });
+}));
+app.post('/api/messages/:username/read', needDb, requireUser, dmWrap(async (req, res) => {
+  const other = await db.userIdByName(String(req.params.username || '').replace(/^\$/, ''));
+  const n = other ? await messages.markRead(req.user.id, other) : 0;
+  if (n) notifyUser(req.user.id, { type: 'dm-read' });
+  res.json({ ok: true, unread: await messages.unreadCount(req.user.id) });
+}));
+app.post('/api/messages/:username/block', needDb, requireUser, dmWrap(async (req, res) => {
+  const r = await messages.block(req.user.id, req.params.username);
+  res.json({ ok: true, username: r.other.username, blocked: true });
+}));
+app.post('/api/messages/:username/unblock', needDb, requireUser, dmWrap(async (req, res) => {
+  const r = await messages.unblock(req.user.id, req.params.username);
+  res.json({ ok: true, username: r.other.username, blocked: false });
+}));
+app.post('/api/messages/:username/report', needDb, requireUser, dmWrap(async (req, res) => {
+  if (limited('dm-report:' + req.user.id, 30, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  const r = await messages.report(req.user.id, req.params.username, req.body?.reason);
+  console.log(JSON.stringify({ event: 'dm-report', at: new Date().toISOString(), reporter: req.user.id, reported: r.other.id }));
+  res.json({ ok: true, username: r.other.username, reported: true, blocked: true });
 }));
 
 // ---------- Daily challenges ----------

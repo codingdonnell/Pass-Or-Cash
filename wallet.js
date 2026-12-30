@@ -90,6 +90,21 @@ window.POC = window.POC || {};
         if (n) { const b = document.createElement('span'); b.className = 'ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white'; b.textContent = n; b.title = `${n} friend request${n === 1 ? '' : 's'}`; mp.appendChild(b); }
       }
     }
+    // Messages (with unread count), next to My page.
+    let msgBtn = $('messages-btn');
+    if (!msgBtn && mp) {
+      msgBtn = document.createElement('a');
+      msgBtn.id = 'messages-btn'; msgBtn.href = '/messages';
+      msgBtn.className = 'hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600';
+      mp.insertAdjacentElement('beforebegin', msgBtn);
+    }
+    if (msgBtn) {
+      msgBtn.classList.toggle('hidden', !logged);
+      const u = logged ? POC.me.unreadMessages || 0 : 0;
+      msgBtn.textContent = 'Messages';
+      msgBtn.setAttribute('aria-label', u ? `Messages, ${u} unread` : 'Messages');
+      if (u) { const b = document.createElement('span'); b.className = 'ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white'; b.textContent = u > 99 ? '99+' : u; msgBtn.appendChild(b); }
+    }
     if (logged) POC.loadFilters?.();
     if (logged) { $('hdr-user').textContent = '$' + POC.me.username; $('hdr-tokens').textContent = fmt(POC.me.tokens); }
   }
@@ -182,6 +197,7 @@ window.POC = window.POC || {};
     const acct = me
       ? `<button type="button" data-mm="wallet" class="${item} bg-emerald-700/40 font-semibold">Wallet · ${esc(fmt(me.tokens))} tokens</button>
          <a href="/u/${encodeURIComponent(me.username)}" class="${item}">My page <span class="ml-1 text-slate-400 text-sm">$${esc(me.username)}</span>${badge(me.friendRequests || 0)}</a>
+         <a href="/messages" class="${item}">Messages${badge(me.unreadMessages || 0)}</a>
          ${extra}
          <button type="button" data-mm="settings" class="${item}">Settings</button>
          <button type="button" data-mm="logout" class="${item} text-slate-400">Log out</button>`
