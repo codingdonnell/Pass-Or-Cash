@@ -92,6 +92,9 @@ window.POC = window.POC || {};
     async function start() {
       orig = document.createElement('video'); orig.src = reel.media; orig.playsInline = true; orig.preload = 'auto'; orig.crossOrigin = 'anonymous';
       await new Promise((res) => { orig.onloadedmetadata = res; orig.onerror = res; setTimeout(res, 4000); });
+      // Decode a first frame (a never-played video can draw blank), before its sound is routed into the mix.
+      try { orig.muted = true; await orig.play(); orig.pause(); orig.currentTime = 0; } catch { /* autoplay blocked: draws once recording starts */ }
+      orig.muted = false;
       const d = Number.isFinite(orig.duration) ? orig.duration : 0;
       $('[data-sr]').max = String(Math.max(0, d - 1).toFixed(1));
       try {

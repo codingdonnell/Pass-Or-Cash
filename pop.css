@@ -406,3 +406,8 @@ a.hashtag:hover { text-decoration: underline; }
 /* reels: the story ring sits under the tabs, so the "Tap for sound" hint moves below it */
 body.w2-ring-on #r-unmute { top: 140px; }
 @media (min-width: 768px) { body.w2-ring-on #r-unmute { top: 146px; } }
+/* Wave 2: the 🔍 Explore link joins the header nav; tablet widths tighten the nav spacing so it all stays on one line. */
+@media (min-width: 768px) and (max-width: 1023.98px) { header nav > a + a { margin-left: 6px !important; } }
+@media (min-width: 1024px) and (max-width: 1279.98px) { header nav > a + a { margin-left: 9px !important; } }
+@media (min-width: 1280px) { header nav > a + a { margin-left: 16px !important; } }
+@media (min-width: 768px) { #w2-search-btn { display: none !important; } }

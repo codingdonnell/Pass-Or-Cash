@@ -23,6 +23,7 @@ window.POC = window.POC || {};
   // ---------- 🔍 Search button ----------
   function searchButton() {
     const area = document.getElementById('account-area');
+    // Phones only (the header nav has 🔍 Explore from 768px up).
     if (!area || document.getElementById('w2-search-btn') || /^\/explore/.test(location.pathname)) return;
     const a = document.createElement('a'); a.id = 'w2-search-btn'; a.href = '/explore'; a.className = 'soc-bell w2-search-btn'; a.setAttribute('aria-label', 'Search and explore');
     a.innerHTML = '<span aria-hidden="true">🔍</span>';
