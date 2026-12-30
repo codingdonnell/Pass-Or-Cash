@@ -51,12 +51,12 @@ window.POC = window.POC || {};
       rw.id = 'w-reward'; rw.className = 'text-sm text-emerald-100';
       $('w-earned').parentElement.insertAdjacentElement('afterend', rw);
     }
-    if (rw) rw.textContent = `Post rewards: ${fmt(POC.me.rewardTokens || 0)} tokens (spendable, not cash-out eligible)`;
+    if (rw) rw.textContent = `Reward tokens (posts, likes, challenges): ${fmt(POC.me.rewardTokens || 0)} (spendable, not cash-out eligible)`;
     $('w-earned-usd').textContent = (POC.me.earned / 10).toFixed(2);
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 15 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.other ? (h.direction === 'in' ? 'from $' : 'to $') + h.other : '';
@@ -75,7 +75,7 @@ window.POC = window.POC || {};
 
   $('login-btn').addEventListener('click', () => POC.openAuth('login'));
   $('signup-btn').addEventListener('click', () => POC.openAuth('signup'));
-  $('wallet-btn').addEventListener('click', async () => { await POC.refresh(); hide('wallet-msg'); show('wallet-modal'); });
+  $('wallet-btn').addEventListener('click', async () => { await POC.refresh(); hide('wallet-msg'); show('wallet-modal'); POC.Challenges?.render($('w-challenges'), { compact: true }); });
   $('auth-switch').addEventListener('click', (e) => { e.preventDefault(); setMode(mode === 'signup' ? 'login' : 'signup'); });
   $('auth-form').addEventListener('submit', async (e) => {
     e.preventDefault();

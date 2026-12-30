@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Challenges admin · Pass or Cash</title>
+<meta name="robots" content="noindex">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+darkMode: 'class',
+theme: {
+extend: {
+colors: {
+dark: {
+900: '#241438',
+800: '#2e1a45',
+700: '#47305e',
+600: '#5a3f74'
+},
+indigo: {
+300: '#ffb3d8',
+400: '#ff8fc4',
+500: '#ff6fb5',
+600: '#ec4f9c',
+700: '#c93c83'
+},
+slate: {
+100: '#fffaf2',
+300: '#e6dcef',
+400: '#c7b9b2',
+500: '#9d8fa8'
+}
+}
+}
+}
+}
+</script>
+<style>
+body {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(circle at 82% 20%, rgba(255, 111, 181, 0.22), transparent 22rem),
+    radial-gradient(circle at 12% 82%, rgba(87, 216, 255, 0.16), transparent 24rem),
+    radial-gradient(circle at 55% 48%, rgba(255, 184, 77, 0.08), transparent 20rem),
+    #241438 !important;
+  background-attachment: fixed !important;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0.11; z-index: 0;
+  background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+header { background: rgba(8, 13, 29, 0.72) !important; border-color: rgba(255, 219, 154, 0.22) !important; }
+.brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgba(255, 206, 105, 0.55); border-radius: 12px;
+  background: linear-gradient(145deg, rgba(255,111,181,.34), rgba(87,216,255,.14)); box-shadow: 0 10px 30px rgba(255,111,181,.18); }
+.brand-mark::before { content: ""; width: 12px; height: 12px; border: 3px solid #ffd76a; border-right-color: #ff79ba; border-radius: 50%; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; color: #ffe0a3; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow-dot { width: 8px; height: 8px; border-radius: 50%; background: #72e6a5; box-shadow: 0 0 18px rgba(114,230,165,.75); }
+.bg-dark-800 { background: linear-gradient(145deg, rgba(62, 37, 78, .92), rgba(34, 24, 58, .92)) !important; }
+.border-dark-700 { border-color: rgba(255, 219, 154, 0.22) !important; }
+input, select, textarea { background: #241438; border: 1px solid #47305e; border-radius: .5rem; padding: .45rem .7rem; width: 100%; color: #fffaf2; }
+label { font-size: .8rem; color: #c7b9b2; display: block; margin-bottom: .2rem; }
+.btn { padding: .45rem .9rem; border-radius: .5rem; font-weight: 600; font-size: .875rem; }
+</style>
+</head>
+<body class="bg-dark-900 text-slate-100 min-h-screen">
+<header class="border-b border-dark-700 bg-dark-800/50 backdrop-blur sticky top-0 z-40">
+<div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+<div class="flex items-center space-x-3"><span class="brand-mark" aria-hidden="true"></span><span class="font-extrabold text-[15px]">Challenges admin</span></div>
+<nav class="flex gap-5 text-sm text-slate-300"><a href="/" class="hover:text-white">Home</a><a href="/challenges" class="hover:text-white">Player view</a></nav>
+</div>
+</header>
+<main class="max-w-6xl mx-auto px-4 py-8 space-y-8 relative z-10">
+<p id="msg" class="hidden text-sm"></p>
+
+<section class="rounded-2xl border border-dark-700 bg-dark-800 p-5">
+<div class="flex flex-wrap justify-between items-end gap-3 mb-3">
+<div><h2 class="text-xl font-bold">Quick create</h2><p class="text-sm text-slate-400">One tap makes the challenge for today (New York time). You can edit it after.</p></div>
+</div>
+<div id="templates" class="flex flex-wrap gap-2"></div>
+</section>
+
+<section class="rounded-2xl border border-dark-700 bg-dark-800 p-5">
+<h2 id="form-title" class="text-xl font-bold mb-3">New challenge</h2>
+<form id="cform" class="grid sm:grid-cols-2 gap-3">
+<input type="hidden" name="id">
+<div class="sm:col-span-2"><label>Title (up to 60)</label><input name="title" maxlength="60" required></div>
+<div class="sm:col-span-2"><label>Description (up to 300)</label><textarea name="description" maxlength="300" rows="2"></textarea></div>
+<div><label>Type</label><select name="type" id="type"></select></div>
+<div id="opt-wrap"><label id="opt-label">Counts</label><select name="option" id="option"></select></div>
+<div><label>Target count</label><input name="target" type="number" min="1" max="1000" step="1" value="1" required></div>
+<div><label>Reward (tokens, 0.5 steps, max 50)</label><input name="reward" type="number" min="0.5" max="50" step="0.5" value="1" required></div>
+<div><label>Max completions (blank = unlimited)</label><input name="maxCompletions" type="number" min="1" step="1"></div>
+<div><label>Schedule</label><select name="mode" id="mode"><option value="date">One day (New York)</option><option value="range">Start and end time</option></select></div>
+<div id="date-wrap"><label>Day</label><input name="date" type="date"></div>
+<div id="range-wrap" class="hidden sm:col-span-2 grid sm:grid-cols-2 gap-3"><div><label>Starts (New York time)</label><input name="startsAt" type="datetime-local"></div><div><label>Ends (New York time)</label><input name="endsAt" type="datetime-local"></div></div>
+<div class="sm:col-span-2 flex items-center gap-2"><input name="active" type="checkbox" checked class="!w-auto"><span class="text-sm">Active</span></div>
+<div class="sm:col-span-2 flex gap-2"><button class="btn bg-indigo-600 hover:bg-indigo-500" id="save-btn">Create challenge</button><button type="button" id="cancel-edit" class="btn bg-dark-700 hidden">Cancel edit</button></div>
+</form>
+</section>
+
+<section class="rounded-2xl border border-dark-700 bg-dark-800 p-5">
+<div class="flex justify-between items-end mb-3"><h2 class="text-xl font-bold">Submissions to review</h2>
+<select id="sub-status" class="!w-auto"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></div>
+<div id="subs" class="space-y-3 text-sm"></div>
+</section>
+
+<section class="rounded-2xl border border-dark-700 bg-dark-800 p-5">
+<h2 class="text-xl font-bold mb-1">All challenges</h2>
+<p id="cap-note" class="text-xs text-slate-400 mb-3"></p>
+<div class="overflow-x-auto"><table class="w-full text-sm"><thead class="text-left text-slate-400"><tr><th class="py-2 pr-3">Challenge</th><th class="pr-3">Type</th><th class="pr-3">Reward</th><th class="pr-3">When (NY)</th><th class="pr-3">Done</th><th class="pr-3">Status</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n) => { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); };
+  const f = $('cform');
+  let meta = null, all = [];
+  async function api(method, path, body) {
+    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+    return d;
+  }
+  function say(t, good) { const m = $('msg'); m.textContent = t; m.className = 'text-sm ' + (good ? 'text-emerald-400' : 'text-rose-400'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  const ny = (d, o) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', ...o });
+  const nyInput = (d) => { // ISO → "YYYY-MM-DDTHH:MM" in New York time for datetime-local
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(d)).map((x) => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+  };
+  function syncType() {
+    const t = meta.types[f.type.value];
+    $('opt-wrap').classList.toggle('hidden', !t.options);
+    $('option').innerHTML = (t.options || []).map((o) => `<option value="${o}">${{ any: 'Photos and videos', photo: 'Photos only', video: 'Videos only', gifts: 'Number of gifts/tips', tokens: 'Tokens sent' }[o] || o}</option>`).join('');
+    f.target.disabled = !t.auto; if (!t.auto) f.target.value = 1;
+  }
+  function syncMode() { $('date-wrap').classList.toggle('hidden', f.mode.value !== 'date'); $('range-wrap').classList.toggle('hidden', f.mode.value !== 'range'); }
+  function resetForm() {
+    f.reset(); f.id.value = ''; f.date.value = meta.today; f.active.checked = true;
+    $('form-title').textContent = 'New challenge'; $('save-btn').textContent = 'Create challenge'; $('cancel-edit').classList.add('hidden');
+    syncType(); syncMode();
+  }
+  function edit(c) {
+    f.id.value = c.id; f.title.value = c.title; f.description.value = c.description; f.type.value = c.type; syncType();
+    if (c.option) f.option.value = c.option;
+    f.target.value = c.target; f.reward.value = c.reward; f.maxCompletions.value = c.maxCompletions ?? ''; f.active.checked = c.active;
+    f.mode.value = 'range'; f.startsAt.value = nyInput(c.startsAt); f.endsAt.value = nyInput(c.endsAt); syncMode();
+    $('form-title').textContent = 'Edit challenge #' + c.id; $('save-btn').textContent = 'Save changes'; $('cancel-edit').classList.remove('hidden');
+    f.scrollIntoView({ behavior: 'smooth' });
+  }
+  function statusOf(c) {
+    const now = Date.now();
+    if (!c.active) return '<span class="text-slate-400">Off</span>';
+    if (new Date(c.startsAt) > now) return '<span class="text-sky-300">Scheduled</span>';
+    if (new Date(c.endsAt) <= now) return '<span class="text-slate-400">Ended</span>';
+    return '<span class="text-emerald-300">Live</span>';
+  }
+  function renderRows() {
+    $('rows').innerHTML = all.map((c) => `<tr class="border-t border-dark-700 align-top">
+      <td class="py-2 pr-3"><b>${esc(c.title)}</b><div class="text-xs text-slate-400">${esc(c.description)}</div></td>
+      <td class="pr-3">${esc(meta.types[c.type]?.label || c.type)}${c.option ? ` <span class="text-xs text-slate-400">(${esc(c.option)})</span>` : ''}<div class="text-xs text-slate-400">target ${c.target}</div></td>
+      <td class="pr-3">${fmt(c.reward)}</td>
+      <td class="pr-3 text-xs">${ny(c.startsAt, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}<br>→ ${ny(c.endsAt, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+      <td class="pr-3">${c.completed}${c.maxCompletions ? ' / ' + c.maxCompletions : ''}${c.pending ? `<div class="text-xs text-sky-300">${c.pending} pending</div>` : ''}</td>
+      <td class="pr-3">${statusOf(c)}</td>
+      <td class="whitespace-nowrap py-2"><button data-edit="${c.id}" class="btn bg-dark-700">Edit</button>
+        <button data-toggle="${c.id}" class="btn bg-dark-700">${c.active ? 'Deactivate' : 'Activate'}</button>
+        <button data-del="${c.id}" class="btn bg-rose-700">Delete</button></td></tr>`).join('') || '<tr><td colspan="7" class="py-4 text-slate-500">No challenges yet. Use Quick create or the form above.</td></tr>';
+    $('rows').querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => edit(all.find((c) => c.id == b.dataset.edit)));
+    $('rows').querySelectorAll('[data-toggle]').forEach((b) => b.onclick = async () => {
+      const c = all.find((x) => x.id == b.dataset.toggle);
+      try { await api('POST', `/api/admin/challenges/${c.id}/active`, { active: !c.active }); load(); } catch (e) { say(e.message); }
+    });
+    $('rows').querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+      if (!confirm('Delete this challenge? Rewards already paid stay paid.')) return;
+      try { await api('DELETE', `/api/admin/challenges/${b.dataset.del}`); say('Deleted.', true); load(); } catch (e) { say(e.message); }
+    });
+  }
+  async function loadSubs() {
+    const st = $('sub-status').value;
+    const { submissions } = await api('GET', '/api/admin/submissions?status=' + st);
+    $('subs').innerHTML = submissions.map((s) => `<div class="rounded-xl border border-dark-700 p-3 flex flex-wrap gap-3 justify-between">
+      <div class="min-w-0"><b>$${esc(s.username)}</b> · ${esc(s.challenge)} · +${fmt(s.reward)}
+        <div class="text-xs text-slate-400">Sent ${new Date(s.submittedAt).toLocaleString()}${s.note ? ' · “' + esc(s.note) + '”' : ''}</div>
+        <div class="text-xs">${s.postRemoved === false ? `<a href="${s.postUrl}" target="_blank" rel="noopener" class="underline text-amber-300">Open post #${s.postId} (${esc(s.postKind)}, ${esc(s.postVisibility)})</a> · <a href="/u/${encodeURIComponent(s.username)}" target="_blank" class="underline">Profile</a>` : '<span class="text-rose-300">Post removed or deleted</span>'}</div>
+        ${s.status !== 'pending' ? `<div class="text-xs text-slate-400">${esc(s.status)}${s.status === 'approved' ? ', paid ' + fmt(s.paid) : ''}${s.adminNote ? ' · ' + esc(s.adminNote) : ''}</div>` : ''}</div>
+      ${s.status === 'pending' ? `<div class="flex gap-2 items-start"><input data-note="${s.id}" placeholder="Note to player (optional)" class="!w-48">
+        <button data-ok="${s.id}" class="btn bg-emerald-600 hover:bg-emerald-500">Approve</button><button data-no="${s.id}" class="btn bg-rose-700">Reject</button></div>` : ''}
+    </div>`).join('') || '<p class="text-slate-500">Nothing here.</p>';
+    const decide = (id, act) => async () => {
+      const note = $('subs').querySelector(`[data-note="${id}"]`)?.value || '';
+      try { const r = await api('POST', `/api/admin/submissions/${id}/${act}`, { note }); say(act === 'approve' ? `Approved. Paid ${fmt(r.paid)} reward tokens${r.capped ? ' (player hit the daily limit)' : ''}.` : 'Rejected.', true); load(); }
+      catch (e) { say(e.message); }
+    };
+    $('subs').querySelectorAll('[data-ok]').forEach((b) => b.onclick = decide(b.dataset.ok, 'approve'));
+    $('subs').querySelectorAll('[data-no]').forEach((b) => b.onclick = decide(b.dataset.no, 'reject'));
+  }
+  async function load() {
+    try {
+      meta = await api('GET', '/api/admin/challenges');
+      all = meta.challenges;
+      if (!$('type').options.length) {
+        $('type').innerHTML = Object.entries(meta.types).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('');
+        $('templates').innerHTML = Object.entries(meta.templates).map(([k, t]) => `<button data-tpl="${k}" class="btn bg-dark-700 hover:bg-dark-600">+ ${esc(t.title)} – ${fmt(t.reward)} tokens</button>`).join('');
+        $('templates').querySelectorAll('[data-tpl]').forEach((b) => b.onclick = async () => {
+          try { const c = await api('POST', `/api/admin/challenges/templates/${b.dataset.tpl}`, {}); say(`Created “${c.title}” for today.`, true); load(); } catch (e) { say(e.message); }
+        });
+        resetForm();
+      }
+      $('cap-note').textContent = `Players can earn at most ${meta.dailyCap} challenge tokens per day (New York time). Rewards are reward tokens: spendable, never cash-out eligible.`;
+      renderRows();
+      await loadSubs();
+    } catch (e) { say(e.message); }
+  }
+  $('type').onchange = syncType; $('mode').onchange = syncMode; $('sub-status').onchange = () => loadSubs().catch((e) => say(e.message));
+  $('cancel-edit').onclick = resetForm;
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { title: f.title.value, description: f.description.value, type: f.type.value, option: f.option.value || undefined,
+      target: Number(f.target.value), reward: Number(f.reward.value), maxCompletions: f.maxCompletions.value === '' ? null : Number(f.maxCompletions.value), active: f.active.checked };
+    if (f.mode.value === 'date') body.date = f.date.value; else { body.startsAt = f.startsAt.value; body.endsAt = f.endsAt.value; }
+    try {
+      if (f.id.value) await api('PUT', `/api/admin/challenges/${f.id.value}`, body); else await api('POST', '/api/admin/challenges', body);
+      say(f.id.value ? 'Saved.' : 'Challenge created.', true); resetForm(); load();
+    } catch (err) { say(err.message); }
+  };
+  load();
+})();
+</script>
+</body>
+</html>

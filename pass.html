@@ -79,6 +79,7 @@ justify-between">
 <nav class="hidden md:flex space-x-6 text-sm text-slate-300">
 <a href="#main" class="hover:text-white transition">Home</a>
 <a href="/feed" class="hover:text-white transition">Feed</a>
+<a href="/challenges" class="hover:text-white transition">Challenges</a>
 <a href="#pricing" class="hover:text-white transition">Pricing</a>
 </nav>
 <div id="account-area" class="flex items-center gap-3 text-sm">
@@ -95,6 +96,10 @@ justify-between">
 <p class="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">Get matched face to face with someone new. Pass to meet the next person, or Cash to keep talking and tip tokens.</p>
 <button id="start-room-button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3
 rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
+<section id="home-challenges" class="max-w-2xl mx-auto mt-12 text-left">
+<div class="flex justify-between items-end mb-3"><h2 class="text-xl font-bold">Today's challenges</h2><a href="/challenges" class="text-sm underline text-slate-400">See all</a></div>
+<div id="home-challenges-list" class="text-sm"></div>
+</section>
 </div>
 
 
@@ -230,6 +235,7 @@ items-center justify-between text-sm text-slate-400">
 <p class="text-xs text-slate-400">Earned tokens cash out at $0.10 each (every 100 earned = $10, minimum 100). Save them up or cash out anytime. Requests are reviewed and paid to verified earners.</p>
 </form>
 <p id="wallet-msg" class="text-sm hidden"></p>
+<div><div class="flex justify-between items-center mb-2"><p class="font-semibold">Today's challenges</p><a href="/challenges" class="text-sm underline text-slate-400">All challenges</a></div><div id="w-challenges" class="text-sm"></div></div>
 <div><p class="font-semibold mb-2">Activity</p><ul id="w-history" class="space-y-1 text-sm"></ul></div>
 <div class="flex justify-between text-sm"><a href="#pricing" data-close="wallet-modal" class="underline text-slate-400">Buy tokens</a><button id="settings-btn" class="text-slate-400 underline">Account settings</button><button id="billing-btn" class="hidden text-slate-400 underline">Manage membership</button><button id="logout-btn" class="text-slate-400 underline">Log out</button></div>
 </div>
@@ -238,6 +244,7 @@ items-center justify-between text-sm text-slate-400">
 <script src="/filters.js"></script>
 <script src="/stripe-checkout.js"></script>
 <script src="/account.js"></script>
+<script src="/challenges-ui.js"></script>
 <script src="/webrtc.js"></script>
 </body>
 </html> 

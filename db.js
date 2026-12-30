@@ -150,6 +150,44 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       PRIMARY KEY (post_id, reporter)
     );
+    CREATE TABLE IF NOT EXISTS challenges (
+      id SERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      type TEXT NOT NULL,
+      variant TEXT,
+      target INTEGER NOT NULL DEFAULT 1,
+      reward_halves INTEGER NOT NULL,
+      max_completions INTEGER,
+      starts_at TIMESTAMPTZ NOT NULL,
+      ends_at TIMESTAMPTZ NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS challenges_window_idx ON challenges (starts_at, ends_at);
+    CREATE TABLE IF NOT EXISTS challenge_completions (
+      id SERIAL PRIMARY KEY,
+      challenge_id INTEGER NOT NULL REFERENCES challenges(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      reward_halves INTEGER NOT NULL DEFAULT 0,
+      proof_post_id INTEGER,
+      note TEXT,
+      admin_note TEXT,
+      decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      decided_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (challenge_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS challenge_events (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      other_id INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS challenge_events_user_idx ON challenge_events (user_id, created_at);
   `);
   await grandfatherMembers();
   await migrateVideosToPosts();

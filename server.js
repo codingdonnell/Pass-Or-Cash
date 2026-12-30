@@ -8,6 +8,7 @@ const stripePay = require('./stripe');
 const mailer = require('./mailer');
 const posts = require('./posts');
 const media = require('./media');
+const challenges = require('./challenges');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -16,10 +17,10 @@ const port = process.env.PORT || 3000;
 stripePay.mount(app, { db, notifyUser: (...a) => notifyUser(...a) });
 app.use(express.json());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
-for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed']) {
+for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js']);
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -234,6 +235,57 @@ app.post('/api/filters/:key/buy', needDb, requireUser, wrap(async (req, res) => 
   res.json(await db.buyFilter(req.user.id, req.params.key));
 }));
 
+// ---------- Daily challenges ----------
+// Admin = a username listed in ADMIN_USERNAMES (comma-separated, case-insensitive; unset → 'ancientintelligenz').
+async function requireAdmin(req, res, next) {
+  req.user = await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null);
+  if (!challenges.isAdmin(req.user)) return res.status(403).json({ error: 'Admins only.' });
+  next();
+}
+const idParam = (req) => parseInt(req.params.id, 10) || 0;
+app.get('/admin/challenges', async (req, res) => {
+  const u = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;
+  if (!challenges.isAdmin(u)) return res.status(403).type('html').send('<!doctype html><meta charset="utf-8"><title>Forbidden</title><body style="font-family:sans-serif;background:#241438;color:#fff;padding:2rem"><h1>403</h1><p>Admins only. <a style="color:#ff8fc4" href="/">Log in</a> with an admin account.</p></body>');
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'admin-challenges.html'));
+});
+app.get('/api/admin/challenges', needDb, requireAdmin, wrap(async (req, res) => {
+  res.json({ challenges: await challenges.listAll(), types: challenges.TYPES, templates: challenges.TEMPLATES, today: challenges.nyToday(),
+    timezone: challenges.TZ, dailyCap: challenges.DAILY_CAP, maxReward: challenges.MAX_REWARD, pendingSubmissions: (await challenges.listSubmissions('pending')).length });
+}));
+app.post('/api/admin/challenges', needDb, requireAdmin, wrap(async (req, res) => res.json(await challenges.create(req.user.id, req.body || {}))));
+app.post('/api/admin/challenges/templates/:key', needDb, requireAdmin, wrap(async (req, res) => res.json(await challenges.createFromTemplate(req.user.id, req.params.key, req.body?.date))));
+app.put('/api/admin/challenges/:id', needDb, requireAdmin, wrap(async (req, res) => res.json(await challenges.update(idParam(req), req.body || {}))));
+app.post('/api/admin/challenges/:id/active', needDb, requireAdmin, wrap(async (req, res) => res.json(await challenges.setActive(idParam(req), req.body?.active))));
+app.delete('/api/admin/challenges/:id', needDb, requireAdmin, wrap(async (req, res) => res.json(await challenges.remove(idParam(req)))));
+app.get('/api/admin/submissions', needDb, requireAdmin, wrap(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+  res.json({ submissions: await challenges.listSubmissions(status) });
+}));
+for (const [act, approve] of [['approve', true], ['reject', false]]) {
+  app.post(`/api/admin/submissions/:id/${act}`, needDb, requireAdmin, wrap(async (req, res) => {
+    const r = await challenges.decide(req.user.id, idParam(req), approve, req.body?.note);
+    notifyUser(r.userId, { type: 'tokens-received' });
+    res.json(r);
+  }));
+}
+app.get('/api/challenges', needDb, wrap(async (req, res) => {
+  const me = await viewer(req);
+  res.json({ ...(await challenges.listForUser(me)), loggedIn: !!me,
+    membersOnly: stripePay.enabled, member: !!me && (!stripePay.enabled || me.member_status === 'active'), isAdmin: challenges.isAdmin(me) });
+}));
+// Members only while paid membership is on (same gate as reactions: stops throwaway accounts farming rewards).
+const challengeGate = (req, res, next) => (stripePay.enabled && req.user.member_status !== 'active'
+  ? res.status(403).json({ error: 'Join to earn challenge rewards.' }) : next());
+app.post('/api/challenges/:id/claim', needDb, requireUser, challengeGate, wrap(async (req, res) => {
+  if (limited('chal:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  res.json(await challenges.claim(req.user.id, idParam(req)));
+}));
+app.post('/api/challenges/:id/submit', needDb, requireUser, challengeGate, wrap(async (req, res) => {
+  if (limited('chal:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
+  res.json(await challenges.submit(req.user.id, idParam(req), { post: req.body?.post, note: req.body?.note }));
+}));
+
 stripePay.mountCheckout(app, { db, requireUser });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, online: clients.size, waiting: queue.length }));
@@ -253,11 +305,16 @@ function unpair(id, reason) {
   const c = clients.get(id);
   if (!c || !c.partner) return;
   const p = clients.get(c.partner);
+  // Daily challenges: a pairing that lasted MATCH_MIN_SECONDS+ counts as a completed match for both players.
+  const seconds = c.pairedAt ? (Date.now() - c.pairedAt) / 1000 : 0;
+  if (reason !== 'reported' && p && c.user && p.user) challenges.recordMatch(c.user.id, p.user.id, seconds).catch((e) => console.error('match record failed:', e.message));
   c.partner = null;
   c.cash = false;
+  c.pairedAt = null;
   if (p) {
     p.partner = null;
     p.cash = false;
+    p.pairedAt = null;
     send(p.id, { type: 'partner-left', reason });
   }
 }
@@ -291,6 +348,7 @@ function match(id, target) {
   c.partner = otherId; o.partner = id;
   c.cash = false; o.cash = false;
   c.last = otherId; o.last = id;
+  c.pairedAt = o.pairedAt = Date.now();
   send(id, { type: 'matched', initiator: true, seconds: 60, partner: o.user?.username || 'Guest' });
   send(otherId, { type: 'matched', initiator: false, seconds: 60, partner: c.user?.username || 'Guest' });
 }
