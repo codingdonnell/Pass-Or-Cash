@@ -36,6 +36,9 @@ async function init() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS banner TEXT NOT NULL DEFAULT 'sunset';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS headline TEXT NOT NULL DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS filters TEXT[] NOT NULL DEFAULT '{}';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo BYTEA;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_ver INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS videos (
       id SERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -377,7 +380,7 @@ const BANNERS = ['sunset','ocean','neon','forest','galaxy','fire'];
 
 async function getProfile(username) {
   const r = await pool.query(
-    `SELECT id, username, bio, avatar, accent, banner, headline, created_at FROM users
+    `SELECT id, username, bio, avatar, accent, banner, headline, created_at, avatar_ver, (avatar_photo IS NOT NULL) AS has_photo FROM users
      WHERE lower(username) = lower($1) AND NOT is_banned`, [username || '']);
   const u = r.rows[0];
   if (!u) return null;
@@ -392,6 +395,24 @@ async function updateProfile(userId, p) {
   const banner = BANNERS.includes(p.banner) ? p.banner : BANNERS[0];
   await pool.query('UPDATE users SET bio=$1, headline=$2, avatar=$3, accent=$4, banner=$5 WHERE id=$6',
     [bio, headline, avatar, accent, banner, userId]);
+}
+
+// ---------- Profile photo (optional; replaces the emoji avatar when set) ----------
+const AVATAR_PHOTO_MAX = 2 * 1024 * 1024;
+function avatarUrl(username, hasPhoto, ver) {
+  return hasPhoto ? `/api/avatar/${encodeURIComponent(username)}?v=${ver || 0}` : null;
+}
+async function setAvatarPhoto(userId, mime, data) {
+  const r = await pool.query('UPDATE users SET avatar_photo = $1, avatar_mime = $2, avatar_ver = avatar_ver + 1 WHERE id = $3 RETURNING username, avatar_ver',
+    [data, mime, userId]);
+  return avatarUrl(r.rows[0].username, true, r.rows[0].avatar_ver);
+}
+async function clearAvatarPhoto(userId) {
+  await pool.query('UPDATE users SET avatar_photo = NULL, avatar_mime = NULL, avatar_ver = avatar_ver + 1 WHERE id = $1', [userId]);
+}
+async function getAvatarPhoto(username) {
+  const r = await pool.query('SELECT avatar_photo, avatar_mime FROM users WHERE lower(username) = lower($1) AND NOT is_banned AND avatar_photo IS NOT NULL', [username || '']);
+  return r.rows[0] ? { data: r.rows[0].avatar_photo, mime: r.rows[0].avatar_mime } : null;
 }
 
 // ---------- Filters (bought with tokens; tokens go to the platform) ----------
@@ -576,4 +597,4 @@ async function logReport(reporter, reported, reason) {
 module.exports = { enabled, pool, init, grandfatherMembers,
   changePassword, verifyPassword, setEmail, createPasswordReset, resetPasswordWithToken, generateRecoveryCodes,
   recoveryCodesLeft, resetPasswordWithRecoveryCode, RESET_TTL_MINUTES, RESETS_PER_HOUR, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
-  requestCashout, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };
+  requestCashout, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, avatarUrl, setAvatarPhoto, clearAvatarPhoto, getAvatarPhoto, AVATAR_PHOTO_MAX, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

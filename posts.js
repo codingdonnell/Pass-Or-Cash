@@ -65,9 +65,9 @@ async function removeFriend(ownerId, username) {
 }
 async function listFriends(ownerId) {
   const r = await pool().query(
-    `SELECT u.username, u.avatar, f.created_at FROM friends f JOIN users u ON u.id = f.friend_id
+    `SELECT u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo, f.created_at FROM friends f JOIN users u ON u.id = f.friend_id
      WHERE f.owner_id = $1 ORDER BY f.created_at DESC`, [ownerId]);
-  return r.rows.map((x) => ({ username: x.username, avatar: x.avatar, added: x.created_at }));
+  return r.rows.map((x) => ({ username: x.username, avatar: x.avatar, avatarUrl: db.avatarUrl(x.username, x.has_photo, x.avatar_ver), added: x.created_at }));
 }
 async function isFriend(ownerId, viewerId) {
   if (!viewerId) return false;
@@ -193,7 +193,7 @@ async function reportPost(reporterId, postId, reason) {
 
 // ---------- Listing ----------
 const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at,
-  u.username, u.avatar`;
+  u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo`;
 
 async function myReactions(viewerId, ids) {
   if (!viewerId || !ids.length) return {};
@@ -204,7 +204,7 @@ async function myReactions(viewerId, ids) {
 
 function shape(p, { visible, mine, myReaction }) {
   const base = { id: p.id, kind: p.kind, visibility: p.visibility, created_at: p.created_at, mine,
-    author: { username: p.username, avatar: p.avatar } };
+    author: { username: p.username, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver) } };
   if (!visible) return { ...base, locked: true, caption: '', media: null }; // placeholder only: no caption, no media URL
   return { ...base, locked: false, caption: p.caption, media: `/api/posts/${p.id}/media`,
     likes: p.like_count, dislikes: p.dislike_count, myReaction: myReaction || null,

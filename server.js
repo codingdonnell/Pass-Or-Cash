@@ -164,7 +164,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   const isMe = !!me && me.id === p.id;
   res.json({
-    username: p.username, bio: p.bio, avatar: p.avatar, accent: p.accent, banner: p.banner, headline: p.headline,
+    username: p.username, bio: p.bio, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver), accent: p.accent, banner: p.banner, headline: p.headline,
     joined: p.created_at, online: isOnline(p.id), isMe,
     // iAddedThem: they can see my locked posts. theyAddedMe: I can see their locked posts.
     iAddedThem: !!me && !isMe && await posts.isFriend(me.id, p.id),
@@ -176,6 +176,26 @@ app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, ac
 app.post('/api/profile', needDb, requireUser, wrap(async (req, res) => {
   await db.updateProfile(req.user.id, req.body || {});
   res.json({ ok: true });
+}));
+// Profile photo: JPEG, PNG or WebP up to 2 MB (the page shrinks it first). Metadata is stripped before storing.
+const rawAvatar = express.raw({ type: ['image/*', 'application/octet-stream'], limit: '3mb' });
+app.post('/api/profile/photo', needDb, requireUser, rawAvatar, wrap(async (req, res) => {
+  if (limited('avatar:' + req.user.id, 20, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many photo changes. Try again later.' });
+  const buf = Buffer.isBuffer(req.body) ? req.body : null;
+  const t = media.sniff(buf);
+  if (!t || !['image/jpeg', 'image/png', 'image/webp'].includes(t.mime)) return res.status(400).json({ error: 'Use a JPEG, PNG or WebP photo.' });
+  if (buf.length > db.AVATAR_PHOTO_MAX) return res.status(400).json({ error: 'Profile photos must be under 2 MB.' });
+  const avatarUrl = await db.setAvatarPhoto(req.user.id, t.mime, media.stripMetadata(buf, t.mime));
+  res.json({ ok: true, avatarUrl });
+}));
+app.delete('/api/profile/photo', needDb, requireUser, wrap(async (req, res) => {
+  await db.clearAvatarPhoto(req.user.id);
+  res.json({ ok: true, avatarUrl: null });
+}));
+app.get('/api/avatar/:username', needDb, wrap(async (req, res) => {
+  const p = await db.getAvatarPhoto(req.params.username);
+  if (!p) return res.status(404).end();
+  media.sendBytes(req, res, p.data, p.mime, 'public, max-age=86400');
 }));
 // ---------- Posts (photos + videos), friends, reactions ----------
 // Upload: raw body (image/* or video/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked.

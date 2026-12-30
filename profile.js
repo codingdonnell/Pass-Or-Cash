@@ -1,3 +1,12 @@
+// Show a player's profile photo when they have one, otherwise their emoji avatar.
+function POC_setAvatar(el, p) {
+  el.textContent = '';
+  if (p.avatarUrl) {
+    const img = document.createElement('img');
+    img.src = p.avatarUrl; img.alt = ''; img.className = 'w-full h-full object-cover rounded-full';
+    el.classList.add('overflow-hidden'); el.appendChild(img);
+  } else el.textContent = p.avatar;
+}
 // Pass or Cash: player pages (customizable profile, photo/video posts, friends, Match button).
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -27,7 +36,9 @@
     $('p-banner').className = 'h-40 sm:h-52 bn-' + p.banner;
     const page = $('p-page');
     page.className = page.className.replace(/\bac-\w+/g, '').trim() + ' ac-' + p.accent;
-    $('p-avatar').textContent = p.avatar;
+    POC_setAvatar($('p-avatar'), p);
+    const prev = $('e-photo-prev'); if (prev) POC_setAvatar(prev, p);
+    $('e-photo-remove')?.classList.toggle('hidden', !p.avatarUrl);
   }
 
   function render() {
@@ -122,6 +133,39 @@
     document.querySelectorAll('[data-b]').forEach((x) => x.onclick = () => { draft.banner = x.dataset.b; preview(); });
   }
   function preview() { applyLook({ ...profile, ...draft }); drawPickers(); }
+  // Shrink to a 512px square JPEG in the browser (smaller upload, no camera metadata), then upload.
+  function squareJpeg(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const s = Math.min(img.naturalWidth, img.naturalHeight), size = Math.min(512, s);
+        const c = document.createElement('canvas'); c.width = c.height = size;
+        c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+        URL.revokeObjectURL(url);
+        c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not read that photo.'))), 'image/jpeg', 0.88);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that photo. Try a JPEG or PNG.')); };
+      img.src = url;
+    });
+  }
+  $('e-photo')?.addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    const msg = $('e-photo-msg'); msg.textContent = 'Uploading...';
+    try {
+      const blob = await squareJpeg(f);
+      const r = await fetch('/api/profile/photo', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Upload failed.');
+      profile.avatarUrl = d.avatarUrl; applyLook({ ...profile, ...(draft || {}) });
+      msg.textContent = 'Photo saved!';
+    } catch (err) { msg.textContent = err.message; }
+    setTimeout(() => { msg.textContent = ''; }, 3000);
+  });
+  $('e-photo-remove')?.addEventListener('click', async () => {
+    const r = await fetch('/api/profile/photo', { method: 'DELETE' });
+    if (r.ok) { profile.avatarUrl = null; applyLook({ ...profile, ...(draft || {}) }); }
+  });
   $('e-save').addEventListener('click', async () => {
     const body = { ...draft, headline: $('e-headline').value, bio: $('e-bio').value };
     const r = await fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

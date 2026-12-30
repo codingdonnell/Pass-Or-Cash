@@ -94,7 +94,7 @@ window.POC = window.POC || {};
     async function loadFriends() {
       const r = await fetch('/api/friends'); const d = await r.json().catch(() => ({ friends: [] }));
       frList.innerHTML = (d.friends || []).map((f) => `<li class="flex items-center justify-between bg-dark-900 rounded-lg px-3 py-1.5">
-        <a href="/u/${encodeURIComponent(f.username)}" class="hover:underline">${esc(f.avatar)} $${esc(f.username)}</a>
+        <a href="/u/${encodeURIComponent(f.username)}" class="hover:underline">${f.avatarUrl ? `<img src="${esc(f.avatarUrl)}" alt="" class="inline-block w-5 h-5 rounded-full object-cover align-middle">` : esc(f.avatar)} $${esc(f.username)}</a>
         <button data-unfriend="${esc(f.username)}" class="text-xs text-rose-300 hover:text-rose-200">Remove</button></li>`).join('')
         || '<li class="text-slate-500">No friends yet. Add someone here or with "Add to my friends" on their page.</li>';
       frList.querySelectorAll('[data-unfriend]').forEach((b) => b.addEventListener('click', async () => {

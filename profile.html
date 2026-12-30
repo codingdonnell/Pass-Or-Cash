@@ -131,7 +131,13 @@ justify-between">
 
 <section id="p-edit" class="hidden mt-6 rounded-3xl border border-dark-700 bg-dark-800 p-6 space-y-4">
 <h2 class="text-xl font-bold">Customize your page</h2>
-<div><p class="text-sm font-semibold mb-2">Avatar</p><div id="e-avatars" class="flex flex-wrap gap-2"></div></div>
+<div><p class="text-sm font-semibold mb-2">Profile picture</p>
+<div class="flex flex-wrap items-center gap-3"><div id="e-photo-prev" class="w-16 h-16 rounded-full overflow-hidden grid place-items-center text-3xl bg-dark-900 border border-dark-700"></div>
+<label class="px-4 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold cursor-pointer text-sm">Upload my photo<input id="e-photo" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="hidden"></label>
+<button id="e-photo-remove" class="hidden px-4 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold text-sm">Use an avatar instead</button>
+<span id="e-photo-msg" class="text-sm text-slate-400"></span></div>
+<p class="text-xs text-slate-500 mt-1">Your photo shows on your page, posts and friend lists, and must follow the Community Guidelines.</p></div>
+<div><p class="text-sm font-semibold mb-2">Avatar <span class="font-normal text-slate-400">(shown when you have no photo)</span></p><div id="e-avatars" class="flex flex-wrap gap-2"></div></div>
 <div><p class="text-sm font-semibold mb-2">Accent color</p><div id="e-accents" class="flex flex-wrap gap-2"></div></div>
 <div><p class="text-sm font-semibold mb-2">Banner</p><div id="e-banners" class="grid grid-cols-3 sm:grid-cols-6 gap-2"></div></div>
 <label class="block text-sm font-semibold">Headline<input id="e-headline" maxlength="60" class="mt-1 w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 font-normal" placeholder="Night owl. Gamer. Ask me about anime."></label>

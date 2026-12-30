@@ -31,7 +31,7 @@ window.POC = window.POC || {};
       ? `<button data-del class="text-xs text-rose-300 hover:text-rose-200 shrink-0">Delete</button>`
       : (p.locked ? '' : `<button data-rep class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`);
     return `<div class="rounded-2xl overflow-hidden border border-dark-700 bg-dark-800" data-post="${p.id}">
-      ${showAuthor ? `<a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 px-3 py-2 hover:bg-dark-700/40"><span class="text-2xl">${esc(p.author.avatar)}</span><span class="font-semibold">$${esc(p.author.username)}</span></a>` : ''}
+      ${showAuthor ? `<a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 px-3 py-2 hover:bg-dark-700/40">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold">$${esc(p.author.username)}</span></a>` : ''}
       ${mediaHtml(p)}
       <div class="p-3 space-y-2">
         ${p.caption ? `<p class="text-sm text-slate-300 break-words">${esc(p.caption)}</p>` : ''}
