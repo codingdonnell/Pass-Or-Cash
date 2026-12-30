@@ -38,6 +38,7 @@ app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html'))
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.get('/find-friends', (req, res) => res.sendFile(path.join(__dirname, 'find-friends.html')));
+app.get('/pricing', (req, res) => res.redirect(301, '/#pricing'));
 app.get('/advertise', (req, res) => res.sendFile(path.join(__dirname, 'advertise.html')));
 app.get('/advertise/status/:token', (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Robots-Tag', 'noindex');

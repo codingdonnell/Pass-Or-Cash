@@ -1,5 +1,6 @@
 // Postgres access + token wallet ledger for Pass or Cash.
 const crypto = require('crypto');
+const admins = require('./admins');
 const { Pool } = require('pg');
 
 const FEE_BPS = 2000; // 20% platform fee on every token transfer
@@ -724,7 +725,9 @@ async function userFromToken(token) {
             u.last_daily + interval '24 hours' AS daily_next FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.created_at > now() - interval '30 days'`, [token]);
   const u = r.rows[0];
-  return u && !u.is_banned ? u : null;
+  if (!u || u.is_banned) return null;
+  if (admins.isAdmin(u)) u.member_status = 'active'; // admins count as paid members everywhere req.user is checked
+  return u;
 }
 
 async function history(userId) {
@@ -1042,9 +1045,12 @@ async function resetPasswordWithRecoveryCode(username, code, newPassword) {
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }
 
+// Admin accounts (ADMIN_USERNAMES) always count as active members, with or without a subscription.
 async function memberStatus(userId) {
-  const r = await pool.query('SELECT member_status FROM users WHERE id = $1', [userId]);
-  return r.rows[0]?.member_status || 'none';
+  const r = await pool.query('SELECT username, member_status FROM users WHERE id = $1', [userId]);
+  const u = r.rows[0];
+  if (u && admins.isAdmin(u)) return 'active';
+  return u?.member_status || 'none';
 }
 
 async function logReport(reporter, reported, reason) {

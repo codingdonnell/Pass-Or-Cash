@@ -36,11 +36,7 @@ const pool = () => db.pool;
 
 // ---------- Admin gate ----------
 // ADMIN_USERNAMES: comma-separated usernames, matched case-insensitively. Unset → the owner's account.
-function adminNames() {
-  const raw = process.env.ADMIN_USERNAMES ?? 'ancientintelligenz';
-  return raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-}
-function isAdmin(user) { return !!user && adminNames().includes(String(user.username || '').toLowerCase()); }
+const { adminNames, isAdmin } = require('./admins'); // ADMIN_USERNAMES (also count as paid members, see admins.js)
 
 // ---------- New York time helpers ----------
 const dtf = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
