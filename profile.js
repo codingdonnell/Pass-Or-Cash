@@ -21,8 +21,10 @@ function POC_setAvatar(el, p) {
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  window.POC = window.POC || {};
+  window.POC.reloadPosts = () => load(true); // after a key unlocks a post
   async function load(reload) {
-    const res = await fetch('/api/profile/' + encodeURIComponent(username));
+    const res = await fetch('/api/profile/' + encodeURIComponent(username), { cache: 'no-store' });
     if (reload) { if (res.ok) { profile = await res.json(); renderClips(); } return; }
     $('p-loading').classList.add('hidden');
     if (!res.ok) { $('p-missing').classList.remove('hidden'); return; }
@@ -283,6 +285,7 @@ function POC_setAvatar(el, p) {
   document.querySelectorAll('input[name="c-vis"]').forEach((r) => r.addEventListener('change', async () => {
     const priv = document.querySelector('input[name="c-vis"]:checked')?.value === 'private';
     $('c-audience').classList.toggle('hidden', !priv);
+    $('c-keybox').classList.toggle('hidden', document.querySelector('input[name="c-vis"]:checked')?.value !== 'key');
     if (priv && !audPicker) {
       $('c-audience').innerHTML = '<p class="text-sm text-slate-400">Loading friends…</p>';
       const d = await (await fetch('/api/friends', { cache: 'no-store' })).json().catch(() => ({}));
@@ -366,16 +369,21 @@ function POC_setAvatar(el, p) {
     const visibility = document.querySelector('input[name="c-vis"]:checked')?.value || 'public';
     const audience = visibility === 'private' ? (audPicker ? audPicker.selected() : []) : [];
     if (visibility === 'private' && !audience.length) { msg('Pick at least one friend who can see this post.', false); return; }
+    const customKey = visibility === 'key' ? $('c-key').value.trim() : '';
+    if (customKey && (customKey.length < 6 || customKey.length > 20 || !/^[A-Za-z0-9_-]+$/.test(customKey))) { msg('A custom key must be 6-20 letters, numbers, - or _.', false); return; }
+    $('c-key-result').classList.add('hidden');
     $('c-post').disabled = true; msg('Uploading...', true);
     const r = await fetch('/api/posts', {
       method: 'POST',
       headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Caption': encodeURIComponent($('c-caption').value), 'X-Visibility': visibility,
-        ...(audience.length ? { 'X-Audience': encodeURIComponent(audience.join(',')) } : {}) },
+        ...(audience.length ? { 'X-Audience': encodeURIComponent(audience.join(',')) } : {}),
+        ...(customKey ? { 'X-Post-Key': encodeURIComponent(customKey) } : {}) },
       body: file
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { msg(d.error || 'Upload failed.', false); $('c-post').disabled = false; return; }
     msg(d.reward ? `Posted! +${POC.fmtTokens(d.reward)} token` : ('Posted!' + (d.rewardNote ? ' ' + d.rewardNote : '')), true);
+    if (d.key) { POC.showPostKey?.($('c-key-result'), d.key); $('c-key').value = ''; }
     await load(true);
     $('c-caption').value = ''; clip = null; photo = null;
     stopCam();

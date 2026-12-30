@@ -187,8 +187,13 @@ justify-between">
 <label class="flex items-start gap-2"><input type="radio" name="c-vis" value="locked" class="mt-1"> <span><b>🔒 Friends</b>: only you and all your friends can see it. No likes or rewards.</span></label>
 <label class="flex items-start gap-2"><input type="radio" name="c-vis" value="private" class="mt-1"> <span><b>👥 Private – choose people</b>: only you and the friends you pick can see it. Nobody else even sees that it exists. No likes or rewards.</span></label>
 <div id="c-audience" class="hidden ml-6 max-w-xl"></div>
+<label class="flex items-start gap-2"><input type="radio" name="c-vis" value="key" class="mt-1"> <span><b>🔑 Key-locked</b>: shows as locked on your page; anyone logged in who enters the key you share can see it. You can change the key anytime. No likes or rewards.</span></label>
+<div id="c-keybox" class="hidden ml-6 max-w-xl space-y-1">
+<input id="c-key" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Custom key (optional, 6-20 letters/numbers) – leave empty for one like ABCD-2345" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 font-mono">
+</div>
 </fieldset>
 <div class="flex items-center gap-3"><button id="c-post" class="match-btn px-6 py-2 rounded-xl font-bold disabled:opacity-40" disabled>Post</button><span id="c-msg" class="text-sm"></span></div>
+<div id="c-key-result" class="hidden max-w-xl rounded-xl border border-amber-300/40 bg-amber-300/10 p-3 text-sm"></div>
 <p class="text-xs text-slate-500">Photos up to 5 MB (location data is removed), videos up to 60 seconds / 15 MB. Up to 30 posts during the beta. Posts must follow the <a href="/guidelines" class="underline">Community Guidelines</a>, friends-only and private ones too; posts reported by 3 members are hidden. Reward tokens can be spent but not cashed out.</p>
 </div>
 <div id="c-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>

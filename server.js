@@ -228,6 +228,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
   if (!p) return res.status(404).json({ error: 'No player with that username.' });
   const me = await viewer(req);
   const isMe = !!me && me.id === p.id;
+  res.setHeader('Cache-Control', 'private, no-store'); // per-viewer: locked posts, unlocks, and (for the owner) post keys
   res.json({
     username: p.username, bio: p.bio, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver), accent: p.accent, banner: p.banner, headline: p.headline,
     joined: p.created_at, online: isOnline(p.id), isMe,
@@ -268,14 +269,17 @@ app.get('/api/avatar/:username', needDb, wrap(async (req, res) => {
   media.sendBytes(req, res, p.data, p.mime, 'public, max-age=86400');
 }));
 // ---------- Posts (photos + videos), friends, reactions ----------
-// Upload: raw body (image/* or video/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked.
+// Upload: raw body (image/* or video/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked | private | key.
 async function handleUpload(req, res, visibility) {
   if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
   let caption = '';
   try { caption = decodeURIComponent(req.headers['x-caption'] || ''); } catch { caption = String(req.headers['x-caption'] || ''); }
   let audience = '';
   try { audience = decodeURIComponent(req.headers['x-audience'] || ''); } catch { audience = String(req.headers['x-audience'] || ''); }
-  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience });
+  // Key-locked posts: optional custom key in X-Post-Key (URI-encoded); otherwise the server makes one.
+  let key = '';
+  try { key = decodeURIComponent(req.headers['x-post-key'] || ''); } catch { key = String(req.headers['x-post-key'] || ''); }
+  const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience, key });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
   res.json(r);
 }
@@ -284,7 +288,7 @@ app.post('/api/posts', needDb, requireUser, rawMedia, wrap(async (req, res) => h
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   const r = await posts.getPostMedia(parseInt(req.params.id, 10) || 0, me ? me.id : null);
-  if (r.status === 403) return res.status(403).json({ error: 'Locked. Only the owner\'s friends can see this post.' });
+  if (r.status === 403) return res.status(403).json({ error: 'Locked. Only people the poster shared it with can see this post.' });
   if (r.status !== 200) return res.status(404).end();
   const p = r.post;
   media.sendBytes(req, res, p.data, p.mime, p.visibility === 'public' ? 'public, max-age=3600' : 'private, no-store');
@@ -299,6 +303,19 @@ app.get('/api/posts/:id/audience', needDb, requireUser, wrap(async (req, res) =>
 }));
 app.put('/api/posts/:id/audience', needDb, requireUser, wrap(async (req, res) => {
   res.json(await posts.setAudience(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.usernames));
+}));
+// Key-locked posts. The key itself is only ever returned to the poster.
+const postWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
+app.post('/api/posts/:id/unlock', needDb, requireUser, postWrap(async (req, res) => {
+  res.json(await posts.unlockWithKey(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.key));
+}));
+app.get('/api/posts/:id/key', needDb, requireUser, postWrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await posts.getKey(req.user.id, parseInt(req.params.id, 10) || 0));
+}));
+app.put('/api/posts/:id/key', needDb, requireUser, postWrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await posts.changeKey(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.key));
 }));
 app.post('/api/posts/:id/report', needDb, requireUser, wrap(async (req, res) => {
   res.json({ ok: true, ...(await posts.reportPost(req.user.id, parseInt(req.params.id, 10) || 0, req.body?.reason)) });

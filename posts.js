@@ -1,6 +1,7 @@
 // Posts (photos + videos), friends (who may see locked posts), reactions and reward tokens.
 // All reward amounts are in HALF-token units (1 = 0.5 token) and only ever touch users.reward_halves,
 // which is spendable but never cash-out eligible. Purchased / earned balances are never changed here.
+const crypto = require('crypto');
 const db = require('./db');
 const media = require('./media');
 
@@ -13,7 +14,13 @@ const REPORTS_TO_HIDE = 3;
 const FEED_PAGE = 12;
 const MAX_FRIENDS = 500;
 const MAX_AUDIENCE = 200; // people picked for one private post
-const VISIBILITIES = ['public', 'locked', 'private']; // private = only the people the poster picked (post_audience)
+const VISIBILITIES = ['public', 'locked', 'private', 'key']; // private = only the people the poster picked (post_audience); key = anyone with the post's key
+// Key-locked posts: an 8-character key (ABCD-2345; no 0/O/1/I) or a custom one the poster types (6-20 letters, digits, - or _).
+// Stored as typed, only ever returned to the poster. A viewer who enters it is remembered for that key version;
+// changing the key bumps the version, so everyone has to enter the new key.
+const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const KEY_MIN = 6, KEY_MAX = 20;
+const KEY_FAILS_PER_POST = 10, KEY_FAILS_PER_VIEWER = 50; // wrong tries per hour
 
 const pool = () => db.pool;
 
@@ -182,6 +189,7 @@ async function canView(post, viewerId) {
   if (!viewerId) return false;
   if (viewerId === post.user_id) return true;
   if (post.visibility === 'private') return inAudience(post.id, viewerId);
+  if (post.visibility === 'key') return hasCurrentUnlock(post, viewerId);
   return isFriend(post.user_id, viewerId);
 }
 
@@ -223,6 +231,76 @@ async function setAudience(ownerId, postId, names) {
   });
 }
 
+// ---------- Post keys ----------
+function generateKey() {
+  const b = crypto.randomBytes(8);
+  const s = [...b].map((x) => KEY_ALPHABET[x % KEY_ALPHABET.length]).join(''); // 32 symbols: no modulo bias
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
+}
+// Comparison form: case-insensitive, ignoring spaces, dashes and underscores.
+const normKey = (k) => String(k ?? '').toUpperCase().replace(/[\s_-]+/g, '');
+function cleanCustomKey(k) {
+  const raw = String(k ?? '').trim();
+  if (!raw) return null;
+  if (raw.length < KEY_MIN || raw.length > KEY_MAX) throw new Error(`A key must be ${KEY_MIN} to ${KEY_MAX} characters.`);
+  if (!/^[A-Za-z0-9_-]+$/.test(raw)) throw new Error('Keys can use letters, numbers, - and _ only.');
+  if (normKey(raw).length < KEY_MIN) throw new Error(`A key needs at least ${KEY_MIN} letters or numbers.`);
+  return raw;
+}
+const keysMatch = (a, b) => {
+  const x = Buffer.from(normKey(a)), y = Buffer.from(normKey(b));
+  return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y);
+};
+async function hasCurrentUnlock(post, viewerId) {
+  if (!viewerId) return false;
+  const r = await pool().query('SELECT key_version FROM post_unlocks WHERE post_id = $1 AND user_id = $2', [post.id, viewerId]);
+  return !!r.rows[0] && r.rows[0].key_version === post.key_version;
+}
+async function unlockCount(postId, version) {
+  return (await pool().query('SELECT count(*)::int AS n FROM post_unlocks WHERE post_id = $1 AND key_version = $2', [postId, version])).rows[0].n;
+}
+async function ownKeyPost(ownerId, postId, client = pool()) {
+  const p = (await client.query('SELECT id, user_id, visibility, post_key, key_version FROM posts WHERE id = $1 AND NOT removed', [postId])).rows[0];
+  if (!p || p.user_id !== ownerId) throw Object.assign(new Error('Post not found.'), { status: 404 });
+  if (p.visibility !== 'key') throw new Error('Only key-locked posts have a key.');
+  return p;
+}
+// Owner only: the current key and how many people unlocked it with this key.
+async function getKey(ownerId, postId) {
+  const p = await ownKeyPost(ownerId, postId);
+  return { id: p.id, key: p.post_key, version: p.key_version, unlocks: await unlockCount(p.id, p.key_version) };
+}
+// Owner only: a new key (custom, or a fresh random one). Everyone who unlocked with the old key loses access.
+async function changeKey(ownerId, postId, custom) {
+  const key = cleanCustomKey(custom) || generateKey();
+  return tx(async (client) => {
+    await client.query('SELECT id FROM posts WHERE id = $1 FOR UPDATE', [postId]);
+    const p = await ownKeyPost(ownerId, postId, client);
+    const r = await client.query('UPDATE posts SET post_key = $2, key_version = key_version + 1 WHERE id = $1 RETURNING key_version', [p.id, key]);
+    return { id: p.id, key, version: r.rows[0].key_version, unlocks: 0 };
+  });
+}
+// A viewer enters a key. Brute-force guard: 10 wrong tries per post and 50 overall per viewer per hour.
+async function unlockWithKey(viewerId, postId, key) {
+  const p = (await pool().query(
+    'SELECT p.id, p.user_id, p.visibility, p.post_key, p.key_version, p.removed, u.is_banned FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = $1', [postId])).rows[0];
+  if (!p || p.removed || p.is_banned || p.visibility !== 'key') throw Object.assign(new Error('Post not found.'), { status: 404 });
+  if (p.user_id === viewerId) return { unlocked: true, mine: true };
+  const since = new Date(Date.now() - 60 * 60 * 1000);
+  const f = (await pool().query(
+    'SELECT count(*)::int AS total, COALESCE(sum(CASE WHEN post_id = $2 THEN 1 ELSE 0 END), 0)::int AS here FROM post_key_fails WHERE user_id = $1 AND created_at > $3', [viewerId, p.id, since])).rows[0];
+  if (f.here >= KEY_FAILS_PER_POST || f.total >= KEY_FAILS_PER_VIEWER) throw Object.assign(new Error('Too many wrong keys. Try again in an hour.'), { status: 429 });
+  if (!String(key ?? '').trim() || !keysMatch(key, p.post_key)) {
+    await pool().query('INSERT INTO post_key_fails (user_id, post_id) VALUES ($1, $2)', [viewerId, p.id]);
+    const left = Math.min(KEY_FAILS_PER_POST - f.here, KEY_FAILS_PER_VIEWER - f.total) - 1;
+    throw Object.assign(new Error(left > 0 ? `That key doesn't open this post. ${left} ${left === 1 ? 'try' : 'tries'} left this hour.` : 'That key doesn\'t open this post. Too many wrong keys; try again in an hour.'), { status: 403 });
+  }
+  await pool().query(
+    `INSERT INTO post_unlocks (post_id, user_id, key_version) VALUES ($1, $2, $3)
+     ON CONFLICT (post_id, user_id) DO UPDATE SET key_version = $3, created_at = now()`, [p.id, viewerId, p.key_version]);
+  return { unlocked: true };
+}
+
 // ---------- Posts ----------
 async function rewardedLast24h(client, userId) {
   return (await client.query(
@@ -230,35 +308,37 @@ async function rewardedLast24h(client, userId) {
     [userId])).rows[0].n;
 }
 
-async function createPost(userId, buf, { caption, visibility, audience } = {}) {
+async function createPost(userId, buf, { caption, visibility, audience, key } = {}) {
   const up = media.prepareUpload(buf);
   caption = String(caption || '').trim();
   if (caption.length > CAPTION_MAX) throw new Error(`Captions can be up to ${CAPTION_MAX} characters.`);
   visibility = VISIBILITIES.includes(visibility) ? visibility : 'public';
+  const postKey = visibility === 'key' ? (cleanCustomKey(key) || generateKey()) : null;
   return tx(async (client) => {
     const audienceIds = visibility === 'private' ? await resolveAudience(client, userId, audience) : null;
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]); // serialize this user's posts
     const n = (await client.query('SELECT count(*)::int AS n FROM posts WHERE user_id = $1 AND NOT removed', [userId])).rows[0].n;
     if (n >= MAX_POSTS) throw new Error(`You can have up to ${MAX_POSTS} posts during the beta. Delete one first.`);
     const r = await client.query(
-      'INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility]);
+      'INSERT INTO posts (user_id, kind, caption, mime, size, data, visibility, post_key, key_version) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
+      [userId, up.kind, caption, up.mime, up.data.length, up.data, visibility, postKey, postKey ? 1 : 0]);
     const id = r.rows[0].id;
     if (audienceIds) await setAudienceRows(client, id, audienceIds);
-    let reward = 0, rewardNote = visibility === 'locked' ? 'Friends-only posts earn no reward.' : visibility === 'private' ? 'Private posts earn no reward.' : '';
+    let reward = 0, rewardNote = visibility === 'locked' ? 'Friends-only posts earn no reward.' : visibility === 'private' ? 'Private posts earn no reward.'
+      : visibility === 'key' ? 'Key-locked posts earn no reward.' : '';
     if (visibility === 'public') {
       if (await rewardedLast24h(client, userId) < REWARDED_POSTS_PER_DAY) {
         reward = await creditReward(client, userId, POST_REWARD_HALVES, 'post_reward');
         await client.query('UPDATE posts SET reward_halves = $1 WHERE id = $2', [reward, id]);
       } else rewardNote = `Reward limit reached (${REWARDED_POSTS_PER_DAY} rewarded posts per 24 hours).`;
     }
-    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(audienceIds ? { audienceCount: audienceIds.length } : {}) };
+    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
   });
 }
 
 async function getPostMeta(id) {
   const r = await pool().query(
-    `SELECT p.id, p.user_id, p.kind, p.mime, p.visibility, p.removed, u.is_banned
+    `SELECT p.id, p.user_id, p.kind, p.mime, p.visibility, p.removed, p.key_version, u.is_banned
      FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = $1`, [id]);
   return r.rows[0] || null;
 }
@@ -318,10 +398,11 @@ async function react(userId, postId, reaction) {
 // reward and all positive reaction earnings from it (never below zero; dislike penalties stand).
 async function reportPost(reporterId, postId, reason) {
   return tx(async (client) => {
-    const p = (await client.query('SELECT id, user_id, visibility, removed, reward_halves FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
+    const p = (await client.query('SELECT id, user_id, visibility, removed, reward_halves, key_version FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
     if (!p || p.removed) throw new Error('Post not found.');
     if (p.user_id === reporterId) throw new Error("You can't report your own post.");
     if (p.visibility === 'private' && !(await canView(p, reporterId))) throw new Error('Post not found.'); // outsiders can't learn it exists
+    if (p.visibility === 'key' && !(await canView(p, reporterId))) throw new Error('Unlock this post with its key before reporting it.');
     const already = (await client.query('SELECT 1 FROM post_reports WHERE post_id = $1 AND reporter = $2', [postId, reporterId])).rows.length;
     if (already) return { hidden: false, already: true };
     await client.query('INSERT INTO post_reports (post_id, reporter) VALUES ($1, $2)', [postId, reporterId]);
@@ -340,7 +421,7 @@ async function reportPost(reporterId, postId, reason) {
 }
 
 // ---------- Listing ----------
-const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at,
+const LIST_COLS = `p.id, p.user_id, p.kind, p.caption, p.visibility, p.like_count, p.dislike_count, p.created_at, p.post_key, p.key_version,
   u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo`;
 
 async function myReactions(viewerId, ids) {
@@ -350,9 +431,10 @@ async function myReactions(viewerId, ids) {
   return Object.fromEntries(r.rows.map((x) => [x.post_id, x.reaction]));
 }
 
-function shape(p, { visible, mine, myReaction, audienceCount }) {
+function shape(p, { visible, mine, myReaction, audienceCount, unlocks }) {
   const base = { id: p.id, kind: p.kind, visibility: p.visibility, created_at: p.created_at, mine,
     ...(mine && p.visibility === 'private' ? { audienceCount: audienceCount || 0 } : {}),
+    ...(mine && p.visibility === 'key' ? { key: p.post_key, keyVersion: p.key_version, unlocks: unlocks || 0 } : {}), // the key only ever goes to its poster
     author: { username: p.username, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver) } };
   if (!visible) return { ...base, locked: true, caption: '', media: null }; // placeholder only: no caption, no media URL
   return { ...base, locked: false, caption: p.caption, media: `/api/posts/${p.id}/media`,
@@ -381,7 +463,25 @@ async function listForProfile(ownerId, viewerId) {
   }
   const rows = r.rows.filter((p) => p.visibility !== 'private' || mine || picked.has(p.id));
   const reacts = await myReactions(viewerId, rows.filter((p) => p.visibility === 'public').map((p) => p.id));
-  return rows.map((p) => shape(p, { visible: p.visibility === 'public' || (p.visibility === 'private' ? true : friend), mine, myReaction: reacts[p.id], audienceCount: counts[p.id] }));
+  // Key-locked posts: everyone sees a 🔑 placeholder; viewers with an unlock for the current key see the post.
+  const keyRows = rows.filter((p) => p.visibility === 'key');
+  let opened = new Set(), unlocks = {};
+  if (keyRows.length && viewerId) {
+    const ids = keyRows.map((p) => p.id);
+    const ph = ids.map((_, i) => '$' + (i + 2)).join(',');
+    if (mine) {
+      const c = await pool().query(`SELECT u.post_id, count(*)::int AS n FROM post_unlocks u JOIN posts p ON p.id = u.post_id AND u.key_version = p.key_version
+        WHERE p.user_id = $1 AND u.post_id IN (${ph}) GROUP BY u.post_id`, [ownerId, ...ids]);
+      unlocks = Object.fromEntries(c.rows.map((x) => [x.post_id, x.n]));
+    } else {
+      const a = await pool().query(`SELECT u.post_id FROM post_unlocks u JOIN posts p ON p.id = u.post_id AND u.key_version = p.key_version
+        WHERE u.user_id = $1 AND u.post_id IN (${ph})`, [viewerId, ...ids]);
+      opened = new Set(a.rows.map((x) => x.post_id));
+    }
+  }
+  const visibleFor = (p) => p.visibility === 'public' || p.visibility === 'private' || (p.visibility === 'key' ? mine || opened.has(p.id) : friend);
+  return rows.map((p) => ({ ...shape(p, { visible: visibleFor(p), mine, myReaction: reacts[p.id], audienceCount: counts[p.id], unlocks: unlocks[p.id] }),
+    ...(p.visibility === 'key' && !mine ? { keyLocked: !opened.has(p.id) } : {}) }));
 }
 
 async function feed(viewerId, before) {
@@ -407,4 +507,4 @@ async function postIdForLegacyVideo(videoId) {
 module.exports = { MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,
   removeFriend, listFriends, getAudience, setAudience, inAudience, MAX_AUDIENCE, listOneWayAccess, friendState, areFriends, isFriend, canView, createPost, getPostMedia, deletePost, react, reportPost,
-  listForProfile, feed, postIdForLegacyVideo };
+  listForProfile, feed, postIdForLegacyVideo, generateKey, getKey, changeKey, unlockWithKey, KEY_ALPHABET, KEY_FAILS_PER_POST, KEY_FAILS_PER_VIEWER };

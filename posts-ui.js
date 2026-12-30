@@ -7,7 +7,28 @@ window.POC = window.POC || {};
   POC.esc = POC.esc || esc;
   POC.fmtTokens = (n) => { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); };
 
+  // The poster's key with a Copy button (after posting, and on their own key-locked posts).
+  POC.showPostKey = (el, key, extra = '') => {
+    el.innerHTML = `<p class="font-semibold">🔑 Key for this post</p>
+      <div class="flex items-center gap-2 mt-1"><code class="key-text font-mono text-lg tracking-wider bg-dark-900 rounded-lg px-3 py-1 select-all">${esc(key)}</code>
+      <button type="button" class="key-copy text-xs px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-semibold">Copy</button></div>
+      <p class="text-xs text-slate-400 mt-1">Share it with the people you want to see this post. ${extra}</p>`;
+    el.classList.remove('hidden');
+    el.querySelector('.key-copy').addEventListener('click', async (e) => {
+      try { await navigator.clipboard.writeText(key); e.target.textContent = 'Copied ✓'; }
+      catch { const r = document.createRange(); r.selectNodeContents(el.querySelector('.key-text')); getSelection().removeAllRanges(); getSelection().addRange(r); e.target.textContent = 'Press Ctrl+C'; }
+    });
+  };
+
   function mediaHtml(p) {
+    if (p.locked && p.visibility === 'key') {
+      return `<div class="aspect-square grid place-items-center bg-dark-900 text-center p-6">
+        <form data-unlock class="w-full max-w-[240px] space-y-2"><div class="text-5xl">🔑</div><p class="font-bold">Locked with a key</p>
+        <p class="text-xs text-slate-400">Got the key from $${esc(p.author.username)}? Enter it to see this ${p.kind === 'video' ? 'video' : 'photo'}.</p>
+        <input name="key" maxlength="24" autocomplete="off" spellcheck="false" placeholder="ABCD-2345" aria-label="Key" class="w-full bg-dark-800 border border-dark-700 rounded-lg px-3 py-2 text-center font-mono tracking-wider uppercase">
+        <button class="w-full match-btn font-semibold py-2 rounded-lg">Enter key</button>
+        <p class="unlock-err text-xs text-rose-300"></p></form></div>`;
+    }
     if (p.locked) {
       return `<div class="aspect-square grid place-items-center bg-dark-900 text-center p-6">
         <div><div class="text-5xl mb-2">🔒</div><p class="font-bold">Locked</p>
@@ -26,10 +47,13 @@ window.POC = window.POC || {};
         <button data-react="dislike" ${p.canReact ? '' : 'disabled'} title="${p.canReact ? 'Dislike: takes half a reward token from the poster' : 'Dislikes'}"
           class="px-3 py-1 rounded-lg text-sm ${p.myReaction === 'dislike' ? 'bg-rose-600 text-white' : idle} disabled:opacity-70 disabled:cursor-default">👎 <span>${p.dislikes || 0}</span></button>
       </div>`;
-    const badge = p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>'
-      : p.visibility === 'private' ? `<span class="text-xs px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">👥 Private${p.mine ? ` · ${p.audienceCount || 0} ${p.audienceCount === 1 ? 'person' : 'people'}` : ' · shared with you'}</span>` : '';
+    const keyBadge = p.visibility === 'key' && !p.locked
+      ? (p.mine ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">🔑 Key <button data-showkey class="underline font-mono">${esc(p.key)}</button> · ${p.unlocks || 0} unlocked</span>`
+        : '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">🔑 Unlocked with key</span>') : '';
+    const badge = keyBadge || (p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>'
+      : p.visibility === 'private' ? `<span class="text-xs px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">👥 Private${p.mine ? ` · ${p.audienceCount || 0} ${p.audienceCount === 1 ? 'person' : 'people'}` : ' · shared with you'}</span>` : '');
     const action = p.mine
-      ? `<span class="flex gap-3 shrink-0">${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
+      ? `<span class="flex gap-3 shrink-0">${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}${p.visibility === 'key' ? '<button data-chkey class="text-xs text-amber-200 hover:text-amber-100">Change key</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
       : (p.locked ? '' : `<button data-rep class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`);
     return `<div class="rounded-2xl overflow-hidden border border-dark-700 bg-dark-800" data-post="${p.id}">
       ${showAuthor ? `<a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 px-3 py-2 hover:bg-dark-700/40">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold">$${esc(p.author.username)}</span></a>` : ''}
@@ -94,6 +118,45 @@ window.POC = window.POC || {};
     });
   }
 
+  // Owner: see the key (Copy) or change it to a new random or custom key. Changing it locks out everyone who used the old one.
+  function keyModal(p, onChange, change) {
+    let m = document.getElementById('key-modal');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'key-modal';
+      m.className = 'fixed inset-0 z-[96] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6';
+      m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Post key');
+      document.body.appendChild(m);
+    }
+    m.innerHTML = `<div class="max-w-md w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-3">
+      <div class="flex justify-between items-center"><h2 class="text-xl font-bold">${change ? 'Change key' : 'Post key'}</h2><button type="button" data-x class="text-slate-400 hover:text-white text-xl" aria-label="Close">×</button></div>
+      <div class="key-now"></div>
+      ${change ? `<p class="key-note text-sm text-slate-400">A new key locks this post again for everyone who used the old key (${p.unlocks || 0} so far) until you share the new one.</p>
+      <input class="key-custom w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 font-mono" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Custom key (optional, 6-20 characters)">
+      <p class="key-err text-sm text-rose-400"></p>
+      <div class="flex gap-2"><button type="button" class="key-auto flex-1 bg-dark-700 hover:bg-dark-600 font-semibold py-2 rounded-lg">New random key</button>
+      <button type="button" class="key-set flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-lg">Use custom key</button></div>` : ''}</div>`;
+    m.classList.remove('hidden');
+    POC.showPostKey(m.querySelector('.key-now'), p.key, `${p.unlocks || 0} ${p.unlocks === 1 ? 'person has' : 'people have'} unlocked it with this key.`);
+    const close = () => { m.classList.add('hidden'); onChange(); };
+    m.querySelector('[data-x]').addEventListener('click', close);
+    m.onclick = (e) => { if (e.target === m) close(); };
+    const save = async (key) => {
+      const res = await fetch(`/api/posts/${p.id}/key`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) { m.querySelector('.key-err').textContent = out.error || 'Could not change the key.'; return; }
+      Object.assign(p, { key: out.key, keyVersion: out.version, unlocks: 0 });
+      POC.showPostKey(m.querySelector('.key-now'), p.key, 'New key saved. The old key no longer works.');
+      m.querySelector('.key-err').textContent = ''; m.querySelector('.key-custom').value = '';
+      m.querySelector('.key-note').textContent = 'Want another? Changing it again locks out everyone who used this key.';
+    };
+    m.querySelector('.key-auto')?.addEventListener('click', () => save(null));
+    m.querySelector('.key-set')?.addEventListener('click', () => {
+      const k = m.querySelector('.key-custom').value.trim();
+      if (!k) { m.querySelector('.key-err').textContent = 'Type a custom key, or pick a new random one.'; return; }
+      save(k);
+    });
+  }
+
   // Wire up the buttons in `container`. posts: array of post objects (mutated in place); onChange re-renders.
   POC.bindPosts = (container, posts, onChange) => {
     const find = (el) => posts.find((p) => String(p.id) === el.closest('[data-post]').dataset.post);
@@ -113,6 +176,20 @@ window.POC = window.POC || {};
       onChange();
     }));
     container.querySelectorAll('[data-aud]').forEach((b) => b.addEventListener('click', () => editAudience(find(b), onChange)));
+    container.querySelectorAll('[data-showkey]').forEach((b) => b.addEventListener('click', () => keyModal(find(b), onChange, false)));
+    container.querySelectorAll('[data-chkey]').forEach((b) => b.addEventListener('click', () => keyModal(find(b), onChange, true)));
+    container.querySelectorAll('form[data-unlock]').forEach((f) => f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!window.POC?.me) { POC.openAuth?.('login'); return; }
+      const p = find(f), btn = f.querySelector('button'), err = f.querySelector('.unlock-err');
+      btn.disabled = true; err.textContent = '';
+      const r = await fetch(`/api/posts/${p.id}/unlock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: f.key.value }) });
+      const d = await r.json().catch(() => ({}));
+      btn.disabled = false;
+      if (!r.ok) { err.textContent = d.error || 'That key didn\'t work.'; return; }
+      // Reload so the caption and media come from the server now that this viewer is allowed.
+      if (POC.reloadPosts) POC.reloadPosts(); else location.reload();
+    }));
     container.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       const p = find(b);
       if (!confirm('Delete this post? A public post deleted within 24 hours gives back its half-token reward.')) return;
