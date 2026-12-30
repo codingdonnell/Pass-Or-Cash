@@ -50,10 +50,23 @@ window.POC = window.POC || {};
         <h2 class="text-xl font-bold">Become a member to match</h2>
         <p class="text-sm text-slate-300">$20 to join (includes your first month and 50 tokens), then $1.99/month. Cancel anytime.</p>
         <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl">Join for $20</button>
+        <button id="join-modal-promo" class="block w-full text-sm text-amber-300 underline">Have a promo code?</button>
+        <div id="join-modal-promo-box" class="hidden space-y-2"><input id="join-modal-code" maxlength="40" autocomplete="off" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-center uppercase" placeholder="Enter code">
+        <button id="join-modal-redeem" class="w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-xl">Redeem code</button><p id="join-modal-msg" class="text-sm text-rose-300"></p></div>
         <button id="join-modal-close" class="text-sm text-slate-400 underline">Not now</button></div>`;
       document.body.appendChild(m);
       $('join-modal-close').addEventListener('click', () => m.classList.add('hidden'));
       $('join-modal-btn').addEventListener('click', (e) => POC.join(e.currentTarget));
+      $('join-modal-promo').addEventListener('click', () => { $('join-modal-promo-box').classList.remove('hidden'); $('join-modal-code').focus(); });
+      $('join-modal-redeem').addEventListener('click', async () => {
+        const msg = $('join-modal-msg');
+        if (!POC.me) { msg.textContent = 'Sign up or log in first, then redeem your code.'; return; }
+        const r = await fetch('/api/promo/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('join-modal-code').value }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { msg.textContent = d.error || 'Could not redeem.'; return; }
+        msg.className = 'text-sm text-emerald-300'; msg.textContent = "You're a member! Reloading...";
+        setTimeout(() => location.reload(), 900);
+      });
     }
     m.classList.remove('hidden');
   };
@@ -90,6 +103,14 @@ window.POC = window.POC || {};
 
   $('billing-btn')?.addEventListener('click', (e) => startCheckout('/api/checkout/portal', {}, e.currentTarget));
   $('join-btn')?.addEventListener('click', (e) => POC.join(e.currentTarget));
+  // Promo code entry next to the main Join button.
+  (() => {
+    const jb = $('join-btn'); if (!jb || $('promo-link')) return;
+    const l = document.createElement('button'); l.id = 'promo-link'; l.type = 'button';
+    l.className = 'block mx-auto mt-2 text-sm text-amber-300 underline'; l.textContent = 'Have a promo code?';
+    l.addEventListener('click', () => { POC.showJoin(); $('join-modal-promo')?.click(); });
+    jb.insertAdjacentElement('afterend', l);
+  })();
   $('pack15-btn')?.addEventListener('click', (e) => POC.buyTokens('15', e.currentTarget));
   $('pack100-btn')?.addEventListener('click', (e) => POC.buyTokens('100', e.currentTarget));
 

@@ -436,6 +436,36 @@ app.post('/api/messages/:username/report', needDb, requireUser, dmWrap(async (re
 
 // ---------- Daily challenges ----------
 // Admin = a username listed in ADMIN_USERNAMES (comma-separated, case-insensitive; unset → 'ancientintelligenz').
+// ---------- Free-join promo code (owner sets JOIN_PROMO_CODE on Render; never in the repo) ----------
+// One use per account; JOIN_PROMO_MAX caps total uses (default 25). Gives membership without the $20, and 0 tokens.
+const PROMO_CODE = String(process.env.JOIN_PROMO_CODE || '').trim().toUpperCase();
+const PROMO_MAX = parseInt(process.env.JOIN_PROMO_MAX || '25', 10) || 25;
+function promoMatches(code) {
+  const a = Buffer.from(String(code || '').trim().toUpperCase()), b = Buffer.from(PROMO_CODE);
+  return PROMO_CODE.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+app.post('/api/promo/redeem', needDb, requireUser, wrap(async (req, res) => {
+  if (limited('promo:' + req.user.id, 10, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many tries. Try again in an hour.' });
+  if (req.user.member_status === 'active') return res.status(409).json({ error: "You're already a member." });
+  if (!promoMatches(req.body?.code)) return res.status(400).json({ error: 'That code is not valid.' });
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const used = (await client.query('SELECT count(*)::int AS n FROM promo_redemptions WHERE code = $1', [PROMO_CODE])).rows[0].n;
+    if (used >= PROMO_MAX) { await client.query('ROLLBACK'); return res.status(410).json({ error: 'This code has been used up.' }); }
+    const had = await client.query('SELECT 1 FROM promo_redemptions WHERE user_id = $1', [req.user.id]);
+    if (had.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'You already used a promo code on this account.' }); }
+    await client.query('INSERT INTO promo_redemptions (user_id, code) VALUES ($1, $2)', [req.user.id, PROMO_CODE]); // PK makes a race fail
+    await client.query("UPDATE users SET member_status = 'active' WHERE id = $1", [req.user.id]);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+  res.json({ ok: true, member: true });
+}));
+app.get('/api/admin/promo', needDb, requireAdmin, wrap(async (req, res) => {
+  const n = PROMO_CODE ? (await db.pool.query('SELECT count(*)::int AS n FROM promo_redemptions WHERE code = $1', [PROMO_CODE])).rows[0].n : 0;
+  res.json({ active: !!PROMO_CODE, used: n, max: PROMO_MAX });
+}));
+
 async function requireAdmin(req, res, next) {
   req.user = await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null);
   if (!challenges.isAdmin(req.user)) return res.status(403).json({ error: 'Admins only.' });
