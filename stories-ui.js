@@ -32,12 +32,14 @@ window.POC = window.POC || {};
     if (!u) return '';
     const cls = mine ? (g ? 'w2-ring mine' : 'w2-ring mine empty') : `w2-ring${g.hasUnseen ? ' unseen' : ''}${g.close ? ' close' : ''}`;
     return `<button type="button" class="${cls}" data-ring="${esc(u.username)}" aria-label="${mine ? (g ? 'Your story' : 'Add to your story') : `$${esc(u.username)}'s story${g.hasUnseen ? ', new' : ''}`}">
-      <span class="rg"><span>${av(u)}</span>${mine ? '<span class="plus" data-add aria-label="Add to your story">＋</span>' : ''}</span>
+      <span class="rg"><span class="in">${av(u)}</span>${mine ? '<span class="plus" data-add aria-label="Add to your story">＋</span>' : ''}</span>
       <span class="nm">${mine ? 'Your story' : esc(u.username)}</span></button>`;
   }
   function drawRing() {
     if (!ringBox) return;
-    if (!POC.me || !ringData) { ringBox.innerHTML = ''; ringBox.classList.add('hidden'); return; }
+    const on = !!(POC.me && ringData);
+    document.body.classList.toggle('w2-ring-on', on && ringBox.classList.contains('on-reels'));
+    if (!on) { ringBox.innerHTML = ''; ringBox.classList.add('hidden'); return; }
     ringBox.classList.remove('hidden');
     ringBox.innerHTML = `<div class="w2-ring-row" role="list">${ringHtml(ringData.me, { mine: true })}${ringData.rings.map((g) => ringHtml(g)).join('')}</div>`;
     ringBox.querySelectorAll('[data-ring]').forEach((b, i) => b.addEventListener('click', (e) => {
@@ -280,6 +282,7 @@ window.POC = window.POC || {};
         });
         el.addEventListener('dblclick', () => { stickers.splice(+el.dataset.i, 1); drawStickers(); });
       });
+      sh.body.scrollTo?.({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }); // show the picture with the new sticker
     };
     async function startCam(facing = 'user') {
       try {

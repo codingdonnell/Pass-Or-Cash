@@ -310,8 +310,8 @@ a.hashtag:hover { text-decoration: underline; }
 .w2-ring.unseen .rg::before { background: conic-gradient(from 0deg, #ff6fb5, #ffcf64, #57d8ff, #a78bfa, #ff6fb5); box-shadow: 0 0 16px rgba(255,111,181,.55); animation: rSpinW2 4s linear infinite; }
 .w2-ring.close.unseen .rg::before { background: conic-gradient(from 0deg, #72e6a5, #22c55e, #bef264, #72e6a5); box-shadow: 0 0 16px rgba(114,230,165,.55); }
 @keyframes rSpinW2 { to { transform: rotate(360deg); } }
-.w2-ring .rg > span { width: 100%; height: 100%; border-radius: inherit; overflow: hidden; display: grid; place-items: center; font-size: 30px; background: #241438; border: 3px solid #241438; }
-.w2-ring .rg img { width: 100%; height: 100%; object-fit: cover; }
+.w2-ring .rg > .in { width: 100%; height: 100%; border-radius: inherit; overflow: hidden; display: grid; place-items: center; font-size: 30px; background: #241438; border: 3px solid #241438; }
+.w2-ring .rg .in img { width: 100%; height: 100%; object-fit: cover; }
 .w2-ring .nm { max-width: 72px; font-size: 11px; font-weight: 700; color: #e6dcef; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w2-ring.unseen .nm { color: #fffaf2; }
 .w2-ring .plus { position: absolute; right: -1px; bottom: -1px; width: 24px; height: 24px; border-radius: 9999px; display: grid; place-items: center; font-weight: 900; font-size: 16px;
@@ -320,7 +320,7 @@ a.hashtag:hover { text-decoration: underline; }
 #w2-stories.on-reels { position: absolute; top: 56px; left: 0; right: 0; z-index: 19; padding: 0 10px; pointer-events: none; }
 #w2-stories.on-reels .w2-ring-row { pointer-events: auto; gap: 10px; padding: 4px 2px 6px; }
 #w2-stories.on-reels .w2-ring { width: 54px; } #w2-stories.on-reels .w2-ring .rg { width: 50px; height: 50px; padding: 2px; }
-#w2-stories.on-reels .w2-ring .rg > span { font-size: 22px; border-width: 2px; } #w2-stories.on-reels .nm { font-size: 10px; text-shadow: 0 1px 3px #000; max-width: 54px; }
+#w2-stories.on-reels .w2-ring .rg > .in { font-size: 22px; border-width: 2px; } #w2-stories.on-reels .nm { font-size: 10px; text-shadow: 0 1px 3px #000; max-width: 54px; }
 #w2-stories.on-reels .w2-ring .plus { width: 19px; height: 19px; font-size: 13px; }
 @media (min-width: 768px) { #w2-stories.on-reels { left: 50%; transform: translateX(-50%); width: min(560px, 100%); top: 60px; } }
 /* full-screen story viewer */
@@ -357,7 +357,7 @@ a.hashtag:hover { text-decoration: underline; }
 .w2-sv-flash { position: absolute; left: 50%; top: 45%; z-index: 7; font-size: 90px; pointer-events: none; animation: pocHeart .9s cubic-bezier(.34,1.56,.64,1) forwards; }
 .w2-cf { position: absolute; top: 58px; right: 10px; z-index: 5; font-size: 11px; font-weight: 900; padding: 3px 9px; border-radius: 9999px; color: #12301f; background: linear-gradient(100deg, #72e6a5, #bef264); }
 /* story composer */
-.w2-sc-stage { position: relative; width: 100%; aspect-ratio: 9 / 16; max-height: 62vh; margin: 0 auto; border-radius: 20px; overflow: hidden; background: #000; }
+.w2-sc-stage { -webkit-user-select: none; user-select: none; position: relative; width: 100%; aspect-ratio: 9 / 16; max-height: 62vh; margin: 0 auto; border-radius: 20px; overflow: hidden; background: #000; }
 .w2-sc-stage video, .w2-sc-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .w2-sc-stage .w2-sv-ov .st, .w2-sc-stage .w2-sv-ov .poll { pointer-events: auto; cursor: grab; touch-action: none; }
 .w2-sc-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
@@ -403,3 +403,6 @@ a.hashtag:hover { text-decoration: underline; }
 .w2-search-btn { text-decoration: none; }
 #p-avatar.w2-has-story { cursor: pointer; box-shadow: 0 0 0 4px #241438, 0 0 0 7px rgba(255,255,255,.35), 0 10px 40px var(--ac, #ff6fb5) !important; }
 #p-avatar.w2-has-story.w2-unseen { box-shadow: 0 0 0 4px #241438, 0 0 0 7px #ff6fb5, 0 0 0 9px #ffcf64, 0 10px 40px var(--ac, #ff6fb5) !important; }
+/* reels: the story ring sits under the tabs, so the "Tap for sound" hint moves below it */
+body.w2-ring-on #r-unmute { top: 140px; }
+@media (min-width: 768px) { body.w2-ring-on #r-unmute { top: 146px; } }
