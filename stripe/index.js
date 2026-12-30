@@ -13,6 +13,7 @@ const enabled = !!client;
 
 const PRICES = {
   joinCents: 2000, // one-time join fee: first month + 50 tokens
+  reinstateCents: 4000, // banned account comeback: double the join fee, first month, starts at 0 tokens
   monthlyCents: 199, // recurring membership after the 30-day trial
   trialDays: 30,
   packs: { 15: { cents: 300, tokens: 15 }, 100: { cents: 1000, tokens: 100 } },

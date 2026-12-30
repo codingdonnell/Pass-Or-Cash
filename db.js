@@ -261,6 +261,9 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS public_room_bans_user_idx ON public_room_bans (user_id, until);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_permanent BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_at TIMESTAMPTZ;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by INTEGER;
     ALTER TABLE ledger ADD COLUMN IF NOT EXISTS ref_user INTEGER;
     CREATE TABLE IF NOT EXISTS referral_rewards (
@@ -375,10 +378,14 @@ async function signupFull(username, password, email, referredBy) {
 }
 
 async function login(username, password) {
-  const r = await pool.query('SELECT id, password_hash, is_banned FROM users WHERE lower(username) = lower($1)', [username || '']);
+  const r = await pool.query('SELECT id, password_hash, is_banned, ban_permanent FROM users WHERE lower(username) = lower($1)', [username || '']);
   const u = r.rows[0];
   if (!u || !checkPassword(password || '', u.password_hash)) throw new Error('Wrong username or password.');
-  if (u.is_banned) throw new Error('This account is suspended.');
+  // Banned (right password): server.js offers paid reinstatement unless the ban is permanent (see bans.js).
+  if (u.is_banned) {
+    throw Object.assign(new Error(u.ban_permanent ? "Your account was permanently banned for breaking the rules and can't be reinstated."
+      : 'Your account was banned for breaking the rules. You can reinstate it for $40.'), { banned: true, userId: u.id, permanent: !!u.ban_permanent });
+  }
   return createSession(u.id);
 }
 

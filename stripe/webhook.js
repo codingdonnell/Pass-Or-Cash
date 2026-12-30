@@ -24,6 +24,7 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
       if (!userId) return 'ignored: no user';
       let tokens = 0;
       if (kind === 'join') tokens = db.JOIN_TOKENS;
+      else if (kind === 'reinstate') tokens = 0; // starts from zero: no join tokens
       else if (kind === 'tokens') {
         tokens = parseInt(obj.metadata?.tokens, 10);
         if (!Object.values(stripe.PRICES.packs).some((p) => p.tokens === tokens)) return 'ignored: unknown pack';
@@ -32,6 +33,15 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
       const r = await store.recordPayment({ sessionId: obj.id, userId, kind, amountCents: obj.amount_total || 0, tokens,
         customerId: idOf(obj.customer), subscriptionId: idOf(obj.subscription) });
       if (r.credited) notifyUser?.(userId, { type: 'tokens-received' });
+      if (r.credited && kind === 'reinstate') {
+        console.log(JSON.stringify({ event: 'reinstate', userId, ...r.reinstate }));
+        if (!r.reinstate?.reinstated) console.error(JSON.stringify({ event: 'reinstate-not-applied-refund-by-hand', userId, session: obj.id, reason: r.reinstate?.reason }));
+        if (r.reinstate?.reinstated) {
+          db.pool.query('SELECT username, email FROM users WHERE id = $1', [userId])
+            .then(({ rows }) => (rows[0]?.email && mailer.enabled && mailer.sendWelcomeBack ? mailer.sendWelcomeBack(rows[0].email, rows[0].username) : null))
+            .catch((e) => console.error('welcome-back email failed:', e.message));
+        }
+      }
       if (r.credited && r.referral) notifyReferral(r.referral, notifyUser);
       if (r.credited && kind === 'join') {
         // Welcome email for every new member; never blocks or fails the webhook.
@@ -41,7 +51,7 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
           .then((m) => console.log(JSON.stringify({ event: 'welcome-email', userId, sent: !!m?.sent })))
           .catch((e) => console.error('welcome email failed:', e.message));
       }
-      return r.credited ? `credited ${kind}` : 'duplicate';
+      return r.credited ? (kind === 'reinstate' && !r.reinstate?.reinstated ? `reinstate not applied: ${r.reinstate?.reason}` : `credited ${kind}`) : 'duplicate';
     }
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted': {

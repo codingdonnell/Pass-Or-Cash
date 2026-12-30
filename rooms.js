@@ -127,15 +127,17 @@ async function isRoomBanned(roomId, userId) {
 // removed from 3+ different public rooms in 24 hours = no public rooms for 24 hours. Returns { banned, until }.
 async function banFromPublicRoom(roomId, userId, reason = 'host') {
   const ins = await pool().query('INSERT INTO room_bans (room_id, user_id, reason) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING room_id', [roomId, userId, reason]);
-  if (!ins.rows.length) return { banned: false, until: null, newBan: false };
+  if (!ins.rows.length) return { banned: false, until: null, newBan: false, accountBanned: false };
   const n = (await pool().query('SELECT count(*)::int AS n FROM room_bans b JOIN rooms r ON r.id = b.room_id WHERE b.user_id = $1 AND r.kind = \'public\' AND b.created_at > $2',
     [userId, new Date(Date.now() - 24 * 60 * 60 * 1000)])).rows[0].n;
   if (n >= REMOVALS_FOR_BAN && !(await publicBanUntil(userId))) {
     const until = new Date(Date.now() + PUBLIC_BAN_MS);
     await pool().query('INSERT INTO public_room_bans (user_id, until) VALUES ($1, $2)', [userId, until]);
-    return { banned: true, until, newBan: true };
+    // 3 of these 24-hour blocks within 30 days = account ban (reinstatable; see bans.js).
+    const accountBanned = await require('./bans').checkPublicRoomAutoBan(userId);
+    return { banned: true, until, newBan: true, accountBanned };
   }
-  return { banned: false, until: null, newBan: false };
+  return { banned: false, until: null, newBan: false, accountBanned: false };
 }
 // A report inside a public room. Returns { count, autoRemove } where autoRemove means 2+ different participants
 // have now reported this person in this room.

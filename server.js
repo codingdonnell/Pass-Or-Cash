@@ -11,6 +11,7 @@ const media = require('./media');
 const challenges = require('./challenges');
 const rooms = require('./rooms');
 const geo = require('./geo');
+const bans = require('./bans');
 const referrals = require('./referrals');
 const messages = require('./messages');
 
@@ -119,7 +120,14 @@ app.post('/api/signup', needDb, wrap(async (req, res) => {
   res.json({ ok: true, referred: !!referredBy, referralTokens: referral ? referrals.REFERRAL_BONUS : 0 });
 }));
 app.post('/api/login', needDb, wrap(async (req, res) => {
-  const token = await db.login(String(req.body.username || '').trim(), String(req.body.password || ''));
+  let token;
+  try { token = await db.login(String(req.body.username || '').trim(), String(req.body.password || '')); } catch (e) {
+    if (!e.banned) throw e;
+    // Banned (right password): no session. Unless permanent, hand out a 30-minute signed token for the $40 reinstatement checkout.
+    const canPay = !e.permanent && stripePay.enabled;
+    return res.status(403).json({ error: e.message, banned: true, permanent: e.permanent, reinstateUsd: bans.REINSTATE_CENTS / 100,
+      reinstateToken: canPay ? bans.issueReinstateToken(e.userId) : null, paymentsOpen: stripePay.enabled });
+  }
   setSession(res, token);
   // Coarse IP-based location, used only to match public rooms (see geo.js).
   const u = await db.userFromToken(token).catch(() => null);
@@ -417,6 +425,36 @@ async function requireAdmin(req, res, next) {
   next();
 }
 const idParam = (req) => parseInt(req.params.id, 10) || 0;
+const forbiddenPage = '<!doctype html><meta charset="utf-8"><title>Forbidden</title><body style="font-family:sans-serif;background:#241438;color:#fff;padding:2rem"><h1>403</h1><p>Admins only. <a style="color:#ff8fc4" href="/">Log in</a> with an admin account.</p></body>';
+// ---------- Admin: account bans (owner-only, same ADMIN_USERNAMES rule) ----------
+app.get('/admin', async (req, res) => {
+  const u = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;
+  if (!challenges.isAdmin(u)) return res.status(403).type('html').send(forbiddenPage);
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'admin.html'));
+});
+const adminTarget = async (req) => {
+  const id = await db.pool.query('SELECT id FROM users WHERE lower(username) = lower($1)', [String(req.params.username || '').replace(/^\$/, '').trim()]).then((r) => r.rows[0]?.id);
+  if (!id) throw Object.assign(new Error('No player with that username.'), { status: 404 });
+  return id;
+};
+const shapeBan = (u) => ({ username: u.username, banned: u.is_banned, permanent: u.ban_permanent, reason: u.ban_reason, bannedAt: u.banned_at,
+  tokens: u.tokens, earned: u.earned, rewardTokens: (u.reward_halves || 0) / 2, memberStatus: u.member_status });
+const adminWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
+app.get('/api/admin/users/:username', needDb, requireAdmin, adminWrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(shapeBan(await bans.status(await adminTarget(req))));
+}));
+app.post('/api/admin/users/:username/ban', needDb, requireAdmin, adminWrap(async (req, res) => {
+  const id = await adminTarget(req);
+  if (id === req.user.id) throw new Error("You can't ban your own account.");
+  const u = await bans.ban(id, { permanent: !!req.body?.permanent, reason: req.body?.reason });
+  dropUser(id);
+  res.json(shapeBan(u));
+}));
+app.post('/api/admin/users/:username/unban', needDb, requireAdmin, adminWrap(async (req, res) => {
+  res.json(shapeBan(await bans.unban(await adminTarget(req))));
+}));
 app.get('/admin/challenges', async (req, res) => {
   const u = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;
   if (!challenges.isAdmin(u)) return res.status(403).type('html').send('<!doctype html><meta charset="utf-8"><title>Forbidden</title><body style="font-family:sans-serif;background:#241438;color:#fff;padding:2rem"><h1>403</h1><p>Admins only. <a style="color:#ff8fc4" href="/">Log in</a> with an admin account.</p></body>');
@@ -523,8 +561,9 @@ async function hostRemove(req, res) {
   if (uid === req.user.id) throw new Error("You can't remove yourself. End the room instead.");
   await rooms.uninvite(room.id, uid);
   // Public rooms: a removed player can't come back to this room, and it counts toward the 24-hour public-room ban.
-  if (rooms.isPublic(room)) await rooms.banFromPublicRoom(room.id, uid, 'host');
+  const ban = rooms.isPublic(room) ? await rooms.banFromPublicRoom(room.id, uid, 'host') : null;
   kickFromRoom(room.id, uid);
+  if (ban?.accountBanned) dropUser(uid);
   res.json({ ok: true, removed: true });
 }
 // Host: lock / unlock a public room (no new joins while locked; people already in stay).
@@ -719,11 +758,20 @@ async function publicRoomReport(roomId, me, t, reason) {
   const r = await rooms.recordRoomReport(roomId, me.userId, t.userId, reason);
   if (!me.isHost && !r.autoRemove) return;
   const why = me.isHost ? 'host-report' : 'auto-reports';
-  await rooms.banFromPublicRoom(roomId, t.userId, why);
+  const ban = await rooms.banFromPublicRoom(roomId, t.userId, why);
   console.log(JSON.stringify({ event: 'room-auto-remove', at: new Date().toISOString(), room: roomId, user: t.userId, why, reporters: r.count }));
   const live = roomLive.get(roomId);
   if (!live) return;
   for (const m of [...live.members.values()]) if (m.userId === t.userId) { send(m.id, { type: me.isHost ? 'room-removed' : 'room-auto-removed' }); leaveRoom(m.id, 'removed'); }
+  if (ban.accountBanned) dropUser(t.userId);
+}
+// An account was just banned: close every live connection it has (calls, rooms, notice sockets).
+function dropUser(userId) {
+  for (const c of [...clients.values()]) {
+    if (c.user?.id !== userId) continue;
+    send(c.id, { type: 'removed' });
+    try { c.ws.close(); } catch {}
+  }
 }
 function roomMessage(id, c, msg) {
   if (msg.type === 'room-join') { roomJoin(id, msg.room).catch((e) => send(id, { type: 'room-error', error: e.message })); return; }

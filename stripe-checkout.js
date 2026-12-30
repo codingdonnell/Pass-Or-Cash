@@ -102,6 +102,7 @@ window.POC = window.POC || {};
       history.replaceState(null, '', location.pathname + location.hash);
       if (paid === 'join') toast("Welcome! You're a member. Your 50 tokens are on the way.");
       else if (paid === 'tokens') toast('Payment received. Your tokens are on the way.');
+      else if (paid === 'reinstate') { toast('Payment received. Your account is being reinstated. Log in in a moment; you start from 0 tokens.'); setTimeout(() => POC.openAuth?.('login'), 2500); }
       else toast('Checkout canceled. You were not charged.', false);
       if (paid) {
         // The webhook can land a moment after the redirect: refresh now and again shortly.

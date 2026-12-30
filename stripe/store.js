@@ -1,6 +1,7 @@
 // Database work for Stripe payments: idempotent crediting, membership status, pack limits.
 const db = require('../db');
 const referrals = require('../referrals');
+const bans = require('../bans');
 
 const ALLOWED_STATUS = new Set(['active', 'past_due', 'unpaid', 'canceled', 'none']);
 
@@ -21,6 +22,10 @@ async function recordPayment({ sessionId, userId, kind, amountCents, tokens, cus
       await client.query('INSERT INTO ledger (kind, to_user, amount, net) VALUES ($1, $2, $3, $3)',
         [kind === 'join' ? 'join_bonus' : 'token_purchase', userId, tokens]);
     }
+    // Reinstatement of a banned account: unban, forfeit balances and pending cash-outs, membership active.
+    // No join tokens (tokens = 0 for this kind) and no referral bonuses for anyone.
+    let reinstate = null;
+    if (kind === 'reinstate') reinstate = await bans.applyReinstatement(client, userId, { customerId, subscriptionId });
     if (kind === 'join') {
       await client.query(
         `UPDATE users SET member_status = 'active', stripe_customer_id = COALESCE($1, stripe_customer_id),
@@ -31,7 +36,7 @@ async function recordPayment({ sessionId, userId, kind, amountCents, tokens, cus
     // and referral_rewards is keyed by the new player, so it can only ever be paid once.
     const referral = kind === 'join' ? await referrals.creditReferral(client, userId) : null;
     await client.query('COMMIT');
-    return { credited: true, referral };
+    return { credited: true, referral, reinstate };
   } catch (e) {
     await client.query('ROLLBACK');
     if (e.code === '23505') return { credited: false };

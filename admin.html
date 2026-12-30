@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Admin · Accounts · Pass or Cash</title>
+<style>
+  body { margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: #241438; color: #fffaf2; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 16px; }
+  a { color: #ff8fc4; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .muted { color: #c7b9b2; font-size: 14px; }
+  .card { background: linear-gradient(145deg, rgba(62,37,78,.92), rgba(34,24,58,.92)); border: 1px solid rgba(255,219,154,.22); border-radius: 16px; padding: 20px; margin-top: 20px; }
+  input[type=text], textarea { width: 100%; box-sizing: border-box; background: #1a0f2a; color: #fffaf2; border: 1px solid rgba(255,219,154,.22); border-radius: 10px; padding: 10px 12px; font: inherit; }
+  textarea { min-height: 70px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+  .go { background: linear-gradient(100deg, #ff6fb5, #ffb84d); color: #241438; }
+  .ban { background: #e11d48; color: #fff; }
+  .plain { background: #47305e; color: #fffaf2; }
+  .status { margin-top: 14px; font-size: 15px; line-height: 1.6; }
+  .err { color: #fda4af; }
+  .ok { color: #6ee7b7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Accounts</h1>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="/">Home</a></p>
+  <form id="find" class="card">
+    <label for="user"><b>Username</b></label>
+    <div class="row"><input id="user" type="text" placeholder="$username" autocomplete="off" required style="flex:1"><button class="go">Look up</button></div>
+    <div id="status" class="status"></div>
+  </form>
+  <div id="actions" class="card" hidden>
+    <label for="reason"><b>Reason</b> <span class="muted">(kept with the account; not shown to the player)</span></label>
+    <textarea id="reason" maxlength="300" placeholder="e.g. harassment in public rooms"></textarea>
+    <label class="row"><input id="permanent" type="checkbox"> Permanent ban (can't be reinstated)</label>
+    <div class="row">
+      <button id="ban-btn" class="ban" type="button">Ban</button>
+      <button id="unban-btn" class="plain" type="button">Unban</button>
+    </div>
+    <p id="msg" class="status"></p>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const api = async (method, path, body) => {
+    const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+    return data;
+  };
+  let current = null;
+  const name = () => $('user').value.trim().replace(/^\$/, '');
+  function show(u) {
+    current = u;
+    $('actions').hidden = false;
+    $('status').innerHTML = `<b>$${esc(u.username)}</b>: ${u.banned ? `<span class="err">banned${u.permanent ? ' (permanent)' : ' (can reinstate for $40)'}</span>${u.reason ? ' · ' + esc(u.reason) : ''}` : '<span class="ok">active</span>'}<br>
+      <span class="muted">Membership: ${esc(u.memberStatus)} · Tokens: ${u.tokens} (earned ${u.earned}) + ${u.rewardTokens} reward</span>`;
+    $('permanent').checked = !!u.permanent;
+    $('reason').value = u.reason || '';
+  }
+  $('find').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('msg').textContent = '';
+    try { show(await api('GET', `/api/admin/users/${encodeURIComponent(name())}`)); }
+    catch (err) { $('actions').hidden = true; $('status').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  });
+  $('ban-btn').addEventListener('click', async () => {
+    if (!current) return;
+    const perm = $('permanent').checked;
+    if (!confirm(`${perm ? 'Permanently ban' : 'Ban'} $${current.username}? They are logged out everywhere.`)) return;
+    try { show(await api('POST', `/api/admin/users/${encodeURIComponent(current.username)}/ban`, { permanent: perm, reason: $('reason').value })); $('msg').innerHTML = '<span class="ok">Saved.</span>'; }
+    catch (err) { $('msg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  });
+  $('unban-btn').addEventListener('click', async () => {
+    if (!current) return;
+    try { show(await api('POST', `/api/admin/users/${encodeURIComponent(current.username)}/unban`)); $('msg').innerHTML = '<span class="ok">Unbanned.</span>'; }
+    catch (err) { $('msg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  });
+})();
+</script>
+</body>
+</html>

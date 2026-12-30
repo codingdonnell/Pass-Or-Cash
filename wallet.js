@@ -5,7 +5,7 @@ window.POC = window.POC || {};
   const api = async (path, body) => {
     const res = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
     return data;
   };
   let mode = 'signup';
@@ -123,7 +123,7 @@ window.POC = window.POC || {};
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 10 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.kind === 'referral_bonus' ? (h.ref ? `· $${h.ref} joined` : '')
@@ -242,7 +242,30 @@ window.POC = window.POC || {};
       hide('auth-modal'); $('auth-pass').value = ''; if ($('auth-email')) $('auth-email').value = '';
       await POC.refresh();
       if (wasSignup && !email) POC.offerRecovery?.(password); // no email: offer one-time recovery codes
-    } catch (err) { $('auth-error').textContent = err.message; show('auth-error'); }
+    } catch (err) {
+      const el = $('auth-error');
+      el.textContent = err.message; show('auth-error');
+      // Banned account (right password): offer the $40 reinstatement checkout unless the ban is permanent.
+      if (err.data?.banned && !err.data.permanent) {
+        if (err.data.reinstateToken) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.id = 'reinstate-btn';
+          b.className = 'mt-2 w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-lg';
+          b.textContent = `Reinstate my account for $${err.data.reinstateUsd}`;
+          const note = document.createElement('span');
+          note.className = 'block mt-1 text-xs text-slate-400';
+          note.textContent = 'Includes your first month, then $1.99/month. You start from 0 tokens; old balances and pending cash-outs are forfeited.';
+          b.addEventListener('click', async () => {
+            b.disabled = true; b.textContent = 'Opening checkout...';
+            try { const r = await api('/api/checkout/reinstate', { token: err.data.reinstateToken }); location.href = r.url; }
+            catch (e2) { b.disabled = false; b.textContent = `Reinstate my account for $${err.data.reinstateUsd}`; note.textContent = e2.message; }
+          });
+          el.appendChild(b); el.appendChild(note);
+        } else if (!err.data.paymentsOpen) {
+          el.textContent = err.message + ' Reinstatement opens when payments do; contact us in the meantime.';
+        }
+      }
+    }
   });
   $('send-amt').addEventListener('input', () => {
     const a = parseInt($('send-amt').value, 10) || 0;
