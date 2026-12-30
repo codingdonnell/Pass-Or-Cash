@@ -552,7 +552,7 @@ async function createPost(userId, buf, { caption, visibility, audience, key, pos
         await client.query('UPDATE posts SET reward_halves = $1 WHERE id = $2', [reward, id]);
       } else rewardNote = `Reward limit reached (${REWARDED_POSTS_PER_DAY} rewarded posts per 24 hours).`;
     }
-    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(mod ? { underReview: true } : {}), ...(remix ? { remix: { kind: remix.kind, of: remix.id, creatorId: remix.user_id, username: remix.username } } : {}), ...(firstPost ? { firstPost: true } : {}), ...(origin ? { origin } : {}), ...(duration != null ? { durationMs: duration } : {}), ...(title ? { title } : {}), ...(price ? { price } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
+    return { id, kind: up.kind, visibility, reward: reward / 2, rewardNote, ...(mod ? { underReview: true } : {}), ...(remix ? { remix: { kind: remix.kind, of: remix.id, creatorId: remix.user_id, username: remix.username } } : {}), ...(firstPost && !mod ? { firstPost: true } : {}), ...(origin ? { origin } : {}), ...(duration != null ? { durationMs: duration } : {}), ...(title ? { title } : {}), ...(price ? { price } : {}), ...(audienceIds ? { audienceCount: audienceIds.length } : {}), ...(postKey ? { key: postKey, keyVersion: 1 } : {}) };
   });
 }
 

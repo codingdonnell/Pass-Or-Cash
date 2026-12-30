@@ -16,6 +16,7 @@ window.POC = window.POC || {};
     .pv-card h2 { font-size: 19px; font-weight: 900; letter-spacing: -.01em; }
     .pv-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(255,219,154,.12); }
     .pv-row:first-of-type { border-top: 0; }
+    .pv-row.pv-col { display: block; }
     .pv-row p { font-size: 13px; color: #c7b9b2; }
     .pv-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(26,15,42,.75); border: 1px solid rgba(255,219,154,.18); margin-top: 8px; }
     .pv-seg button { padding: 7px 4px; border-radius: 9px; font-size: 13px; font-weight: 800; color: #c7b9b2; }
@@ -48,16 +49,16 @@ window.POC = window.POC || {};
         <div class="pv-row"><div><b>Hide like counts</b><p>Others won't see how many likes and dislikes your posts get. You still do.</p></div>${sw('hideLikes', pv.hideLikes, 'Hide like counts')}</div>
       </section>
       <section class="pv-card" id="interactions"><h2>💬 Who can…</h2>
-        <div class="pv-row block"><b>Comment on your posts</b>${seg('comments', pv.comments, ['everyone', 'followers', 'friends', 'off'])}</div>
-        <div class="pv-row block"><b>@mention you</b><p>Mentions from others won't link to you or notify you.</p>${seg('mentions', pv.mentions, ['everyone', 'followers', 'friends', 'off'])}</div>
-        <div class="pv-row block"><b>Duet or stitch your reels</b>${seg('duets', pv.duets, ['everyone', 'followers', 'friends', 'off'])}</div>
-        <div class="pv-row block"><b>Message you</b><p>Messages are always friends-only. Turn them off to stop new messages.</p>${seg('messages', pv.messages, ['friends', 'off'])}</div>
+        <div class="pv-row pv-col"><b>Comment on your posts</b>${seg('comments', pv.comments, ['everyone', 'followers', 'friends', 'off'])}</div>
+        <div class="pv-row pv-col"><b>@mention you</b><p>Mentions from others won't link to you or notify you.</p>${seg('mentions', pv.mentions, ['everyone', 'followers', 'friends', 'off'])}</div>
+        <div class="pv-row pv-col"><b>Duet or stitch your reels</b>${seg('duets', pv.duets, ['everyone', 'followers', 'friends', 'off'])}</div>
+        <div class="pv-row pv-col"><b>Message you</b><p>Messages are always friends-only. Turn them off to stop new messages.</p>${seg('messages', pv.messages, ['friends', 'off'])}</div>
         <p id="pv-msg" class="text-sm" role="status"></p>
       </section>
       <section class="pv-card" id="muted"><h2>🙊 Muted words</h2>
         <p class="text-sm text-slate-400 mt-1">Comments on your posts with these words are hidden from you and everyone else. The person who wrote it isn't told. One per line or separated by commas.</p>
         <textarea id="pv-words" rows="3" class="pv-in mt-2" placeholder="spam, scam" aria-label="Muted words">${esc(pv.mutedWords.join(', '))}</textarea>
-        <div class="flex items-center gap-3 mt-2"><button type="button" id="pv-words-save" class="pv-btn">Save muted words</button><span class="text-xs text-slate-500">${pv.mutedWords.length}/${pv.mutedMax}</span></div><p id="pv-words-msg" class="text-sm"></p>
+        <div class="flex items-center gap-3 mt-2"><button type="button" id="pv-words-save" class="pv-btn">Save muted words</button><span id="pv-words-n" class="text-xs text-slate-500">${pv.mutedWords.length}/${pv.mutedMax}</span></div><p id="pv-words-msg" class="text-sm"></p>
       </section>
       <section class="pv-card" id="blocked"><h2>🚫 Blocked accounts</h2>
         <p class="text-sm text-slate-400 mt-1">Blocked players can't see your posts, message, follow, comment or mention you, and you won't see theirs.</p>
@@ -93,7 +94,7 @@ window.POC = window.POC || {};
       try { await api('PUT', '/api/privacy', { [b.dataset.sw]: on }); b.setAttribute('aria-checked', String(on)); } catch (e) { alert(e.message); }
     }));
     $('pv-words-save').addEventListener('click', async () => {
-      try { const r = await api('PUT', '/api/privacy', { mutedWords: $('pv-words').value }); $('pv-words').value = r.mutedWords.join(', '); say($('pv-words-msg'), `Saved ${r.mutedWords.length} muted word${r.mutedWords.length === 1 ? '' : 's'}.`, true); }
+      try { const r = await api('PUT', '/api/privacy', { mutedWords: $('pv-words').value }); $('pv-words').value = r.mutedWords.join(', '); $('pv-words-n').textContent = `${r.mutedWords.length}/${pv.mutedMax}`; say($('pv-words-msg'), `Saved ${r.mutedWords.length} muted word${r.mutedWords.length === 1 ? '' : 's'}.`, true); }
       catch (e) { say($('pv-words-msg'), e.message, false); }
     });
     root.querySelectorAll('[data-unblock]').forEach((b) => b.addEventListener('click', async () => {
