@@ -112,7 +112,7 @@ window.POC = window.POC || {};
     const setCount = (n) => { s.head.querySelector('.soc-count').textContent = n ? `(${n})` : ''; post.commentCount = n; opts.onCount?.(n); };
     const row = (c, reply) => `<div class="soc-c${reply ? ' reply' : ''}${c.hidden ? ' hidden-c' : ''}" data-c="${c.id}">
         <a class="av" href="/u/${encodeURIComponent(c.author.username)}" aria-label="$${esc(c.author.username)}">${av(c.author)}</a>
-        <div class="min-w-0 flex-1"><p><a class="nm hover:underline" href="/u/${encodeURIComponent(c.author.username)}">$${esc(c.author.username)}</a> <span class="text-[11px] text-slate-400">${ago(c.at)}</span>
+        <div class="min-w-0 flex-1"><p><a class="nm hover:underline" href="/u/${encodeURIComponent(c.author.username)}">$${esc(c.author.username)}</a>${c.subscriber ? ' <span class="w3-subpill" title="Subscriber">⭐ Sub</span>' : ''} <span class="text-[11px] text-slate-400">${ago(c.at)}</span>
           ${c.hidden ? `<span class="text-[11px] font-bold text-amber-300">· hidden${c.hiddenBy === 'reports' ? ' after reports' : ''}</span>` : ''}</p>
           <p class="tx">${POC.linkify(c.text, c.mentions)}</p>
           <div class="meta">${data.canComment && !c.hidden ? `<button type="button" data-reply="${reply ? c.parentId : c.id}" data-name="${esc(c.author.username)}">Reply</button>` : ''}
@@ -132,7 +132,7 @@ window.POC = window.POC || {};
     };
     const drawFoot = () => {
       if (!POC.me) { s.foot.innerHTML = '<button type="button" class="soc-send w-full" data-login>Log in to comment</button>'; s.foot.querySelector('[data-login]').onclick = () => { s.close(); POC.openAuth?.('login'); }; return; }
-      if (!data.canComment) { s.foot.innerHTML = `<p class="text-center text-sm text-slate-400 py-1">${data.commentsOff ? 'Comments are turned off for this post.' : 'You can\'t comment on this post.'}</p>`; return; }
+      if (!data.canComment) { s.foot.innerHTML = `<p class="text-center text-sm text-slate-400 py-1">${data.commentsOff ? 'Comments are turned off for this post.' : esc(data.commentLimit || 'You can\'t comment on this post.')}</p>`; return; }
       s.foot.innerHTML = `<p class="soc-replying hidden text-xs text-cyan-200 mb-1 px-1"></p><form class="flex gap-2 items-end"><textarea class="soc-input" rows="1" maxlength="${data.max}" placeholder="Add a comment… @ to mention" aria-label="Write a comment"></textarea>
         <button class="soc-send" disabled>Post</button></form><p class="soc-err text-xs text-rose-300 mt-1 px-1"></p>`;
       const ta = s.foot.querySelector('textarea'), btn = s.foot.querySelector('.soc-send'), err = s.foot.querySelector('.soc-err');

@@ -65,6 +65,12 @@ window.POC = window.POC || {};
     $('wallet-modal')?.classList.add('hidden');
     const m = modal('settings-modal', `
       <div class="flex justify-between items-center"><h2 class="text-xl font-bold">Account settings</h2><button data-x class="text-slate-400 hover:text-white text-xl">×</button></div>
+      <div class="grid grid-cols-2 gap-2 text-sm font-semibold">
+        <a href="/settings/privacy" class="text-center px-3 py-2 rounded-lg bg-dark-700 hover:bg-dark-600">🛡 Privacy &amp; safety</a>
+        <a href="/stats" class="text-center px-3 py-2 rounded-lg bg-dark-700 hover:bg-dark-600">📊 Creator stats</a>
+        <a href="/settings/privacy#twofa" class="text-center px-3 py-2 rounded-lg bg-dark-700 hover:bg-dark-600">🔐 Two-factor ${me.twoFactor ? '<span class="text-emerald-300">on</span>' : '<span class="text-slate-400">off</span>'}</a>
+        <a href="/settings/privacy#verify" class="text-center px-3 py-2 rounded-lg bg-dark-700 hover:bg-dark-600">${me.verified ? '<span class="w3-vbadge">✓</span> Verified' : '✔️ Get verified'}</a>
+      </div>
       <form id="st-email-form" class="space-y-2">
         <p class="font-semibold">Email <span class="text-xs font-normal text-slate-400">(private, used only for password resets)</span></p>
         <input id="st-email" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(me.email || '')}" class="${input}">

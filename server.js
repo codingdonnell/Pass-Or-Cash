@@ -508,7 +508,9 @@ app.post('/api/posts/:id/react', needDb, requireUser, wrap(async (req, res) => {
     notifications.notify(r.posterId, 'like', { actorId: req.user.id, postId: pid, text: `liked your ${r.kind === 'reel' ? 'reel' : r.kind === 'music' ? 'song' : 'post'}`,
       link: r.kind === 'reel' ? `/reels?r=${pid}` : `/u/${encodeURIComponent(meta?.username || '')}?p=${pid}`, dedupe: `like:${req.user.id}:${pid}`, dedupeHours: 24 * 30 });
   }
-  res.json({ reaction: r.reaction, likes: r.likes, dislikes: r.dislikes });
+  // Wave 3: the poster hides like counts → the reactor gets no numbers back either.
+  const hidden = require('./privacy').parse((await db.pool.query('SELECT privacy FROM users WHERE id = $1', [r.posterId])).rows[0]?.privacy).hideLikes;
+  res.json(hidden ? { reaction: r.reaction, likes: null, dislikes: null, likesHidden: true } : { reaction: r.reaction, likes: r.likes, dislikes: r.dislikes });
 }));
 app.get('/api/feed', needDb, wrap(async (req, res) => {
   const me = await viewer(req);

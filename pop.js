@@ -258,6 +258,7 @@ window.POC = window.POC || {};
     // duets and stitches on /reels (duet-ui.js).
     const add = (id, src) => { const x = document.createElement('script'); x.id = id; x.src = src; x.defer = true; document.head.appendChild(x); };
     add('poc-stories-js', '/stories-ui.js'); add('poc-wave2-js', '/wave2-ui.js');
+    add('poc-wave3-js', '/wave3-ui.js'); // wave 3: verified ✓, upload nudity check, fan subscriptions, menu links
     if (location.pathname.startsWith('/reels')) add('poc-duet-js', '/duet-ui.js');
   }
   social();

@@ -119,7 +119,7 @@ window.POC = window.POC || {};
       elapsed = 0; paused = false;
       const bars = data.stories.map((x, i) => `<span class="${i < si ? 'done' : ''}"><i></i></span>`).join('');
       const mineBar = data.mine ? `<div class="w2-sv-owner"><button type="button" data-viewers>👁 ${s.views || 0} ${s.views === 1 ? 'viewer' : 'viewers'}</button>
-          <span class="text-xs opacity-80">${s.audience === 'close' ? '⭐ Close friends' : 'Everyone'}</span><button type="button" data-del aria-label="Delete this story">🗑 Delete</button></div>`
+          <span class="text-xs opacity-80">${s.audience === 'close' ? '⭐ Close friends' : s.audience === 'subs' ? '💎 Subscribers' : 'Everyone'}${s.underReview ? ' · 🛡 Under review' : ''}</span><button type="button" data-del aria-label="Delete this story">🗑 Delete</button></div>`
         : `<div class="w2-sv-react" role="group" aria-label="React">${(data.reactions || []).map((e) => `<button type="button" data-react="${e}" aria-pressed="${s.myReaction === e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
           ${data.canReply ? `<form class="w2-sv-reply"><input maxlength="500" placeholder="Reply to $${esc(data.user.username)}…" aria-label="Reply by message"><button class="soc-send">Send</button></form>`
             : '<p class="text-center text-xs text-white/80">Only friends can reply by message. React instead ✨</p>'}`;
@@ -128,7 +128,7 @@ window.POC = window.POC || {};
         <div class="w2-sv-top"><div class="w2-sv-bars" aria-hidden="true">${bars}</div>
           <div class="w2-sv-who"><a class="av" href="/u/${encodeURIComponent(data.user.username)}">${av(data.user)}</a><a href="/u/${encodeURIComponent(data.user.username)}" class="font-extrabold">${data.mine ? 'Your story' : '$' + esc(data.user.username)}</a>
             <span class="opacity-80">${ago(s.createdAt)}</span>${s.kind === 'video' ? '<button type="button" class="w2-sv-icon" data-mute aria-label="Sound">🔊</button>' : ''}<button type="button" class="w2-sv-x" aria-label="Close stories">×</button></div></div>
-        ${s.audience === 'close' && !data.mine ? '<span class="w2-cf">⭐ Close friends</span>' : ''}
+        ${s.audience === 'close' && !data.mine ? '<span class="w2-cf">⭐ Close friends</span>' : ''}${s.audience === 'subs' && !data.mine ? '<span class="w2-cf">💎 Subscribers</span>' : ''}
         <div class="w2-sv-tap l" data-prev aria-hidden="true"></div><div class="w2-sv-tap r" data-next aria-hidden="true"></div>
         <div class="w2-sv-bottom">${mineBar}</div>`;
       const barI = stage.querySelectorAll('.w2-sv-bars > span > i')[si];
@@ -257,7 +257,7 @@ window.POC = window.POC || {};
       <div class="hidden space-y-3 mt-3" data-edit>
         <div class="w2-sc-tools"><button type="button" class="w2-chipbtn" data-tool="text">Aa Text</button><button type="button" class="w2-chipbtn" data-tool="emoji">😀 Emoji</button><button type="button" class="w2-chipbtn" data-tool="poll">📊 Poll</button><button type="button" class="w2-chipbtn" data-retake>↺ Retake</button></div>
         <div data-panel></div>
-        <div class="flex items-center justify-between gap-2 flex-wrap"><div class="flex gap-2"><button type="button" class="w2-chipbtn" data-aud="all" aria-pressed="true">🌍 Everyone</button><button type="button" class="w2-chipbtn" data-aud="close" aria-pressed="false">⭐ Close friends</button></div>
+        <div class="flex items-center justify-between gap-2 flex-wrap"><div class="flex gap-2"><button type="button" class="w2-chipbtn" data-aud="all" aria-pressed="true">🌍 Everyone</button><button type="button" class="w2-chipbtn" data-aud="close" aria-pressed="false">⭐ Close friends</button>${POC.me?.fanSubs?.on ? '<button type="button" class="w2-chipbtn" data-aud="subs" aria-pressed="false">💎 Subscribers</button>' : ''}</div>
           <button type="button" class="text-xs underline text-slate-300" data-cf>Edit close friends</button></div>
         <p class="text-xs text-slate-400">Disappears after 24 hours. Drag stickers to move them.</p><p data-err class="text-sm text-rose-300"></p></div>
       <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" class="hidden" data-file>`;
@@ -393,9 +393,10 @@ window.POC = window.POC || {};
       postBtn.disabled = true; postBtn.textContent = 'Sharing…'; err.textContent = '';
       try {
         const overlay = stickers.map((o) => (o.t === 'poll' ? { t: 'poll', question: o.question, options: o.options, x: o.x, y: o.y } : o));
-        await api('POST', '/api/stories', blob, { 'Content-Type': blob.type || (kind === 'video' ? 'video/webm' : 'image/jpeg'), 'X-Overlay': encodeURIComponent(JSON.stringify(overlay)), 'X-Audience': audience,
+        postBtn.textContent = 'Checking…'; // wave 3: the nudity check runs in the page first (wave3-ui.js)
+        const st = await api('POST', '/api/stories', blob, { 'Content-Type': blob.type || (kind === 'video' ? 'video/webm' : 'image/jpeg'), 'X-Overlay': encodeURIComponent(JSON.stringify(overlay)), 'X-Audience': audience,
           ...(durationMs ? { 'X-Duration': String(durationMs / 1000) } : {}) });
-        sh.close(); POC.fx?.cheer?.('⭕ Added to your story'); loadRing();
+        sh.close(); POC.fx?.cheer?.(st && st.underReview ? '🛡 Sent for a quick review' : '⭕ Added to your story'); loadRing();
       } catch (e) { err.textContent = e.message; postBtn.disabled = false; postBtn.textContent = 'Share to your story'; }
     });
     startCam();

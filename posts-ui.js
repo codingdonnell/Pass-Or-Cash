@@ -85,8 +85,18 @@ window.POC = window.POC || {};
         <p class="text-[11px] text-slate-400">Yours for good once unlocked.</p></div></div>`;
   }
 
+  // Wave 3: subscribers-only and not subscribed: "Subscribe for X tokens/mo" (wave3-ui.js opens the subscribe sheet).
+  function subsLockedHtml(p) {
+    return `<div class="relative aspect-square overflow-hidden grid place-items-center text-center w3-subs-lock">
+      <div class="relative z-10 p-6 space-y-2 bg-dark-900/60 rounded-2xl backdrop-blur-sm m-4">
+        <div class="text-4xl">⭐</div><p class="font-bold">Subscribers only</p>
+        <p class="text-sm text-slate-200">Subscribe to $${esc(p.author.username)} to see this ${what(p)} and everything else they share with subscribers.</p>
+        <button type="button" data-subscribe="${esc(p.author.username)}" class="match-btn font-semibold px-5 py-2 rounded-lg">${p.subPrice ? `Subscribe for ${p.subPrice} tokens/mo` : 'Subscribe'}</button>
+        <p class="text-[11px] text-slate-400">Cancel anytime.</p></div></div>`;
+  }
   function mediaHtml(p) {
     if (p.locked && p.payLocked) return payLockedHtml(p);
+    if (p.locked && p.subsLocked) return subsLockedHtml(p);
     if (p.locked && p.visibility === 'key') {
       return `<div class="aspect-square grid place-items-center bg-dark-900 text-center p-6">
         <form data-unlock class="w-full max-w-[240px] space-y-2"><div class="text-5xl">🔑</div><p class="font-bold">Locked with a key</p>
@@ -164,9 +174,9 @@ window.POC = window.POC || {};
     const reactions = p.locked || p.paid || p.visibility !== 'public' ? '' : `
       <div class="flex items-center gap-2">
         <button data-react="like" ${p.canReact ? '' : 'disabled'} title="${p.canReact ? 'Like: gives the poster half a token' : 'Likes'}"
-          class="px-3 py-1 rounded-lg text-sm ${p.myReaction === 'like' ? active : idle} disabled:opacity-70 disabled:cursor-default">👍 <span>${p.likes || 0}</span></button>
+          class="px-3 py-1 rounded-lg text-sm ${p.myReaction === 'like' ? active : idle} disabled:opacity-70 disabled:cursor-default">👍${p.likesHidden ? '' : ` <span>${p.likes || 0}</span>`}</button>
         <button data-react="dislike" ${p.canReact ? '' : 'disabled'} title="${p.canReact ? 'Dislike: takes half a reward token from the poster' : 'Dislikes'}"
-          class="px-3 py-1 rounded-lg text-sm ${p.myReaction === 'dislike' ? 'bg-rose-600 text-white' : idle} disabled:opacity-70 disabled:cursor-default">👎 <span>${p.dislikes || 0}</span></button>
+          class="px-3 py-1 rounded-lg text-sm ${p.myReaction === 'dislike' ? 'bg-rose-600 text-white' : idle} disabled:opacity-70 disabled:cursor-default">👎${p.likesHidden ? '' : ` <span>${p.dislikes || 0}</span>`}</button>
       </div>`;
     const keyBadge = p.visibility === 'key' && !p.locked
       ? (p.mine ? `<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">🔑 Key <button data-showkey class="underline font-mono">${esc(p.key)}</button> · ${p.unlocks || 0} unlocked</span>`
@@ -176,12 +186,14 @@ window.POC = window.POC || {};
         ? `<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">💰 ${p.price} tokens · ${p.sales || 0} ${p.sales === 1 ? 'sale' : 'sales'} · ${POC.fmtTokens(p.earnedTokens || 0)} earned${p.salesPaused ? ' · paused' : ''}${p.underReview ? ' · under review' : ''}</span>`
         : (p.purchased ? '<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">💰 Unlocked</span>' : `<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">💰 ${p.price} tokens</span>`))
       : '';
-    const badge = paidBadge || keyBadge || (p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>'
+    const w3badge = p.underReview && !p.paid ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-200" title="Hidden from others until a moderator approves it">🛡 Under review</span>'
+      : p.visibility === 'subs' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-fuchsia-500/25 text-fuchsia-200">⭐ Subscribers only</span>' : '';
+    const badge = w3badge || paidBadge || keyBadge || (p.visibility === 'locked' && !p.locked ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">🔒 Friends only</span>'
       : p.visibility === 'private' ? `<span class="text-xs px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">👥 Private${p.mine ? ` · ${p.audienceCount || 0} ${p.audienceCount === 1 ? 'person' : 'people'}` : ' · shared with you'}</span>` : '');
     const action = p.mine
       ? `<span class="flex gap-3 shrink-0">${p.paid ? `<button data-pause class="text-xs text-emerald-300 hover:text-emerald-200">${p.salesPaused ? 'Resume sales' : 'Pause sales'}</button>` : ''}${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}${p.visibility === 'key' ? '<button data-chkey class="text-xs text-amber-200 hover:text-amber-100">Change key</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
       : (p.locked ? '' : `<button data-rep class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`);
-    const share = p.locked && !p.payLocked ? '' : '<button type="button" data-share class="text-xs font-semibold text-cyan-200 hover:text-white shrink-0" aria-label="Share this post">↗ Share</button>';
+    const share = (p.locked && !p.payLocked) || p.underReview ? '' : '<button type="button" data-share class="text-xs font-semibold text-cyan-200 hover:text-white shrink-0" aria-label="Share this post">↗ Share</button>';
     // Wave 1 social row: 💬 comments, ↻ repost, 🔖 save.
     const social = p.locked && !p.payLocked ? '' : `<div class="soc-actions">
         ${p.locked ? '' : `<button type="button" class="soc-act" data-cmt aria-label="Comments (${p.commentCount || 0})">💬 <span data-cc>${p.commentCount || 0}</span>${p.commentsOff ? ' <span class="text-[11px] text-slate-400">off</span>' : ''}</button>`}

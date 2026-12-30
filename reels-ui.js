@@ -28,13 +28,20 @@
   function badge(p) {
     if (p.paid) return `<span class="reel-chip">💰 ${p.mine ? `${p.price} tokens · ${p.sales || 0} sold` : p.purchased ? 'Unlocked' : p.price + ' tokens'}</span>`;
     if (p.visibility === 'locked') return '<span class="reel-chip">🔒 Friends</span>';
+    if (p.visibility === 'subs') return '<span class="reel-chip">⭐ Subscribers</span>';
     if (p.visibility === 'private') return '<span class="reel-chip">👥 Private</span>';
     return '';
   }
   function slideHtml(p, i) {
     const a = p.author;
     const reactable = !p.locked && p.visibility === 'public' && !p.paid;
-    const media = p.locked && p.payLocked
+    const media = p.locked && p.subsLocked
+      ? `<div class="reel-lockbg absolute inset-0 m-auto bg-gradient-to-br from-fuchsia-700/70 via-indigo-800/60 to-amber-600/40"></div>
+        <div class="relative z-[6] text-center p-6 m-4 rounded-3xl reel-glass space-y-2 max-w-xs" style="box-shadow:0 0 40px rgba(255,111,181,.35)">
+          <div class="text-4xl">⭐</div><p class="font-bold">Subscribers only</p><p class="text-sm">Subscribe to $${esc(a.username)} to watch this reel.</p>
+          <button type="button" data-subscribe="${esc(a.username)}" class="match-btn font-semibold px-5 py-2 rounded-lg">${p.subPrice ? `Subscribe for ${p.subPrice} tokens/mo` : 'Subscribe'}</button>
+          <p class="text-[11px] text-slate-400">Cancel anytime.</p></div>`
+      : p.locked && p.payLocked
       ? `${p.preview ? `<img src="${esc(p.preview)}" alt="" aria-hidden="true" class="reel-lockbg absolute inset-0 m-auto object-cover blur-2xl">` : '<div class="reel-lockbg absolute inset-0 m-auto bg-gradient-to-br from-fuchsia-700/70 via-indigo-800/60 to-cyan-700/40"></div>'}
         <div class="relative z-[6] text-center p-6 m-4 rounded-3xl reel-glass space-y-2 max-w-xs" style="box-shadow:0 0 40px rgba(255,111,181,.35)">
           <div class="text-4xl">🔒</div><p class="text-sm">Unlock this reel for <b>${p.price} tokens</b></p>
@@ -47,8 +54,8 @@
         <a href="/u/${encodeURIComponent(a.username)}" class="reel-av" title="$${esc(a.username)}" aria-label="Open $${esc(a.username)}'s page"><span>${avatar(a)}</span></a>
         ${!p.mine && a.follow !== undefined && a.follow !== 'following' ? `<button type="button" class="soc-follow -mt-3 relative z-[2]" data-follow="${esc(a.username)}" data-state="${a.follow || 'none'}">${a.follow === 'requested' ? 'Requested' : 'Follow'}</button>` : ''}
         ${reactable || (p.mine && p.visibility === 'public' && !p.paid) ? `
-        <button type="button" class="reel-btn" data-react="like" aria-pressed="${p.myReaction === 'like'}" ${p.canReact ? '' : 'disabled'} aria-label="Like"><span class="ic">👍</span><span data-n="likes" data-v="${p.likes || 0}">${fmt(p.likes)}</span></button>
-        <button type="button" class="reel-btn dis" data-react="dislike" aria-pressed="${p.myReaction === 'dislike'}" ${p.canReact ? '' : 'disabled'} aria-label="Dislike"><span class="ic">👎</span><span data-n="dislikes" data-v="${p.dislikes || 0}">${fmt(p.dislikes)}</span></button>` : ''}
+        <button type="button" class="reel-btn" data-react="like" aria-pressed="${p.myReaction === 'like'}" ${p.canReact ? '' : 'disabled'} aria-label="Like"><span class="ic">👍</span><span data-n="likes" data-v="${p.likes || 0}">${p.likesHidden ? 'Like' : fmt(p.likes)}</span></button>
+        <button type="button" class="reel-btn dis" data-react="dislike" aria-pressed="${p.myReaction === 'dislike'}" ${p.canReact ? '' : 'disabled'} aria-label="Dislike"><span class="ic">👎</span><span data-n="dislikes" data-v="${p.dislikes || 0}">${p.likesHidden ? 'Nope' : fmt(p.dislikes)}</span></button>` : ''}
         ${p.locked ? '' : `<button type="button" class="reel-btn" data-cmt aria-label="Comments"><span class="ic">💬</span><span data-n="comments" data-v="${p.commentCount || 0}">${p.commentsOff ? 'Off' : fmt(p.commentCount)}</span></button>`}
         ${p.canRepost || p.reposted ? `<button type="button" class="reel-btn" data-repost aria-pressed="${!!p.reposted}" aria-label="Repost"><span class="ic">↻</span><span data-n="reposts">${fmt(p.repostCount)}</span></button>` : ''}
         ${p.locked && !p.payLocked ? '' : `<button type="button" class="reel-btn" data-save aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Saved' : 'Save'}"><span class="ic">🔖</span><span class="lbl">${p.saved ? 'Saved' : 'Save'}</span></button>`}
@@ -194,8 +201,10 @@
       Object.assign(x, { myReaction: d.reaction, likes: d.likes, dislikes: d.dislikes });
       s.querySelector('[data-react="like"]').setAttribute('aria-pressed', String(d.reaction === 'like'));
       s.querySelector('[data-react="dislike"]').setAttribute('aria-pressed', String(d.reaction === 'dislike'));
-      POC.fx?.count(s.querySelector('[data-n="likes"]'), d.likes, fmt);
-      POC.fx?.count(s.querySelector('[data-n="dislikes"]'), d.dislikes, fmt);
+      if (!d.likesHidden && !x.likesHidden) { // wave 3: the creator hides like counts
+        POC.fx?.count(s.querySelector('[data-n="likes"]'), d.likes, fmt);
+        POC.fx?.count(s.querySelector('[data-n="dislikes"]'), d.dislikes, fmt);
+      }
       if (d.reaction === 'like' && b.dataset.react === 'like') { const rc = b.getBoundingClientRect(); POC.fx?.heart(rc.left + rc.width / 2, rc.top); }
     }));
     s.querySelector('[data-share]')?.addEventListener('click', async () => {

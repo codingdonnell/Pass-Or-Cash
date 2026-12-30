@@ -143,7 +143,7 @@ window.POC = window.POC || {};
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 10 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', live_tip: 'Live tip', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', live_tip: 'Live tip', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund', fan_sub: 'Fan subscription', account_deleted: 'Forfeited (account deleted)' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.kind === 'referral_bonus' ? (h.ref ? `· $${h.ref} joined` : '')
@@ -236,6 +236,44 @@ window.POC = window.POC || {};
   };
   setupMobileMenu();
 
+  // ---------- Wave 3: two-factor code step ----------
+  POC.twoFactorStep = (ch) => new Promise((resolve) => {
+    let m = $('tfa-modal');
+    if (m) m.remove();
+    m = document.createElement('div'); m.id = 'tfa-modal';
+    m.className = 'fixed inset-0 z-[95] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6';
+    m.innerHTML = `<form class="max-w-sm w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-3" autocomplete="off">
+      <div class="flex justify-between items-center"><h2 class="text-xl font-bold">🔐 Two-factor login</h2><button type="button" data-x class="text-slate-400 hover:text-white text-xl" aria-label="Close">×</button></div>
+      <p class="text-sm text-slate-300">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+      <input id="tfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="123456" aria-label="Code" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-3 text-center text-2xl font-mono tracking-[.3em]" required>
+      <p id="tfa-err" class="text-sm text-rose-400"></p>
+      <button class="w-full match-btn font-bold py-2.5 rounded-lg">Verify</button>
+      ${ch.emailFallback ? '<button type="button" id="tfa-email" class="w-full text-sm text-slate-300 underline">Email me a code instead</button>' : ''}
+      <p class="text-xs text-slate-500 text-center">Lost your phone and codes? Contact support from the email on your account.</p></form>`;
+    document.body.appendChild(m);
+    const inp = m.querySelector('#tfa-code'), errEl = m.querySelector('#tfa-err');
+    setTimeout(() => inp.focus(), 50);
+    m.querySelector('[data-x]').addEventListener('click', () => { m.remove(); resolve(false); });
+    m.querySelector('#tfa-email')?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try { const r = await api('/api/login/2fa/email', { challenge: ch.challenge }); errEl.className = 'text-sm text-emerald-400'; errEl.textContent = `Code sent to ${r.to}. It works for 10 minutes.`; }
+      catch (er) { errEl.className = 'text-sm text-rose-400'; errEl.textContent = er.message; }
+      setTimeout(() => { const b = m.querySelector('#tfa-email'); if (b) b.disabled = false; }, 60000);
+    });
+    m.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api('/api/login/2fa', { challenge: ch.challenge, code: inp.value.trim() });
+        m.remove(); await POC.refresh();
+        if (r.how === 'backup') alert(`Signed in with a backup code. ${r.backupCodesLeft} left. Make new ones in Privacy & safety if you're running low.`);
+        resolve(true);
+      } catch (er) {
+        errEl.className = 'text-sm text-rose-400'; errEl.textContent = er.message;
+        if (er.data?.expired) { setTimeout(() => { m.remove(); POC.openAuth('login'); }, 1500); resolve(false); }
+      }
+    });
+  });
+
   POC.refresh = async () => {
     try { POC.me = await api('/api/me'); } catch { POC.me = null; }
     renderHeader(); renderWallet(); POC.renderMobileMenu?.(); announce();
@@ -253,10 +291,12 @@ window.POC = window.POC || {};
     e.preventDefault();
     try {
       const password = $('auth-pass').value, email = ($('auth-email')?.value || '').trim();
-      await api(mode === 'signup' ? '/api/signup' : '/api/login', {
+      const lr = await api(mode === 'signup' ? '/api/signup' : '/api/login', {
         username: $('auth-user').value, password, adult: $('auth-adult').checked,
         ...(mode === 'signup' ? { email, referrer: ($('auth-ref')?.value || '').trim() } : {})
       });
+      // Wave 3: two-factor login. The password was right; ask for the code before there's a session.
+      if (lr && lr.twoFactor) { hide('auth-modal'); $('auth-pass').value = ''; await POC.twoFactorStep(lr); return; }
       const wasSignup = mode === 'signup';
       if (wasSignup) { localStorage.setItem('poc_age_ok', '1'); try { localStorage.removeItem(REF_KEY); } catch {} if ($('auth-ref')) $('auth-ref').value = ''; }
       hide('auth-modal'); $('auth-pass').value = ''; if ($('auth-email')) $('auth-email').value = '';
