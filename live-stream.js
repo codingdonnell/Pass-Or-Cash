@@ -21,7 +21,8 @@ window.POC = window.POC || {};
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let st = null, seq = 0, pc = null, local = null, pubVersion = 0, connecting = false, ended = false, kicked = false;
   let hostNeedsTap = false, nextTry = 0; // stop auto-retrying a denied camera; back off a failed viewer connect
-  const VIDEO_MAX_BPS = 1500000; // 720p cap at 1.5 Mbps
+  // Owner decision 2026-12-30: 480p / 24 fps / 800 kbps to stretch the free 5 GB/month SFU allowance. Audio unchanged.
+  const VIDEO_MAX_BPS = 800000, VIDEO_W = 854, VIDEO_H = 480, VIDEO_FPS = 24;
 
   function msg(html, tone) {
     const el = $('ls-msg');
@@ -49,7 +50,7 @@ window.POC = window.POC || {};
     try {
       if (!local) {
         local = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 30, max: 30 } },
+          video: { width: { ideal: VIDEO_W, max: VIDEO_W }, height: { ideal: VIDEO_H, max: VIDEO_H }, frameRate: { ideal: VIDEO_FPS, max: VIDEO_FPS } },
           audio: { echoCancellation: true, noiseSuppression: true }
         });
       }
@@ -62,7 +63,12 @@ window.POC = window.POC || {};
       await pc.setRemoteDescription(s1.answer);
       await waitIce(pc);
       const vt = local.getVideoTracks()[0], at = local.getAudioTracks()[0];
-      const tv = pc.addTransceiver(vt, { direction: 'sendonly', sendEncodings: [{ maxBitrate: VIDEO_MAX_BPS, maxFramerate: 30 }] });
+      // Some cameras ignore getUserMedia max: re-apply the 480p / 24 fps cap on the track itself.
+      try { await vt.applyConstraints({ width: { max: VIDEO_W }, height: { max: VIDEO_H }, frameRate: { max: VIDEO_FPS } }); } catch {}
+      const st = vt.getSettings ? vt.getSettings() : {};
+      const scale = st.height > VIDEO_H ? st.height / VIDEO_H : 1; // encoder downscale if the camera still delivers more than 480p
+      const enc = { maxBitrate: VIDEO_MAX_BPS, maxFramerate: VIDEO_FPS, ...(scale > 1 ? { scaleResolutionDownBy: scale } : {}) };
+      const tv = pc.addTransceiver(vt, { direction: 'sendonly', sendEncodings: [enc] });
       const ta = at ? pc.addTransceiver(at, { direction: 'sendonly' }) : null;
       await pc.setLocalDescription(await pc.createOffer());
       const tracks = [{ trackId: vt.id, mid: tv.mid, kind: 'video' }, ...(ta ? [{ trackId: at.id, mid: ta.mid, kind: 'audio' }] : [])];
@@ -70,7 +76,9 @@ window.POC = window.POC || {};
       await pc.setRemoteDescription(s2.answer);
       try { // enforce the bitrate cap where sendEncodings is ignored
         const p = tv.sender.getParameters(); p.encodings = p.encodings?.length ? p.encodings : [{}];
-        p.encodings[0].maxBitrate = VIDEO_MAX_BPS; await tv.sender.setParameters(p);
+        p.encodings[0].maxBitrate = VIDEO_MAX_BPS; p.encodings[0].maxFramerate = VIDEO_FPS;
+        if (scale > 1) p.encodings[0].scaleResolutionDownBy = scale;
+        await tv.sender.setParameters(p);
       } catch {}
       pc.addEventListener('connectionstatechange', () => {
         if (pc && ['failed', 'disconnected'].includes(pc.connectionState) && !ended) setTimeout(() => { if (pc && pc.connectionState !== 'connected') startHost(); }, 4000);
