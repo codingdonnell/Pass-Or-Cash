@@ -47,10 +47,10 @@ async function canSeeAccount(ownerId, viewerId, { admin = false, ownerPrivate } 
   const priv = ownerPrivate ?? await isPrivate(ownerId);
   if (!priv) return true;
   if (!viewerId) return false;
-  const r = await pool().query(
-    `SELECT (SELECT count(*)::int FROM follows WHERE follower_id = $2 AND followee_id = $1 AND status = 'active') AS f,
-            (SELECT count(*)::int FROM friends WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)) AS m`, [ownerId, viewerId]);
-  return r.rows[0].f > 0 || r.rows[0].m === 2;
+  const f = await pool().query("SELECT 1 FROM follows WHERE follower_id = $2 AND followee_id = $1 AND status = 'active'", [ownerId, viewerId]);
+  if (f.rows.length) return true;
+  const m = await pool().query('SELECT count(*)::int AS n FROM friends WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)', [ownerId, viewerId]);
+  return m.rows[0].n === 2;
 }
 // SQL filter for listings: authors the viewer may see. Pushes its values onto params and returns
 // " AND ..." using the given column for the author's id and the users alias for private_account.

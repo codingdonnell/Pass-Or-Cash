@@ -62,11 +62,10 @@ async function mentionSuggest(meId, q) {
   const blocked = await access.blockedIds(meId);
   const params = [q + '%', meId];
   const notIn = blocked.length ? ` AND u.id NOT IN (${blocked.map((id) => { params.push(id); return '$' + params.length; }).join(',')})` : '';
-  const r = await pool().query(
-    `SELECT ${USER_COLS},
-       (SELECT count(*)::int FROM follows f WHERE f.follower_id = $2 AND f.followee_id = u.id AND f.status = 'active') AS fol,
-       (SELECT count(*)::int FROM friends a WHERE a.owner_id = $2 AND a.friend_id = u.id) AS fr
-     FROM users u WHERE lower(u.username) LIKE $1 AND NOT u.is_banned AND u.id <> $2${notIn} ORDER BY lower(u.username) LIMIT 40`, params);
+  const r = await pool().query(`SELECT ${USER_COLS} FROM users u WHERE lower(u.username) LIKE $1 AND NOT u.is_banned AND u.id <> $2${notIn} ORDER BY lower(u.username) LIMIT 40`, params);
+  const close = new Set([...(await pool().query("SELECT followee_id AS id FROM follows WHERE follower_id = $1 AND status = 'active'", [meId])).rows,
+    ...(await pool().query('SELECT friend_id AS id FROM friends WHERE owner_id = $1', [meId])).rows].map((x) => x.id));
+  for (const u of r.rows) u.fol = close.has(u.id) ? 1 : 0, u.fr = 0;
   return r.rows.sort((a, b) => (b.fol + b.fr) - (a.fol + a.fr) || a.username.length - b.username.length).slice(0, 6).map(card);
 }
 
@@ -78,10 +77,9 @@ async function followState(meId, otherId) {
   return { follow: mine ? (mine.status === 'active' ? 'following' : 'requested') : 'none', followsMe: !!theirs && theirs.status === 'active', theyRequested: !!theirs && theirs.status === 'pending' };
 }
 async function counts(userId) {
-  const r = await pool().query(
-    `SELECT (SELECT count(*)::int FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = $1 AND f.status = 'active' AND NOT u.is_banned) AS followers,
-            (SELECT count(*)::int FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = $1 AND f.status = 'active' AND NOT u.is_banned) AS following`, [userId]);
-  return r.rows[0];
+  const q = (mine, other) => pool().query(`SELECT count(*)::int AS n FROM follows f JOIN users u ON u.id = f.${other} WHERE f.${mine} = $1 AND f.status = 'active' AND NOT u.is_banned`, [userId]);
+  const [a, b] = await Promise.all([q('followee_id', 'follower_id'), q('follower_id', 'followee_id')]);
+  return { followers: a.rows[0].n, following: b.rows[0].n };
 }
 async function follow(meId, username) {
   const t = await findUser(username);

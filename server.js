@@ -1331,7 +1331,8 @@ wss.on('connection', async (ws, req) => {
 // keep-alive pings so proxies don't drop idle sockets
 setInterval(() => wss.clients.forEach((ws) => ws.readyState === 1 && ws.ping()), 25000);
 
-db.init().then(() => push.init()).catch((e) => console.error('DB init failed:', e.message));
+db.init().catch((e) => console.error('DB init failed:', e.message))
+  .then(() => push.init()).catch((e) => console.error('Web Push setup failed:', e.message));
 server.listen(port, () => {
   console.log(`Server running at http://localhost:${port}`);
   // Load the offline geo database in the background so the first login doesn't pause for it.
