@@ -71,7 +71,22 @@ function POC_setAvatar(el, p) {
     }
     renderFriends();
     if (p.isMe) loadRequests();
+    renderInvite();
     renderClips();
+  }
+
+  // Own page only: invite link + referral stats (the API sends them only to the owner).
+  function renderInvite() {
+    let sec = $('p-invite');
+    if (!profile.isMe || !profile.referral || !POC.inviteHtml) { sec?.classList.add('hidden'); return; }
+    if (!sec) {
+      sec = document.createElement('section');
+      sec.id = 'p-invite'; sec.className = 'mt-6 rounded-3xl border border-indigo-400/40 bg-dark-800 p-6';
+      $('p-friends').insertAdjacentElement('beforebegin', sec);
+    }
+    sec.classList.remove('hidden');
+    sec.innerHTML = POC.inviteHtml(profile.referral);
+    POC.bindInvite(sec);
   }
 
   function renderClips() {

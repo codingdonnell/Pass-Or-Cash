@@ -11,6 +11,48 @@ window.POC = window.POC || {};
   let mode = 'signup';
   POC.accounts = false;
   POC.me = null;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ---------- Referrals ----------
+  // ?ref=username on any page is remembered so it survives browsing to the signup form.
+  const REF_KEY = 'poc_ref';
+  try {
+    const ref = new URLSearchParams(location.search).get('ref');
+    if (ref && /^\$?[a-zA-Z0-9_]{3,20}$/.test(ref.trim())) localStorage.setItem(REF_KEY, ref.trim().replace(/^\$/, ''));
+  } catch { /* storage off */ }
+  const savedRef = () => { try { return localStorage.getItem(REF_KEY) || ''; } catch { return ''; } };
+  // "Who referred you?" field, added to every page's signup form.
+  function refInput() {
+    let el = $('auth-ref');
+    if (!el && $('auth-form')) {
+      const wrap = document.createElement('div');
+      wrap.id = 'auth-ref-row';
+      wrap.innerHTML = '<label for="auth-ref" class="block text-xs text-slate-400 mb-1">Who referred you? <span class="text-slate-500">(optional, their $username)</span></label>';
+      el = document.createElement('input');
+      el.id = 'auth-ref'; el.autocomplete = 'off'; el.maxLength = 21;
+      el.placeholder = '$username';
+      el.className = 'w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2';
+      wrap.appendChild(el);
+      ($('auth-email') || $('auth-pass')).insertAdjacentElement('afterend', wrap);
+    }
+    return el;
+  }
+  // Invite friends block (wallet, settings, own page). r = /api/me referral stats.
+  POC.inviteHtml = (r) => {
+    if (!r) return '';
+    const bonus = r.bonus || 50;
+    return `<div class="poc-invite space-y-2">
+      <p class="font-semibold">Invite friends <span class="text-xs font-normal text-slate-400">(you both get ${bonus} tokens when they join)</span></p>
+      <p class="text-sm text-slate-400">Share your link. When a friend signs up with it (or types $${esc(r.username || POC.me?.username || '')} as who referred them) and becomes a member, you each get ${bonus} spendable tokens for tipping. Referral tokens can't be cashed out. Up to ${r.monthlyCap || 20} referral bonuses a month.</p>
+      <div class="flex gap-2"><input readonly value="${esc(r.link)}" aria-label="Your invite link" class="poc-invite-link flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm"><button type="button" class="poc-invite-copy px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg whitespace-nowrap">Copy</button></div>
+      <p class="text-sm"><span class="font-semibold">${r.joined}</span> friend${r.joined === 1 ? '' : 's'} joined · <span class="font-semibold text-emerald-400">${r.tokens}</span> tokens earned from referrals${r.pending ? ` · ${r.pending} signed up, not joined yet` : ''}</p>
+    </div>`;
+  };
+  POC.bindInvite = (root) => root?.querySelectorAll('.poc-invite-copy').forEach((b) => b.addEventListener('click', async () => {
+    const inp = b.parentElement.querySelector('.poc-invite-link');
+    try { await navigator.clipboard.writeText(inp.value); } catch { inp.select(); document.execCommand?.('copy'); }
+    b.textContent = 'Copied!'; setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+  }));
 
   const fmt = (n) => { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); };
   POC.fmtTokens = POC.fmtTokens || fmt;
@@ -26,6 +68,8 @@ window.POC = window.POC || {};
     $('auth-adult-row').classList.toggle('hidden', m !== 'signup');
     $('auth-bonus').classList.toggle('hidden', m !== 'signup');
     $('auth-email')?.classList.toggle('hidden', m !== 'signup');
+    const ri = refInput();
+    if (ri) { $('auth-ref-row').classList.toggle('hidden', m !== 'signup'); if (m === 'signup' && !ri.value) ri.value = savedRef(); }
     $('auth-forgot-row')?.classList.toggle('hidden', m !== 'login');
     $('auth-pass').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
     hide('auth-error');
@@ -64,17 +108,101 @@ window.POC = window.POC || {};
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 10 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Cash-out request', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
-      const who = h.other ? (h.direction === 'in' ? 'from $' : 'to $') + h.other : '';
+      const who = h.kind === 'referral_bonus' ? (h.ref ? `· $${h.ref} joined` : '')
+        : h.kind === 'referral_welcome' ? (h.ref ? `· referred by $${h.ref}` : '')
+        : h.other ? (h.direction === 'in' ? 'from $' : 'to $') + h.other : '';
       const color = h.direction === 'in' ? 'text-emerald-400' : 'text-slate-300';
-      return `<li class="flex justify-between border-b border-dark-700 py-1"><span>${labels[h.kind] || h.kind} ${who}</span><span class="${color}">${sign}${fmt(h.amount)}</span></li>`;
+      return `<li class="flex justify-between border-b border-dark-700 py-1"><span>${esc(labels[h.kind] || h.kind)} ${esc(who)}</span><span class="${color}">${sign}${fmt(h.amount)}</span></li>`;
     }).join('') || '<li class="text-slate-500">No activity yet.</li>';
+    // Invite friends, just above Activity.
+    let inv = $('w-invite');
+    const hist = $('w-history');
+    if (!inv && hist) {
+      inv = document.createElement('div'); inv.id = 'w-invite';
+      hist.parentElement.insertAdjacentElement('beforebegin', inv);
+    }
+    if (inv) { inv.innerHTML = POC.inviteHtml(POC.me.referral); POC.bindInvite(inv); }
   }
+
+  // ---------- Phone menu (below 768px the header nav and account buttons fold into a hamburger) ----------
+  function setupMobileMenu() {
+    const header = document.querySelector('header');
+    const nav = header?.querySelector('nav');
+    const area = $('account-area');
+    if (!header || !nav || !area || $('menu-btn')) return;
+    const st = document.createElement('style');
+    st.textContent = `@media (max-width: 767.98px) { #account-area { display: none !important; } }
+      @media (min-width: 768px) { #menu-btn, #mobile-menu { display: none !important; } }
+      #mobile-menu[hidden] { display: none !important; }
+      #mobile-menu { animation: pocMenuIn .16s ease-out; background: linear-gradient(145deg, #3e254e, #22183a) !important; }
+      @keyframes pocMenuIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }`;
+    document.head.appendChild(st);
+    const btn = document.createElement('button');
+    btn.id = 'menu-btn'; btn.type = 'button';
+    btn.className = 'relative ml-auto w-11 h-11 grid place-items-center rounded-lg bg-dark-700 hover:bg-dark-600';
+    btn.setAttribute('aria-label', 'Menu'); btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'mobile-menu');
+    btn.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span id="menu-dot" class="hidden absolute -top-1 -right-1 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-rose-500 text-white text-[10px] leading-[1.1rem] text-center"></span>`;
+    area.insertAdjacentElement('afterend', btn);
+    const panel = document.createElement('div');
+    panel.id = 'mobile-menu'; panel.hidden = true;
+    panel.setAttribute('role', 'navigation'); panel.setAttribute('aria-label', 'Menu');
+    panel.className = 'fixed left-0 right-0 top-16 z-50 max-h-[calc(100vh-4rem)] overflow-y-auto border-b border-dark-700 bg-dark-800 shadow-2xl px-4 py-3';
+    header.insertAdjacentElement('afterend', panel);
+    const open = () => {
+      POC.renderMobileMenu(); panel.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      panel.querySelector('a,button')?.focus();
+    };
+    const close = (focusBtn) => {
+      if (panel.hidden) return;
+      panel.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      if (focusBtn) btn.focus();
+    };
+    POC.closeMobileMenu = close;
+    btn.addEventListener('click', (e) => { e.stopPropagation(); panel.hidden ? open() : close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) close(true); });
+    document.addEventListener('click', (e) => { if (!panel.hidden && !panel.contains(e.target) && !btn.contains(e.target)) close(); });
+    panel.addEventListener('click', (e) => { if (e.target.closest('a,button')) close(); });
+    window.addEventListener('resize', () => { if (window.innerWidth >= 768) close(); });
+    POC.renderMobileMenu();
+  }
+  const badge = (n) => (n ? `<span class="ml-2 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white">${n}</span>` : '');
+  const item = 'flex items-center w-full text-left px-3 py-3 rounded-lg hover:bg-dark-700 text-base';
+  POC.renderMobileMenu = () => {
+    const panel = $('mobile-menu'), nav = document.querySelector('header nav');
+    if (!panel || !nav) return;
+    const me = POC.me;
+    const links = [...nav.querySelectorAll('a')].map((a) => {
+      const cur = a.classList.contains('text-white'); // the page you're on
+      return `<a href="${esc(a.getAttribute('href'))}" class="${item}${cur ? ' text-white font-semibold' : ' text-slate-300'}"${cur ? ' aria-current="page"' : ''}>${esc(a.textContent)}</a>`;
+    }).join('');
+    const extra = POC.mobileMenuExtra ? POC.mobileMenuExtra(me) : '';
+    const acct = me
+      ? `<button type="button" data-mm="wallet" class="${item} bg-emerald-700/40 font-semibold">Wallet · ${esc(fmt(me.tokens))} tokens</button>
+         <a href="/u/${encodeURIComponent(me.username)}" class="${item}">My page <span class="ml-1 text-slate-400 text-sm">$${esc(me.username)}</span>${badge(me.friendRequests || 0)}</a>
+         ${extra}
+         <button type="button" data-mm="settings" class="${item}">Settings</button>
+         <button type="button" data-mm="logout" class="${item} text-slate-400">Log out</button>`
+      : (POC.accounts ? `<button type="button" data-mm="login" class="${item}">Log in</button>
+         <button type="button" data-mm="signup" class="${item} bg-indigo-600 hover:bg-indigo-500 text-white font-semibold justify-center mt-1">Sign up / Join</button>` : '');
+    panel.innerHTML = `<div class="max-w-7xl mx-auto"><div class="grid">${links}</div>${acct ? `<div class="grid border-t border-dark-700 mt-2 pt-2">${acct}</div>` : ''}</div>`;
+    const act = { wallet: () => $('wallet-btn')?.click(), settings: () => POC.openSettings?.(), logout: () => $('logout-btn')?.click(),
+      login: () => POC.openAuth('login'), signup: () => POC.openAuth('signup') };
+    panel.querySelectorAll('[data-mm]').forEach((b) => b.addEventListener('click', () => act[b.dataset.mm]?.()));
+    const dot = $('menu-dot');
+    if (dot) {
+      const n = (me?.friendRequests || 0) + (me?.unreadMessages || 0);
+      dot.textContent = n > 99 ? '99+' : n; dot.classList.toggle('hidden', !n);
+      $('menu-btn')?.setAttribute('aria-label', n ? `Menu, ${n} new` : 'Menu');
+    }
+  };
+  setupMobileMenu();
+
   POC.refresh = async () => {
     try { POC.me = await api('/api/me'); } catch { POC.me = null; }
-    renderHeader(); renderWallet();
+    renderHeader(); renderWallet(); POC.renderMobileMenu?.();
   };
   function msg(text, ok) {
     const el = $('wallet-msg');
@@ -90,10 +218,11 @@ window.POC = window.POC || {};
     try {
       const password = $('auth-pass').value, email = ($('auth-email')?.value || '').trim();
       await api(mode === 'signup' ? '/api/signup' : '/api/login', {
-        username: $('auth-user').value, password, adult: $('auth-adult').checked, ...(mode === 'signup' ? { email } : {})
+        username: $('auth-user').value, password, adult: $('auth-adult').checked,
+        ...(mode === 'signup' ? { email, referrer: ($('auth-ref')?.value || '').trim() } : {})
       });
       const wasSignup = mode === 'signup';
-      if (wasSignup) localStorage.setItem('poc_age_ok', '1');
+      if (wasSignup) { localStorage.setItem('poc_age_ok', '1'); try { localStorage.removeItem(REF_KEY); } catch {} if ($('auth-ref')) $('auth-ref').value = ''; }
       hide('auth-modal'); $('auth-pass').value = ''; if ($('auth-email')) $('auth-email').value = '';
       await POC.refresh();
       if (wasSignup && !email) POC.offerRecovery?.(password); // no email: offer one-time recovery codes
@@ -124,10 +253,10 @@ window.POC = window.POC || {};
     try { const r = await api('/api/daily', {}); msg(`+${r.added} tokens added.`, true); await POC.refresh(); }
     catch (err) { msg(err.message, false); }
   });
-  $('logout-btn').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); POC.me = null; hide('wallet-modal'); renderHeader(); });
+  $('logout-btn').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); POC.me = null; hide('wallet-modal'); renderHeader(); POC.renderMobileMenu?.(); });
 
   (async () => {
     try { POC.accounts = (await api('/api/config')).accounts; } catch { POC.accounts = false; }
-    if (POC.accounts) await POC.refresh(); else renderHeader();
+    if (POC.accounts) await POC.refresh(); else { renderHeader(); POC.renderMobileMenu?.(); }
   })();
 })();

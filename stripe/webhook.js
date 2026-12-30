@@ -2,6 +2,16 @@
 const express = require('express');
 const store = require('./store');
 const mailer = require('../mailer');
+const referrals = require('../referrals');
+
+// Tell the referrer their friend joined (only when they actually got the bonus).
+function notifyReferral(ref, notifyUser) {
+  console.log(JSON.stringify({ event: 'referral-credited', referrerId: ref.referrerId, referrerPaid: ref.referrerPaid, reason: ref.reason }));
+  if (!ref.referrerPaid || !notifyUser) return;
+  notifyUser(ref.referrerId, { type: 'tokens-received' });
+  notifyUser(ref.referrerId, { type: 'referral-joined', username: ref.newName, bonus: referrals.REFERRAL_BONUS,
+    text: `$${ref.newName} joined with your referral — +${referrals.REFERRAL_BONUS} tokens` });
+}
 
 async function handleEvent(event, { db, notifyUser, stripe }) {
   const obj = event.data.object;
@@ -22,10 +32,12 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
       const r = await store.recordPayment({ sessionId: obj.id, userId, kind, amountCents: obj.amount_total || 0, tokens,
         customerId: idOf(obj.customer), subscriptionId: idOf(obj.subscription) });
       if (r.credited) notifyUser?.(userId, { type: 'tokens-received' });
+      if (r.credited && r.referral) notifyReferral(r.referral, notifyUser);
       if (r.credited && kind === 'join') {
         // Welcome email for every new member; never blocks or fails the webhook.
+        const referralTokens = r.referral ? referrals.REFERRAL_BONUS : 0;
         db.pool.query('SELECT username, email FROM users WHERE id = $1', [userId])
-          .then(({ rows }) => rows[0]?.email ? mailer.sendWelcome(rows[0].email, rows[0].username) : null)
+          .then(({ rows }) => rows[0]?.email ? mailer.sendWelcome(rows[0].email, rows[0].username, { referralTokens }) : null)
           .then((m) => console.log(JSON.stringify({ event: 'welcome-email', userId, sent: !!m?.sent })))
           .catch((e) => console.error('welcome email failed:', e.message));
       }
@@ -65,4 +77,4 @@ function mount(app, deps) {
   });
 }
 
-module.exports = { mount, handleEvent };
+module.exports = { mount, handleEvent, notifyReferral };

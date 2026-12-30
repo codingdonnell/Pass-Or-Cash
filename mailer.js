@@ -36,13 +36,14 @@ async function sendPasswordReset(to, username, link) {
 const REPLY_TO = process.env.MAIL_REPLY_TO || 'codingdonnell@gmail.com';
 
 // Sent once to each new member after their $20 join payment is credited.
-async function sendWelcome(to, username) {
+async function sendWelcome(to, username, { referralTokens = 0 } = {}) {
   const name = username || 'there';
+  const extra = referralTokens > 0 ? ` Because a friend referred you, you also got +${referralTokens} referral tokens.` : '';
   return send({
     to, replyTo: REPLY_TO,
     subject: 'Welcome to Pass or Cash!',
-    text: `Hi ${name},\n\nThank you for joining Pass or Cash.\n\nYour membership is active and your 50 join tokens are in your wallet. A few things to try:\n• Claim your free daily bonus tokens each day\n• Check today's challenges at passorcash.com/challenges for extra tokens\n• Post to your profile and get likes from other players\n\nIf anything looks off or you have ideas, just reply to this email. I read every one.\n\nWelcome aboard,\nDonnell\nAncient Intelligenz LLC\n`,
-    html: `<p>Hi ${esc(name)},</p><p>Thank you for joining Pass or Cash.</p><p>Your membership is active and your 50 join tokens are in your wallet. A few things to try:</p><ul><li>Claim your free daily bonus tokens each day</li><li>Check today's challenges at <a href="https://passorcash.com/challenges">passorcash.com/challenges</a> for extra tokens</li><li>Post to your profile and get likes from other players</li></ul><p>If anything looks off or you have ideas, just reply to this email. I read every one.</p><p>Welcome aboard,<br>Donnell<br>Ancient Intelligenz LLC</p>`
+    text: `Hi ${name},\n\nThank you for joining Pass or Cash.\n\nYour membership is active and your 50 join tokens are in your wallet.${extra} A few things to try:\n• Claim your free daily bonus tokens each day\n• Check today's challenges at passorcash.com/challenges for extra tokens\n• Post to your profile and get likes from other players\n\nIf anything looks off or you have ideas, just reply to this email. I read every one.\n\nWelcome aboard,\nDonnell\nAncient Intelligenz LLC\n`,
+    html: `<p>Hi ${esc(name)},</p><p>Thank you for joining Pass or Cash.</p><p>Your membership is active and your 50 join tokens are in your wallet.${esc(extra)} A few things to try:</p><ul><li>Claim your free daily bonus tokens each day</li><li>Check today's challenges at <a href="https://passorcash.com/challenges">passorcash.com/challenges</a> for extra tokens</li><li>Post to your profile and get likes from other players</li></ul><p>If anything looks off or you have ideas, just reply to this email. I read every one.</p><p>Welcome aboard,<br>Donnell<br>Ancient Intelligenz LLC</p>`
   });
 }
 

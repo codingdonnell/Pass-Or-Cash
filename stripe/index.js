@@ -31,4 +31,4 @@ function mountCheckout(app, deps) {
 }
 
 module.exports = { enabled, client, PUBLIC_URL, PRICES, config, mount, mountCheckout,
-  store: require('./store') };
+  store: require('./store'), notifyReferral: (...a) => require('./webhook').notifyReferral(...a) };

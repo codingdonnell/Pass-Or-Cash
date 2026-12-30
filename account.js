@@ -84,6 +84,7 @@ window.POC = window.POC || {};
         <input id="st-codes-pw" type="password" autocomplete="current-password" placeholder="Current password" class="${input}" required>
         <button class="${btn}">${me.recoveryCodesLeft ? 'Make new codes' : 'Get recovery codes'}</button><p id="st-codes-msg" class="text-sm"></p>
       </form>
+      <div id="st-invite" class="border-t border-dark-700 pt-4">${POC.inviteHtml ? POC.inviteHtml(me.referral) : ''}</div>
       <div class="space-y-2 border-t border-dark-700 pt-4">
         <p class="font-semibold">Friends <span class="text-xs font-normal text-slate-400">(friends see each other's 🔒 locked posts; your friends list shows on your page)</span></p>
         <form id="st-fr-form" class="flex gap-2"><input id="st-fr-name" placeholder="$username" class="${input}" required><button class="px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg whitespace-nowrap">Send request</button></form>
@@ -93,6 +94,8 @@ window.POC = window.POC || {};
         <ul id="st-fr-list" class="space-y-1 text-sm max-h-48 overflow-y-auto"><li class="text-slate-500">Loading...</li></ul>
         <div id="st-fr-oneway-box" class="hidden"><p class="text-sm font-semibold text-slate-400">Can also see your locked posts <span class="text-xs font-normal">(added before friend requests existed)</span></p><ul id="st-fr-oneway" class="space-y-1 text-sm mt-1"></ul></div>
       </div>`);
+    POC.bindInvite?.(m.querySelector('#st-invite'));
+    if (!me.referral) m.querySelector('#st-invite').classList.add('hidden');
     const frList = m.querySelector('#st-fr-list'), frMsg = m.querySelector('#st-fr-msg');
     const who = (f) => `<a href="/u/${encodeURIComponent(f.username)}" class="hover:underline">${f.avatarUrl ? `<img src="${esc(f.avatarUrl)}" alt="" class="inline-block w-5 h-5 rounded-full object-cover align-middle">` : esc(f.avatar)} $${esc(f.username)}</a>`;
     const li = (f, btns) => `<li class="flex items-center justify-between gap-2 bg-dark-900 rounded-lg px-3 py-1.5">${who(f)}<span class="flex gap-3">${btns}</span></li>`;

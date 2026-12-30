@@ -24,6 +24,17 @@ window.POC = window.POC || {};
   }
   POC.showRoomInvite = inviteToast;
 
+  // "$newuser joined with your referral — +50 tokens"
+  function referralToast(msg) {
+    const el = document.createElement('div');
+    el.className = 'fixed left-1/2 -translate-x-1/2 top-20 z-[120] max-w-[92vw] w-96 rounded-2xl border border-emerald-300/40 bg-dark-800 shadow-2xl p-4 text-sm';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<p class="font-semibold">🎉 $${esc(msg.username)} joined with your referral — <span class="text-emerald-400">+${esc(msg.bonus || 50)} tokens</span></p>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 8000);
+  }
+  POC.showReferral = referralToast;
+
   function connect() {
     if (stopped) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -34,6 +45,7 @@ window.POC = window.POC || {};
       if (msg.type === 'login-required') { stopped = true; return; }
       if (msg.type === 'room-invite') { inviteToast(msg); window.dispatchEvent(new CustomEvent('poc:room-invite', { detail: msg })); }
       if (msg.type === 'friend-request' || msg.type === 'tokens-received') POC.refresh?.();
+      if (msg.type === 'referral-joined') { referralToast(msg); POC.refresh?.(); }
     };
     ws.onclose = () => { if (!stopped) { setTimeout(connect, delay); delay = Math.min(delay * 2, 60000); } };
   }

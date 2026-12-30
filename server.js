@@ -10,6 +10,7 @@ const posts = require('./posts');
 const media = require('./media');
 const challenges = require('./challenges');
 const rooms = require('./rooms');
+const referrals = require('./referrals');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -95,11 +96,23 @@ app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
   res.json({ iceServers: [GOOGLE_STUN, ...(await meteredIceServers())] });
 }));
 
-app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS }));
+app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
-  setSession(res, await db.signup(String(req.body.username || '').trim(), String(req.body.password || ''), req.body.email));
-  res.json({ ok: true });
+  const username = String(req.body.username || '').trim();
+  // Optional "Who referred you?": checked before the account is made, so a typo never creates a half-referred account.
+  const referredBy = await referrals.resolveReferrer(req.body.referrer, username);
+  const r = await db.signupFull(username, String(req.body.password || ''), req.body.email, referredBy);
+  setSession(res, r.token);
+  let referral = null;
+  // Payments off: there is no join payment to wait for, so the referral pays out at signup.
+  if (referredBy && !stripePay.enabled) {
+    try {
+      referral = await referrals.creditReferralNow(r.userId);
+      if (referral) stripePay.notifyReferral(referral, notifyUser);
+    } catch (e) { console.error('referral credit failed:', e.message); }
+  }
+  res.json({ ok: true, referred: !!referredBy, referralTokens: referral ? referrals.REFERRAL_BONUS : 0 });
 }));
 app.post('/api/login', needDb, wrap(async (req, res) => {
   setSession(res, await db.login(String(req.body.username || '').trim(), String(req.body.password || '')));
@@ -117,7 +130,8 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
   // tokens = total spendable balance (may end in .5); rewardTokens are spendable but never cash-out eligible.
   res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
-    email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id) }); // private: only ever sent to the account owner
+    email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
+    referral: await referrals.stats(id, username) }); // private: only ever sent to the account owner
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
@@ -207,6 +221,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
     friendState: me && !isMe ? await posts.friendState(me.id, p.id) : 'none',
     friends: await posts.listFriends(p.id),
     friendRequests: isMe ? await posts.incomingRequestCount(p.id) : undefined,
+    referral: isMe ? await referrals.stats(p.id, p.username) : undefined, // private: only on your own page
     posts: await posts.listForProfile(p.id, me ? me.id : null)
   });
 }));

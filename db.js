@@ -222,6 +222,16 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       PRIMARY KEY (blocker_id, blocked_id)
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by INTEGER;
+    ALTER TABLE ledger ADD COLUMN IF NOT EXISTS ref_user INTEGER;
+    CREATE TABLE IF NOT EXISTS referral_rewards (
+      new_user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      referrer_id INTEGER NOT NULL,
+      referrer_paid BOOLEAN NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS referral_rewards_referrer_idx ON referral_rewards (referrer_id, created_at);
+    CREATE INDEX IF NOT EXISTS users_referred_by_idx ON users (referred_by);
   `);
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
@@ -275,7 +285,12 @@ function checkPassword(pw, stored) {
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 
-async function signup(username, password, email) {
+// referredBy: a user id already checked by referrals.resolveReferrer (or null). Set once, here, never changed.
+// Returns the session token; signupFull also returns the new user's id.
+async function signup(username, password, email, referredBy) {
+  return (await signupFull(username, password, email, referredBy)).token;
+}
+async function signupFull(username, password, email, referredBy) {
   if (!USERNAME_RE.test(username || '')) throw new Error('Username must be 3-20 letters, numbers or _.');
   checkNewPassword(password);
   email = normalizeEmail(email);
@@ -283,12 +298,12 @@ async function signup(username, password, email) {
   try {
     await client.query('BEGIN');
     const r = await client.query(
-      'INSERT INTO users (username, password_hash, tokens, email) VALUES ($1, $2, 0, $3) RETURNING id',
-      [username, hashPassword(password), email]
+      'INSERT INTO users (username, password_hash, tokens, email, referred_by) VALUES ($1, $2, 0, $3, $4) RETURNING id',
+      [username, hashPassword(password), email, referredBy || null]
     );
     const id = r.rows[0].id;
     await client.query('COMMIT');
-    return createSession(id);
+    return { token: await createSession(id), userId: id };
   } catch (e) {
     await client.query('ROLLBACK');
     if (e.code === '23505') throw new Error(/email/.test(e.constraint || e.detail || e.message || '') ? 'That email is already in use.' : 'That username is taken.');
@@ -325,13 +340,14 @@ async function userFromToken(token) {
 async function history(userId) {
   const r = await pool.query(
     `SELECT l.kind, l.amount, l.fee, l.net, l.halves, l.created_at,
-            fu.username AS from_name, tu.username AS to_name, l.from_user, l.to_user
-     FROM ledger l LEFT JOIN users fu ON fu.id = l.from_user LEFT JOIN users tu ON tu.id = l.to_user
+            fu.username AS from_name, tu.username AS to_name, ru.username AS ref_name, l.from_user, l.to_user
+     FROM ledger l LEFT JOIN users fu ON fu.id = l.from_user LEFT JOIN users tu ON tu.id = l.to_user LEFT JOIN users ru ON ru.id = l.ref_user
      WHERE l.from_user = $1 OR l.to_user = $1 ORDER BY l.id DESC LIMIT 25`, [userId]);
   return r.rows.map((x) => ({
     kind: x.kind, created_at: x.created_at,
     direction: x.from_user === userId ? 'out' : 'in',
     other: x.from_user === userId ? x.to_name : x.from_name,
+    ref: x.ref_name || undefined, // referral rows: the friend who joined (bonus) or who referred you (welcome)
     amount: x.halves != null ? x.halves / 2 : (x.from_user === userId ? x.amount : x.net), fee: x.fee
   }));
 }
@@ -627,7 +643,7 @@ async function logReport(reporter, reported, reason) {
   await pool.query('INSERT INTO reports (reporter, reported, reason) VALUES ($1, $2, $3)', [reporter, reported, reason]);
 }
 
-module.exports = { enabled, pool, init, grandfatherMembers,
+module.exports = { enabled, pool, init, grandfatherMembers, signupFull,
   changePassword, verifyPassword, setEmail, createPasswordReset, resetPasswordWithToken, generateRecoveryCodes,
   recoveryCodesLeft, resetPasswordWithRecoveryCode, RESET_TTL_MINUTES, RESETS_PER_HOUR, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
   requestCashout, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, avatarUrl, setAvatarPhoto, clearAvatarPhoto, getAvatarPhoto, AVATAR_PHOTO_MAX, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

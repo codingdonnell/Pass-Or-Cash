@@ -1,5 +1,6 @@
 // Database work for Stripe payments: idempotent crediting, membership status, pack limits.
 const db = require('../db');
+const referrals = require('../referrals');
 
 const ALLOWED_STATUS = new Set(['active', 'past_due', 'unpaid', 'canceled', 'none']);
 
@@ -26,8 +27,11 @@ async function recordPayment({ sessionId, userId, kind, amountCents, tokens, cus
          stripe_subscription_id = COALESCE($2, stripe_subscription_id) WHERE id = $3`,
         [customerId || null, subscriptionId || null, userId]);
     }
+    // Referral reward (50 + 50) rides in this same transaction: a replayed event never reaches here,
+    // and referral_rewards is keyed by the new player, so it can only ever be paid once.
+    const referral = kind === 'join' ? await referrals.creditReferral(client, userId) : null;
     await client.query('COMMIT');
-    return { credited: true };
+    return { credited: true, referral };
   } catch (e) {
     await client.query('ROLLBACK');
     if (e.code === '23505') return { credited: false };
