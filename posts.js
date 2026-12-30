@@ -826,6 +826,15 @@ async function listForProfile(ownerId, viewerId, { admin = false } = {}) {
 // Wave 1: per-viewer flags on shaped posts (saved 🔖, reposted ↻).
 async function decorate(viewerId, list) {
   const ids = list.filter((p) => !p.locked || p.payLocked).map((p) => p.id);
+  // Follow state for the Follow button next to each author (none | following | requested).
+  const authors = [...new Set(list.filter((p) => !p.mine).map((p) => p.author.username.toLowerCase()))];
+  let fol = new Map();
+  if (viewerId && authors.length) {
+    const r = await pool().query(`SELECT lower(u.username) AS n, f.status FROM follows f JOIN users u ON u.id = f.followee_id
+      WHERE f.follower_id = $1 AND lower(u.username) IN (${authors.map((_, i) => '$' + (i + 2)).join(',')})`, [viewerId, ...authors]);
+    fol = new Map(r.rows.map((x) => [x.n, x.status === 'active' ? 'following' : 'requested']));
+  }
+  for (const p of list) if (!p.mine) p.author.follow = fol.get(p.author.username.toLowerCase()) || 'none';
   if (!viewerId || !ids.length) return list;
   const ph = ids.map((_, i) => '$' + (i + 2)).join(',');
   const [sv, rp] = await Promise.all([

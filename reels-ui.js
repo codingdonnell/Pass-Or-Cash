@@ -45,9 +45,13 @@
       ${media}<div class="reel-shade"></div>
       <div class="reel-side">
         <a href="/u/${encodeURIComponent(a.username)}" class="reel-av" title="$${esc(a.username)}" aria-label="Open $${esc(a.username)}'s page"><span>${avatar(a)}</span></a>
+        ${!p.mine && a.follow !== undefined && a.follow !== 'following' ? `<button type="button" class="soc-follow -mt-3 relative z-[2]" data-follow="${esc(a.username)}" data-state="${a.follow || 'none'}">${a.follow === 'requested' ? 'Requested' : 'Follow'}</button>` : ''}
         ${reactable || (p.mine && p.visibility === 'public' && !p.paid) ? `
         <button type="button" class="reel-btn" data-react="like" aria-pressed="${p.myReaction === 'like'}" ${p.canReact ? '' : 'disabled'} aria-label="Like"><span class="ic">👍</span><span data-n="likes" data-v="${p.likes || 0}">${fmt(p.likes)}</span></button>
         <button type="button" class="reel-btn dis" data-react="dislike" aria-pressed="${p.myReaction === 'dislike'}" ${p.canReact ? '' : 'disabled'} aria-label="Dislike"><span class="ic">👎</span><span data-n="dislikes" data-v="${p.dislikes || 0}">${fmt(p.dislikes)}</span></button>` : ''}
+        ${p.locked ? '' : `<button type="button" class="reel-btn" data-cmt aria-label="Comments"><span class="ic">💬</span><span data-n="comments" data-v="${p.commentCount || 0}">${p.commentsOff ? 'Off' : fmt(p.commentCount)}</span></button>`}
+        ${p.canRepost || p.reposted ? `<button type="button" class="reel-btn" data-repost aria-pressed="${!!p.reposted}" aria-label="Repost"><span class="ic">↻</span><span data-n="reposts">${fmt(p.repostCount)}</span></button>` : ''}
+        ${p.locked && !p.payLocked ? '' : `<button type="button" class="reel-btn" data-save aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Saved' : 'Save'}"><span class="ic">🔖</span><span class="lbl">${p.saved ? 'Saved' : 'Save'}</span></button>`}
         <button type="button" class="reel-btn" data-share aria-label="Share"><span class="ic">↗</span><span>Share</span></button>
         ${p.mine ? '' : `<button type="button" class="reel-btn" data-tip aria-label="Send tokens to $${esc(a.username)}"><span class="ic">🪙</span><span>Tip</span></button>`}
         ${p.mine || p.locked ? '' : '<button type="button" class="reel-btn" data-rep aria-label="Report"><span class="ic">⚑</span><span>Report</span></button>'}
@@ -55,7 +59,7 @@
       </div>
       <div class="reel-info space-y-1">
         <div class="flex items-center gap-2 flex-wrap"><a href="/u/${encodeURIComponent(a.username)}" class="reel-name hover:underline">$${esc(a.username)}</a>${badge(p)}${p.origin === 'live' ? '<span class="reel-chip">🔴 From live</span>' : ''}</div>
-        ${p.caption ? `<p class="text-sm break-words">${esc(p.caption)}</p>` : ''}
+        ${p.caption ? `<p class="text-sm break-words">${POC.captionHtml ? POC.captionHtml(p.caption) : esc(p.caption)}</p>` : ''}
         ${p.views != null ? `<p class="text-xs text-slate-200">👁 <span data-n="views" data-v="${p.views || 0}">${fmt(p.views)}</span> <span data-l="views">${p.views === 1 ? 'view' : 'views'}</span></p>` : ''}
       </div>
     </section>`;
@@ -169,6 +173,14 @@
       tapT = setTimeout(togglePause, 280);
     });
     s.querySelector('[data-mute]')?.addEventListener('click', toggleMute);
+    // Wave 1: comment sheet, save, repost, follow.
+    s.querySelector('[data-cmt]')?.addEventListener('click', () => openComments(i));
+    s.querySelector('[data-save]')?.addEventListener('click', (e) => POC.toggleSave?.(p(), e.currentTarget));
+    s.querySelector('[data-repost]')?.addEventListener('click', (e) => {
+      const b = e.currentTarget;
+      POC.openRepost?.(p(), () => { b.setAttribute('aria-pressed', String(!!p().reposted)); b.querySelector('[data-n="reposts"]').textContent = fmt(p().repostCount); });
+    });
+    POC.bindFollow?.(s);
     s.querySelectorAll('[data-react]').forEach((b) => b.addEventListener('click', async () => {
       if (needLogin()) return;
       if (POC.isLocked?.('reactions')) { POC.showUpgrade?.('reactions'); return; }
@@ -237,6 +249,11 @@
     });
   }
 
+  function openComments(i, focus) {
+    const x = reels[i]; if (!x || !POC.openComments) return;
+    const el = feed.querySelector(`.reel[data-i="${i}"] [data-n="comments"]`);
+    POC.openComments(x, { focus, onCount: (n) => { if (el && !x.commentsOff) POC.fx?.count(el, n, fmt); } });
+  }
   async function loadMore() {
     if (loading || done) return;
     loading = true;
@@ -287,7 +304,7 @@
   $('r-empty-btn').addEventListener('click', (e) => { if ($('r-empty-btn').getAttribute('href') === '#') newReel(e); });
   $('r-unmute').addEventListener('click', toggleMute);
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest('input,textarea,select') || document.querySelector('.fixed.inset-0:not(.hidden)')) return;
+    if (e.target.closest('input,textarea,select') || document.querySelector('.fixed.inset-0:not(.hidden), .soc-sheet-wrap')) return;
     const h = feed.clientHeight;
     if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); feed.scrollBy({ top: h, behavior: 'smooth' }); }
     else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); feed.scrollBy({ top: -h, behavior: 'smooth' }); }
@@ -302,7 +319,11 @@
     if (startId) { // a shared link: that reel first, then For you
       const r = await fetch(`/api/reels/${startId}`, { cache: 'no-store' });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d.reel) { reels.push(d.reel); append(0); } else toast(d.error || 'That reel is no longer available.');
+      if (r.ok && d.reel) {
+        reels.push(d.reel); append(0);
+        const c = new URLSearchParams(location.search).get('c'); // a comment notification: open the comments on it
+        if (c) { const wait = () => (POC.openComments ? openComments(0, c) : setTimeout(wait, 150)); wait(); }
+      } else toast(d.error || 'That reel is no longer available.');
     }
     loadMore();
   })();

@@ -250,6 +250,12 @@ window.POC = window.POC || {};
     if (isIOS() && !standalone() && location.pathname === '/' && !dismissedRecently()) setTimeout(() => installCard(true), 4000);
   }
 
+  // Wave 1 social (bell, comments, follow, save, repost, @mentions) lives in social-ui.js, loaded on every page.
+  function social() {
+    if (NO_TABBAR.test(location.pathname) || document.getElementById('poc-social-js')) return;
+    const s = document.createElement('script'); s.id = 'poc-social-js'; s.src = '/social-ui.js'; s.defer = true; document.head.appendChild(s);
+  }
+  social();
   function ready() { tabbar(); entrance(); urlMilestones(); pwa(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();

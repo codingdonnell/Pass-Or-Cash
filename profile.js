@@ -33,6 +33,7 @@ function POC_setAvatar(el, p) {
     render();
     $('p-page').classList.remove('hidden');
     if (tabNow === 'reels') showTab('reels');
+    if (tabNow === 'saved') { if (profile.isMe) showTab('saved'); else tabNow = 'posts'; }
     // /u/me?new=reel (the "+ Reel" button on /reels): open the composer on Reel.
     if (profile.isMe && new URLSearchParams(location.search).get('new') === 'reel') {
       $('c-composer').classList.remove('hidden'); setMode('reel'); showTab('reels');
@@ -45,6 +46,9 @@ function POC_setAvatar(el, p) {
       if (target && target.kind === 'reel') showTab('reels');
       const el = document.querySelector(`[data-post="${CSS.escape(pid)}"]`);
       if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('pop-focus'); setTimeout(() => el.classList.remove('pop-focus'), 2600); }
+      // ?p=ID&c=COMMENT (a comment notification): open that post's comments on the comment.
+      const cid = new URLSearchParams(location.search).get('c');
+      if (target && cid) { const go = () => (POC.openComments ? POC.openComments(target, { focus: cid, autofocus: false, onCount: (n) => { const c = el?.querySelector('[data-cc]'); if (c) c.textContent = n; } }) : setTimeout(go, 150)); go(); }
     }
     // /post (the glowing + Post tab, or "Share to Pass or Cash") lands here with ?compose=1: open the composer.
     if (profile.isMe && new URLSearchParams(location.search).get('compose') === '1') {
@@ -108,6 +112,86 @@ function POC_setAvatar(el, p) {
     if (p.isMe) loadRequests();
     renderInvite();
     renderClips();
+    renderSocial();
+  }
+
+  // ----- Wave 1: followers / following, Follow, Block, private accounts, follow requests, Saved -----
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  function renderSocial() {
+    const p = profile;
+    $('p-stats').innerHTML = ['followers', 'following'].map((w) => `<button type="button" class="soc-stat" data-list="${w}"><b>${p[w] || 0}</b><span>${w === 'followers' ? (p.followers === 1 ? 'Follower' : 'Followers') : 'Following'}</span></button>`).join('')
+      + (p.followsMe ? '<span class="self-center text-[11px] font-bold px-2 py-0.5 rounded-full bg-cyan-400/15 text-cyan-200 ml-1">Follows you</span>' : '');
+    $('p-stats').querySelectorAll('[data-list]').forEach((b) => b.addEventListener('click', () => POC.openFollowList?.(p.username, b.dataset.list)));
+    const fb = $('p-follow');
+    fb.classList.toggle('hidden', !!p.isMe || !!p.blocked);
+    fb.textContent = p.follow === 'following' ? 'Following' : p.follow === 'requested' ? 'Requested' : (p.followsMe ? 'Follow back' : 'Follow');
+    fb.classList.toggle('on', p.follow !== 'none');
+    fb.title = p.follow === 'following' ? 'Tap to unfollow' : p.follow === 'requested' ? 'Waiting for approval. Tap to cancel.' : p.privateAccount ? 'Private account: they approve followers' : 'See their posts in your Following feed';
+    const blk = $('p-block');
+    blk.classList.toggle('hidden', !!p.isMe || !window.POC?.me);
+    blk.textContent = p.blocked ? 'Unblock' : 'Block';
+    const ln = $('p-locked-note'), tabs = $('p-tab-posts').closest('section');
+    if (p.blocked) ln.innerHTML = `<div class="text-5xl mb-2">🚫</div><p class="text-xl font-extrabold">You blocked $${esc(p.username)}</p><p class="text-slate-400 text-sm mt-1">You won't see each other's posts, comments or notifications, and neither of you can follow or mention the other.</p><button type="button" class="soc-act mt-4" data-unblock>Unblock</button>`;
+    else if (p.privateLocked) ln.innerHTML = `<div class="text-5xl mb-2">🔐</div><p class="text-xl font-extrabold">This account is private</p><p class="text-slate-400 text-sm mt-1">${p.follow === 'requested' ? 'Your follow request is waiting for approval.' : `Follow $${esc(p.username)} to see their posts and reels.`}</p>`;
+    ln.classList.toggle('hidden', !p.blocked && !p.privateLocked);
+    ln.querySelector('[data-unblock]')?.addEventListener('click', () => blk.click());
+    tabs.classList.toggle('hidden', !!p.blocked || !!p.privateLocked);
+    $('p-tab-saved').classList.toggle('hidden', !p.isMe);
+    $('e-private')?.setAttribute('aria-checked', String(!!p.privateAccount));
+    // Own page: follow requests (private accounts)
+    const fr = p.followRequests || [];
+    $('p-follow-requests').classList.toggle('hidden', !p.isMe || !fr.length);
+    if (p.isMe && fr.length) {
+      $('p-freq-count').textContent = fr.length;
+      $('p-freq-list').innerHTML = fr.map((u) => `<li class="flex items-center justify-between gap-2 bg-dark-900 rounded-xl px-3 py-2">${userLink(u)}<span class="flex gap-2 shrink-0">
+        <button type="button" class="soc-send !h-9 !px-4 text-sm" data-fapprove="${esc(u.username)}">Approve</button><button type="button" class="soc-act" data-fdecline="${esc(u.username)}">Decline</button></span></li>`).join('');
+      $('p-freq-list').querySelectorAll('[data-fapprove],[data-fdecline]').forEach((b) => b.addEventListener('click', async () => {
+        const name = b.dataset.fapprove || b.dataset.fdecline;
+        await fetch(`/api/follow-requests/${encodeURIComponent(name)}/${b.dataset.fapprove ? 'approve' : 'decline'}`, { method: 'POST' });
+        await load(true); render();
+      }));
+    }
+  }
+  $('p-follow').addEventListener('click', async () => {
+    if (!window.POC?.me) { POC.openAuth?.('login'); return; }
+    if (!POC.follow) return;
+    const was = profile.follow || 'none';
+    const st = await POC.follow(profile.username, was);
+    if (st !== was) { profile.follow = st; await load(true); render(); if (st === 'following') POC.fx?.coinsAt?.($('p-follow'), 6); }
+  });
+  $('p-block').addEventListener('click', async () => {
+    if (!window.POC?.me) { POC.openAuth?.('login'); return; }
+    const un = profile.blocked;
+    if (!un && !confirm(`Block $${profile.username}? You won't see each other's posts, comments or notifications, follows between you end, and they can't follow, mention or message you.`)) return;
+    const r = await fetch(`/api/users/${encodeURIComponent(profile.username)}/block`, { method: un ? 'DELETE' : 'POST' });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'Could not change the block.'); return; }
+    await load(true); render();
+  });
+  $('e-private')?.addEventListener('click', async (e) => {
+    const t = e.currentTarget, on = t.getAttribute('aria-checked') !== 'true';
+    t.setAttribute('aria-checked', String(on));
+    const r = await fetch('/api/account/private', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ private: on }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { t.setAttribute('aria-checked', String(!on)); alert(d.error || 'Could not change that.'); return; }
+    profile.privateAccount = on;
+    POC.socialToast?.(on ? '🔐 Your account is private. New followers need your OK.' : `🌍 Your account is public${d.approved ? ` · approved ${plural(d.approved, 'waiting request', 'waiting requests')}` : ''}.`);
+    if (!on) { await load(true); render(); }
+  });
+  let saved = null;
+  async function renderSaved() {
+    const grid = $('c-saved');
+    if (!saved) {
+      grid.innerHTML = '<p class="text-slate-400 col-span-full text-center py-8">Loading…</p>';
+      const r = await fetch('/api/saved', { cache: 'no-store' });
+      saved = r.ok ? (await r.json()).posts : [];
+    }
+    const draw = () => {
+      const list = saved.filter((x) => x.saved !== false);
+      grid.innerHTML = list.map((x) => POC.postCard(x, { showAuthor: true })).join('');
+      POC.bindPosts(grid, list, draw);
+      $('c-saved-empty').classList.toggle('hidden', tabNow !== 'saved' || list.length > 0);
+    };
+    draw();
   }
 
   // ----- Links (social, website, custom) -----
@@ -167,25 +251,28 @@ function POC_setAvatar(el, p) {
   }
 
   // Posts and Reels tabs. Reels are posts with kind 'reel'; they open in the full-screen /reels player.
-  let tabNow = location.hash === '#reels' ? 'reels' : 'posts';
+  let tabNow = location.hash === '#reels' ? 'reels' : location.hash === '#saved' ? 'saved' : 'posts';
   function showTab(t) {
     tabNow = t;
-    for (const [k, grid] of [['posts', 'c-grid'], ['reels', 'c-reels']]) {
+    for (const [k, grid] of [['posts', 'c-grid'], ['reels', 'c-reels'], ['saved', 'c-saved']]) {
       const b = $('p-tab-' + k), on = k === t;
       b.setAttribute('aria-selected', String(on));
       b.className = 'px-4 py-2 rounded-xl text-lg font-bold ' + (on ? 'bg-dark-700 text-white' : 'text-slate-400 hover:text-white');
       $(grid).classList.toggle('hidden', !on);
     }
+    if (t !== 'saved') $('c-saved-empty').classList.add('hidden');
     renderClips();
+    if (t === 'saved') { $('c-empty').classList.add('hidden'); $('c-reels-empty').classList.add('hidden'); renderSaved(); }
   }
   $('p-tab-posts').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search); showTab('posts'); });
   $('p-tab-reels').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search + '#reels'); showTab('reels'); });
+  $('p-tab-saved').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search + '#saved'); saved = null; showTab('saved'); });
   function renderClips() {
     const all = profile.posts || [];
     const posts = all.filter((x) => x.kind !== 'reel'), reels = all.filter((x) => x.kind === 'reel');
     $('p-reels-n').textContent = reels.length ? `(${reels.length})` : '';
     const grid = $('c-grid'), rg = $('c-reels');
-    $('c-empty').classList.toggle('hidden', tabNow !== 'posts' || posts.length > 0);
+    $('c-empty').classList.toggle('hidden', tabNow !== 'posts' || posts.length > 0 || !!profile.privateLocked || !!profile.blocked);
     $('c-reels-empty').classList.toggle('hidden', tabNow !== 'reels' || reels.length > 0);
     const reRender = () => { profile.posts = [...posts, ...reels].sort((a, b) => b.id - a.id); renderClips(); };
     grid.innerHTML = posts.map((x) => POC.postCard(x)).join('');

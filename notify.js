@@ -60,6 +60,7 @@ window.POC = window.POC || {};
     ws.onmessage = (e) => {
       let msg; try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.type === 'login-required') { stopped = true; return; }
+      window.dispatchEvent(new CustomEvent('poc:notice', { detail: msg })); // wave 1: the bell (social-ui.js) listens
       if (msg.type === 'room-invite') { inviteToast(msg); window.dispatchEvent(new CustomEvent('poc:room-invite', { detail: msg })); }
       if (msg.type === 'friend-request' || msg.type === 'tokens-received') POC.refresh?.();
       if (msg.type === 'referral-joined') { referralToast(msg); POC.refresh?.(); }

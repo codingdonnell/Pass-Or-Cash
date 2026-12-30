@@ -183,10 +183,12 @@ justify-between">
 <p id="p-headline" class="text-slate-300 font-medium"></p>
 <p id="p-joined" class="text-xs text-slate-500 mt-1"></p>
 <p id="p-friend-note" class="hidden text-xs text-amber-300 mt-1"></p>
+<div id="p-stats" class="flex flex-wrap gap-1 mt-2 -ml-3" aria-label="Followers and following"></div>
 </div>
 <div class="flex flex-wrap gap-2">
 <button id="p-match" class="match-btn px-6 py-3 rounded-xl font-extrabold disabled:opacity-40 disabled:cursor-not-allowed">Match</button>
 <button id="p-send" class="px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Send tokens</button>
+<button id="p-follow" class="hidden soc-follow !px-5 !py-3 !text-sm !rounded-xl">Follow</button>
 <button id="p-friend" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold" title="Friends can see each other's locked posts">Add friend</button>
 <button id="p-friend-decline" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Decline</button>
 <button id="p-edit-toggle" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Edit page</button>
@@ -195,7 +197,15 @@ justify-between">
 </div>
 <p id="p-bio" class="px-6 pb-4 text-slate-300 whitespace-pre-line"></p>
 <div id="p-links" class="hidden px-6 pb-4 flex flex-wrap gap-2" aria-label="Links"></div>
-<div class="px-6 pb-4 -mt-2 text-right"><button id="p-report" class="hidden text-xs text-slate-500 hover:text-amber-300">Report page</button></div>
+<div class="px-6 pb-4 -mt-2 text-right"><button id="p-block" class="hidden text-xs text-slate-500 hover:text-rose-300 mr-4">Block</button><button id="p-report" class="hidden text-xs text-slate-500 hover:text-amber-300">Report page</button></div>
+</section>
+
+<section id="p-locked-note" class="hidden mt-6 rounded-3xl border border-dark-700 bg-dark-800 p-8 text-center"></section>
+
+<section id="p-follow-requests" class="hidden mt-6 rounded-3xl border border-cyan-300/40 bg-dark-800 p-6">
+<h2 class="text-xl font-bold mb-1">Follow requests <span id="p-freq-count" class="ml-1 text-sm px-2 py-0.5 rounded-full bg-rose-500 text-white"></span></h2>
+<p class="text-sm text-slate-400 mb-3">Your account is private. Approve who can see your posts.</p>
+<ul id="p-freq-list" class="space-y-2"></ul>
 </section>
 
 <section id="p-requests" class="hidden mt-6 rounded-3xl border border-amber-400/40 bg-dark-800 p-6">
@@ -227,13 +237,16 @@ justify-between">
 <div><p class="text-sm font-semibold mb-1">Links <span class="font-normal text-slate-400">(optional, up to 10, shown as buttons on your page)</span></p>
 <p class="text-xs text-slate-500 mb-2">Paste a link or type your @handle. https links only. Links must follow the Community Guidelines and can be reported.</p>
 <div id="e-links" class="space-y-2"></div><p id="e-links-msg" class="text-sm text-rose-400 mt-1"></p></div>
+<div class="flex items-start justify-between gap-4 rounded-2xl bg-dark-900/60 border border-dark-700 p-4"><div><p class="text-sm font-semibold">🔐 Private account</p><p class="text-xs text-slate-400 mt-0.5">Only people you approve (and your friends) see your posts, reels and followers. New followers send a request.</p></div>
+<button id="e-private" type="button" class="soc-toggle mt-1" role="switch" aria-checked="false" aria-label="Private account"></button></div>
 <div class="flex items-center gap-3"><button id="e-save" class="match-btn px-6 py-2 rounded-xl font-bold">Save page</button><span id="e-msg" class="text-sm text-emerald-400"></span></div>
 </section>
 
 <section class="mt-8">
 <div class="flex items-center justify-between gap-3 mb-4"><div class="flex gap-2" role="tablist" aria-label="Posts and reels">
 <button id="p-tab-posts" role="tab" aria-selected="true" aria-controls="c-grid" class="px-4 py-2 rounded-xl text-lg font-bold bg-dark-700 text-white">Posts</button>
-<button id="p-tab-reels" role="tab" aria-selected="false" aria-controls="c-reels" class="px-4 py-2 rounded-xl text-lg font-bold text-slate-400 hover:text-white">🎬 Reels <span id="p-reels-n" class="text-sm font-semibold text-slate-400"></span></button></div>
+<button id="p-tab-reels" role="tab" aria-selected="false" aria-controls="c-reels" class="px-4 py-2 rounded-xl text-lg font-bold text-slate-400 hover:text-white">🎬 Reels <span id="p-reels-n" class="text-sm font-semibold text-slate-400"></span></button>
+<button id="p-tab-saved" role="tab" aria-selected="false" aria-controls="c-saved" class="hidden px-4 py-2 rounded-xl text-lg font-bold text-slate-400 hover:text-white">🔖 Saved</button></div>
 <button id="c-new" class="hidden match-btn px-5 py-2 rounded-xl font-bold">+ New post</button></div>
 <div id="c-composer" class="hidden mb-6 rounded-3xl border border-dark-700 bg-dark-800 p-6 space-y-3">
 <div class="flex flex-wrap gap-2"><button id="c-mode-photo" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold">Photo</button><button id="c-mode-video" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">Video</button><button id="c-mode-music" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">🎵 Music</button><button id="c-mode-reel" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">🎬 Reel</button><button id="c-mode-link" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">🔗 Link</button></div>
@@ -319,6 +332,8 @@ justify-between">
 <div id="c-grid" role="tabpanel" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 <div id="c-empty" class="hidden"><div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">📸</div><p class="pop-empty-title">No posts yet.</p><p class="pop-empty-sub">Photos, videos, songs and links show up here.</p></div></div>
 <div id="c-reels" role="tabpanel" class="hidden grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"></div>
+<div id="c-saved" role="tabpanel" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+<div id="c-saved-empty" class="hidden"><div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">🔖</div><p class="pop-empty-title">Nothing saved yet</p><p class="pop-empty-sub">Tap 🔖 Save on any post or reel. Only you can see this list.</p></div></div>
 <div id="c-reels-empty" class="hidden"><div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">🎬</div><p class="pop-empty-title">No reels yet.</p><p class="pop-empty-sub">60-second vertical videos land here and in the Reels feed.</p></div></div>
 </section>
 </div>

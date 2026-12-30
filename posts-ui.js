@@ -118,6 +118,9 @@ window.POC = window.POC || {};
     return `<video src="${p.media}" controls playsinline preload="metadata" class="w-full aspect-[9/12] object-cover bg-black"></video>`;
   }
 
+  // Captions: @mentions link to the player's page (the server only notifies people who can see the post).
+  const captionHtml = (t) => esc(t).replace(/(^|[^A-Za-z0-9_@$.&;])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_])/g, (m, pre, n) => `${pre}<a class="mention" href="/u/${encodeURIComponent(n)}">@${n}</a>`);
+  POC.captionHtml = captionHtml;
   POC.postCard = (p, { showAuthor = false } = {}) => {
     const active = 'bg-indigo-600 text-white', idle = 'bg-dark-700 hover:bg-dark-600';
     const reactions = p.locked || p.paid || p.visibility !== 'public' ? '' : `
@@ -141,11 +144,21 @@ window.POC = window.POC || {};
       ? `<span class="flex gap-3 shrink-0">${p.paid ? `<button data-pause class="text-xs text-emerald-300 hover:text-emerald-200">${p.salesPaused ? 'Resume sales' : 'Pause sales'}</button>` : ''}${p.visibility === 'private' ? '<button data-aud class="text-xs text-sky-300 hover:text-sky-200">Edit people</button>' : ''}${p.visibility === 'key' ? '<button data-chkey class="text-xs text-amber-200 hover:text-amber-100">Change key</button>' : ''}<button data-del class="text-xs text-rose-300 hover:text-rose-200">Delete</button></span>`
       : (p.locked ? '' : `<button data-rep class="text-xs text-slate-500 hover:text-amber-300 shrink-0">Report</button>`);
     const share = p.locked && !p.payLocked ? '' : '<button type="button" data-share class="text-xs font-semibold text-cyan-200 hover:text-white shrink-0" aria-label="Share this post">↗ Share</button>';
+    // Wave 1 social row: 💬 comments, ↻ repost, 🔖 save.
+    const social = p.locked && !p.payLocked ? '' : `<div class="soc-actions">
+        ${p.locked ? '' : `<button type="button" class="soc-act" data-cmt aria-label="Comments (${p.commentCount || 0})">💬 <span data-cc>${p.commentCount || 0}</span>${p.commentsOff ? ' <span class="text-[11px] text-slate-400">off</span>' : ''}</button>`}
+        ${p.canRepost || p.reposted ? `<button type="button" class="soc-act" data-repost aria-pressed="${!!p.reposted}" aria-label="${p.reposted ? 'Reposted' : 'Repost'}">↻ <span>${p.repostCount || 0}</span></button>` : (p.visibility === 'public' && p.mine && p.repostCount ? `<span class="soc-act" title="Reposts">↻ ${p.repostCount}</span>` : '')}
+        <button type="button" class="soc-act" data-save aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Saved' : 'Save'}">🔖 <span class="lbl">${p.saved ? 'Saved' : 'Save'}</span></button></div>`;
+    const follow = showAuthor && !p.mine && p.author.follow !== undefined && p.author.follow !== 'following'
+      ? `<button type="button" class="soc-follow ml-auto" data-follow="${esc(p.author.username)}" data-state="${p.author.follow || 'none'}">${p.author.follow === 'requested' ? 'Requested' : 'Follow'}</button>` : '';
+    const repostBy = p.repost ? `<div class="soc-repost-by">↻ <a href="/u/${encodeURIComponent(p.repost.by.username)}" class="hover:underline">reposted by $${esc(p.repost.by.username)}</a></div>${p.repost.quote ? `<p class="soc-quote">${POC.linkify ? POC.linkify(p.repost.quote) : esc(p.repost.quote)}</p>` : ''}` : '';
     return `<div class="rounded-2xl overflow-hidden border border-dark-700 bg-dark-800" data-post="${p.id}">
-      ${showAuthor ? `<a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 px-3 py-2 hover:bg-dark-700/40">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold">$${esc(p.author.username)}</span></a>` : ''}
+      ${repostBy}
+      ${showAuthor ? `<div class="flex items-center gap-2 px-3 py-2"><a href="/u/${encodeURIComponent(p.author.username)}" class="flex items-center gap-2 min-w-0 hover:underline">${p.author.avatarUrl ? `<img src="${esc(p.author.avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover">` : `<span class="text-2xl">${esc(p.author.avatar)}</span>`}<span class="font-semibold truncate">$${esc(p.author.username)}</span></a>${follow}</div>` : ''}
       ${mediaHtml(p)}
       <div class="p-3 space-y-2">
-        ${p.caption ? `<p class="text-sm text-slate-300 break-words">${esc(p.caption)}</p>` : ''}
+        ${p.caption ? `<p class="text-sm text-slate-300 break-words">${captionHtml(p.caption)}</p>` : ''}
+        ${social}
         <div class="flex items-center justify-between gap-2">${reactions || badge || '<span></span>'}<span class="flex items-center gap-3 shrink-0">${share}${action}</span></div>
         ${reactions && badge ? badge : ''}
       </div>
@@ -264,6 +277,14 @@ window.POC = window.POC || {};
       onChange();
     }));
     container.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', () => POC.sharePost(find(b), b)));
+    // Wave 1: comments sheet, save, repost, follow (social-ui.js, loaded on every page by pop.js).
+    container.querySelectorAll('[data-cmt]').forEach((b) => b.addEventListener('click', () => {
+      const p = find(b);
+      POC.openComments?.(p, { onCount: (n) => { const c = b.querySelector('[data-cc]'); if (c) c.textContent = n; } });
+    }));
+    container.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => POC.toggleSave?.(find(b), b)));
+    container.querySelectorAll('[data-repost]').forEach((b) => b.addEventListener('click', () => POC.openRepost?.(find(b), onChange)));
+    POC.bindFollow?.(container);
     container.querySelectorAll('[data-aud]').forEach((b) => b.addEventListener('click', () => editAudience(find(b), onChange)));
     container.querySelectorAll('[data-showkey]').forEach((b) => b.addEventListener('click', () => keyModal(find(b), onChange, false)));
     container.querySelectorAll('[data-chkey]').forEach((b) => b.addEventListener('click', () => keyModal(find(b), onChange, true)));
