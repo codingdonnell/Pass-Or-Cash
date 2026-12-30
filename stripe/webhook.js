@@ -1,6 +1,7 @@
 // POST /api/stripe/webhook. Must be mounted BEFORE express.json() so the signature check sees the raw body.
 const express = require('express');
 const store = require('./store');
+const mailer = require('../mailer');
 
 async function handleEvent(event, { db, notifyUser, stripe }) {
   const obj = event.data.object;
@@ -21,6 +22,13 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
       const r = await store.recordPayment({ sessionId: obj.id, userId, kind, amountCents: obj.amount_total || 0, tokens,
         customerId: idOf(obj.customer), subscriptionId: idOf(obj.subscription) });
       if (r.credited) notifyUser?.(userId, { type: 'tokens-received' });
+      if (r.credited && kind === 'join') {
+        // Welcome email for every new member; never blocks or fails the webhook.
+        db.pool.query('SELECT username, email FROM users WHERE id = $1', [userId])
+          .then(({ rows }) => rows[0]?.email ? mailer.sendWelcome(rows[0].email, rows[0].username) : null)
+          .then((m) => console.log(JSON.stringify({ event: 'welcome-email', userId, sent: !!m?.sent })))
+          .catch((e) => console.error('welcome email failed:', e.message));
+      }
       return r.credited ? `credited ${kind}` : 'duplicate';
     }
     case 'customer.subscription.updated':

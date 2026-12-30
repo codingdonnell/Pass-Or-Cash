@@ -4,7 +4,7 @@ const API_KEY = process.env.RESEND_API_KEY || '';
 const FROM = process.env.MAIL_FROM || 'Pass or Cash <no-reply@passorcash.com>';
 const enabled = !!API_KEY;
 
-async function send({ to, subject, text, html }) {
+async function send({ to, subject, text, html, replyTo }) {
   if (!enabled) {
     console.log(JSON.stringify({ event: 'mail-not-sent', reason: 'RESEND_API_KEY missing', to, subject, text }));
     return { sent: false };
@@ -12,7 +12,7 @@ async function send({ to, subject, text, html }) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: FROM, to: [to], subject, text, html })
+    body: JSON.stringify({ from: FROM, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) })
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
@@ -33,4 +33,17 @@ async function sendPasswordReset(to, username, link) {
   });
 }
 
-module.exports = { enabled, send, sendPasswordReset };
+const REPLY_TO = process.env.MAIL_REPLY_TO || 'codingdonnell@gmail.com';
+
+// Sent once to each new member after their $20 join payment is credited.
+async function sendWelcome(to, username) {
+  const name = username || 'there';
+  return send({
+    to, replyTo: REPLY_TO,
+    subject: 'Welcome to Pass or Cash!',
+    text: `Hi ${name},\n\nThank you for joining Pass or Cash.\n\nYour membership is active and your 50 join tokens are in your wallet. A few things to try:\n• Claim your free daily bonus tokens each day\n• Check today's challenges at passorcash.com/challenges for extra tokens\n• Post to your profile and get likes from other players\n\nIf anything looks off or you have ideas, just reply to this email. I read every one.\n\nWelcome aboard,\nDonnell\nAncient Intelligenz LLC\n`,
+    html: `<p>Hi ${esc(name)},</p><p>Thank you for joining Pass or Cash.</p><p>Your membership is active and your 50 join tokens are in your wallet. A few things to try:</p><ul><li>Claim your free daily bonus tokens each day</li><li>Check today's challenges at <a href="https://passorcash.com/challenges">passorcash.com/challenges</a> for extra tokens</li><li>Post to your profile and get likes from other players</li></ul><p>If anything looks off or you have ideas, just reply to this email. I read every one.</p><p>Welcome aboard,<br>Donnell<br>Ancient Intelligenz LLC</p>`
+  });
+}
+
+module.exports = { enabled, send, sendPasswordReset, sendWelcome };
