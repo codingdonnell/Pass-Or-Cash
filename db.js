@@ -199,7 +199,32 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS challenge_events_user_idx ON challenge_events (user_id, created_at);
+    CREATE TABLE IF NOT EXISTS rooms (
+      id SERIAL PRIMARY KEY,
+      host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      empty_since TIMESTAMPTZ DEFAULT now(),
+      ended_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS rooms_host_idx ON rooms (host_id, status);
+    CREATE TABLE IF NOT EXISTS room_invites (
+      room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (room_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS room_invites_user_idx ON room_invites (user_id);
+    CREATE TABLE IF NOT EXISTS room_blocks (
+      blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (blocker_id, blocked_id)
+    );
   `);
+  // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
+  await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
   await grandfatherMembers();
   await migrateVideosToPosts();
 }

@@ -9,6 +9,7 @@ const mailer = require('./mailer');
 const posts = require('./posts');
 const media = require('./media');
 const challenges = require('./challenges');
+const rooms = require('./rooms');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -20,8 +21,10 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
+const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
+app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
+app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -38,6 +41,32 @@ app.get('/api/ice', (req, res) => {
   }
   res.json({ iceServers });
 });
+
+// ICE servers for logged-in players: Google STUN, plus Metered TURN when METERED_DOMAIN + METERED_API_KEY are set.
+// TURN credentials are fetched server-side (the API key never reaches the browser) and cached for an hour.
+const GOOGLE_STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] };
+const TURN_CACHE_MS = 60 * 60 * 1000, TURN_FAIL_RETRY_MS = 60 * 1000;
+let turnCache = { key: null, at: 0, servers: [], ok: false };
+async function meteredIceServers() {
+  const domain = String(process.env.METERED_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const apiKey = String(process.env.METERED_API_KEY || '').trim();
+  if (!domain || !apiKey || !/^[a-z0-9.-]+(:\d+)?$/i.test(domain)) return [];
+  const key = crypto.createHash('sha256').update(domain + '|' + apiKey).digest('hex');
+  const age = Date.now() - turnCache.at;
+  if (turnCache.key === key && age < (turnCache.ok ? TURN_CACHE_MS : TURN_FAIL_RETRY_MS)) return turnCache.servers;
+  try {
+    const r = await fetch(`https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const list = await r.json();
+    const servers = (Array.isArray(list) ? list : []).filter((x) => x && x.urls)
+      .map((x) => ({ urls: x.urls, ...(x.username ? { username: String(x.username) } : {}), ...(x.credential ? { credential: String(x.credential) } : {}) }));
+    turnCache = { key, at: Date.now(), servers, ok: true };
+  } catch (e) {
+    console.error('TURN credentials fetch failed:', e.message); // never logs the key
+    turnCache = { key, at: Date.now(), servers: turnCache.key === key ? turnCache.servers : [], ok: false };
+  }
+  return turnCache.servers;
+}
 
 function cookies(req) {
   const out = {};
@@ -61,6 +90,10 @@ async function requireUser(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please log in.' });
   next();
 }
+app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ iceServers: [GOOGLE_STUN, ...(await meteredIceServers())] });
+}));
 
 app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, dailyBonus: db.DAILY_BONUS }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
@@ -156,7 +189,7 @@ app.post('/api/recover', needDb, wrap(async (req, res) => {
 
 // ---------- Profiles, clips, filters ----------
 function isOnline(userId) {
-  for (const c of clients.values()) if (c.user && c.user.id === userId) return true;
+  for (const c of clients.values()) if (c.user && c.user.id === userId && !c.passive) return true;
   return false;
 }
 app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
@@ -332,15 +365,73 @@ app.post('/api/challenges/:id/submit', needDb, requireUser, challengeGate, wrap(
   res.json(await challenges.submit(req.user.id, idParam(req), { post: req.body?.post, note: req.body?.note }));
 }));
 
+// ---------- Group rooms (friends-only, invite-only, up to 6 people) ----------
+// Members only while paid membership is on (same gate as matching). No tips or token sends inside rooms.
+const roomGate = (req, res, next) => (stripePay.enabled && req.user.member_status !== 'active'
+  ? res.status(403).json({ error: 'Join to use group rooms.' }) : next());
+const roomLimit = (key, max) => (req, res, next) => (limited(key + ':' + req.user.id, max, 60 * 60 * 1000)
+  ? res.status(429).json({ error: 'Slow down a little. Try again soon.' }) : next());
+const liveList = (roomId) => {
+  const seen = new Set(), out = [];
+  for (const m of roomLive.get(roomId)?.members.values() || []) if (!seen.has(m.userId)) { seen.add(m.userId); out.push({ username: m.username, avatar: m.avatar, avatarUrl: m.avatarUrl }); }
+  return out;
+};
+app.get('/api/rooms', needDb, requireUser, wrap(async (req, res) => {
+  const r = await rooms.listForUser(req.user.id);
+  for (const x of [...r.mine, ...r.invites]) x.live = liveList(x.id);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...r, friends: await posts.listFriends(req.user.id), max: rooms.MAX_IN_ROOM, nameMax: rooms.NAME_MAX,
+    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+}));
+app.post('/api/rooms', needDb, requireUser, roomGate, roomLimit('room-create', 30), wrap(async (req, res) => {
+  res.json(await rooms.createRoom(req.user.id, req.body?.name));
+}));
+app.get('/api/rooms/:id', needDb, requireUser, async (req, res) => {
+  let room;
+  try { room = await rooms.canJoin(req.user.id, idParam(req)); } catch (e) { return res.status(403).json({ error: e.message }); }
+  const isHost = room.host_id === req.user.id;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ id: room.id, name: room.name, host: rooms.shapeUser(room), isHost, live: liveList(room.id), max: rooms.MAX_IN_ROOM,
+    invited: isHost ? await rooms.listInvited(room.id) : undefined, friends: isHost ? await posts.listFriends(req.user.id) : undefined,
+    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
+});
+app.post('/api/rooms/:id/invite', needDb, requireUser, roomGate, roomLimit('room-invite', 200), wrap(async (req, res) => {
+  const r = await rooms.invite(req.user.id, idParam(req), req.body?.usernames ?? req.body?.username);
+  for (const u of r.added) notifyUser(u.id, { type: 'room-invite', room: r.room.id, name: r.room.name, from: req.user.username });
+  res.json({ ok: true, invited: r.added.map((u) => u.username) });
+}));
+async function hostRemove(req, res) {
+  const room = await rooms.hostRoom(req.user.id, idParam(req));
+  const uid = await db.userIdByName(String(req.params.username || req.body?.username || '').replace(/^\$/, '').trim());
+  if (!uid) throw new Error('No player with that username.');
+  if (uid === req.user.id) throw new Error("You can't remove yourself. End the room instead.");
+  await rooms.uninvite(room.id, uid);
+  kickFromRoom(room.id, uid);
+  res.json({ ok: true, removed: true });
+}
+app.post('/api/rooms/:id/remove', needDb, requireUser, roomLimit('room-act', 300), wrap(hostRemove));
+app.delete('/api/rooms/:id/invite/:username', needDb, requireUser, roomLimit('room-act', 300), wrap(hostRemove));
+app.post('/api/rooms/:id/end', needDb, requireUser, roomLimit('room-act', 300), wrap(async (req, res) => {
+  const room = await rooms.hostRoom(req.user.id, idParam(req));
+  await rooms.endRoom(room.id);
+  endRoomLive(room.id);
+  res.json({ ok: true, ended: true });
+}));
+app.post('/api/rooms/:id/decline', needDb, requireUser, roomLimit('room-act', 300), wrap(async (req, res) => {
+  await rooms.uninvite(idParam(req), req.user.id);
+  res.json({ ok: true, declined: true });
+}));
+
 stripePay.mountCheckout(app, { db, requireUser });
 
-app.get('/healthz', (req, res) => res.json({ ok: true, online: clients.size, waiting: queue.length }));
+app.get('/healthz', (req, res) => res.json({ ok: true, online: activeCount(), waiting: queue.length, rooms: roomLive.size }));
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
-const clients = new Map(); // id -> { ws, partner, cash }
+const clients = new Map(); // id -> { ws, partner, cash, room, passive }
 let queue = []; // ids waiting for a match
+const activeCount = () => { let n = 0; for (const c of clients.values()) if (!c.passive) n += 1; return n; };
 
 function send(id, msg) {
   const c = clients.get(id);
@@ -377,7 +468,7 @@ function match(id, target) {
       return o && o.user && o.user.username.toLowerCase() === String(target).toLowerCase() && !c.blocked.has(q) && !o.blocked.has(id);
     });
     if (!otherId) {
-      const anyOnline = [...clients.values()].some((o) => o.user && o.user.username.toLowerCase() === String(target).toLowerCase() && o.id !== id);
+      const anyOnline = [...clients.values()].some((o) => !o.passive && o.user && o.user.username.toLowerCase() === String(target).toLowerCase() && o.id !== id);
       send(id, { type: 'target-unavailable', target, busy: anyOnline });
       return;
     }
@@ -419,6 +510,127 @@ function notifyUser(userId, msg) {
   for (const c of clients.values()) if (c.user && c.user.id === userId) send(c.id, msg);
 }
 
+// ---------- Group rooms: who is in each room right now, and room-scoped signaling ----------
+// roomLive: roomId -> { hostId, members: Map(clientId -> member) }. The server relays offers/answers/ICE
+// only between two clients in the same room who have not blocked each other.
+const roomLive = new Map();
+const endedRooms = new Set();
+const pubMember = (m) => ({ id: m.id, username: m.username, avatar: m.avatar, avatarUrl: m.avatarUrl, mic: m.mic, cam: m.cam, host: m.isHost });
+const blockedPair = (a, b) => a.blocked.has(b.userId) || b.blocked.has(a.userId);
+function roomOthers(roomId, me) {
+  const live = roomLive.get(roomId);
+  return live ? [...live.members.values()].filter((m) => m.id !== me.id && !blockedPair(me, m)) : [];
+}
+function leaveRoom(id, reason = 'left', quiet = false) {
+  const c = clients.get(id);
+  const rid = c?.room;
+  if (!rid) return;
+  c.room = null;
+  const live = roomLive.get(rid);
+  if (!live) return;
+  const me = live.members.get(id);
+  live.members.delete(id);
+  if (me) for (const m of live.members.values()) if (!blockedPair(me, m)) send(m.id, { type: 'room-peer-left', id, reason });
+  if (!live.members.size) {
+    roomLive.delete(rid);
+    if (!quiet && db.enabled) rooms.markEmpty(rid).catch((e) => console.error('room markEmpty failed:', e.message));
+  }
+}
+function kickFromRoom(roomId, userId, type = 'room-removed') {
+  const live = roomLive.get(roomId);
+  if (!live) return;
+  for (const m of [...live.members.values()]) if (m.userId === userId) { send(m.id, { type }); leaveRoom(m.id, 'removed'); }
+}
+function endRoomLive(roomId) {
+  endedRooms.add(roomId);
+  const live = roomLive.get(roomId);
+  if (!live) return;
+  roomLive.delete(roomId);
+  for (const m of live.members.values()) { const c = clients.get(m.id); if (c) c.room = null; send(m.id, { type: 'room-ended' }); }
+}
+async function roomJoin(id, roomId) {
+  const c = clients.get(id);
+  if (!c) return;
+  if (!db.enabled || !c.user) { send(id, { type: 'room-error', error: 'Please log in.' }); return; }
+  if (limited('room-join:' + c.user.id, 60, 10 * 60 * 1000)) { send(id, { type: 'room-error', error: 'Slow down a little. Try again soon.' }); return; }
+  if (membershipRequired() && (await db.memberStatus(c.user.id).catch(() => 'none')) !== 'active') { send(id, { type: 'join-required' }); return; }
+  let room;
+  try { room = await rooms.canJoin(c.user.id, roomId); } catch (e) { send(id, { type: 'room-error', error: e.message }); return; }
+  const card = (await rooms.userCard(c.user.id)) || { username: c.user.username, avatar: c.user.avatar, avatarUrl: null };
+  const blocked = new Set();
+  for (const m of roomLive.get(room.id)?.members.values() || []) {
+    if (m.userId !== c.user.id && await rooms.blockedBetween(c.user.id, m.userId)) blocked.add(m.userId);
+  }
+  // Everything below is synchronous, so the 6-person cap cannot be raced past.
+  if (!clients.has(id)) return;
+  if (endedRooms.has(room.id)) { send(id, { type: 'room-ended' }); return; }
+  if (c.room) leaveRoom(id, 'left', c.room === room.id);
+  let live = roomLive.get(room.id);
+  // Same account joining again (another tab, a reload): that connection is replaced, not counted twice.
+  for (const m of [...(live?.members.values() || [])]) if (m.userId === c.user.id) { send(m.id, { type: 'room-replaced' }); leaveRoom(m.id, 'left', true); }
+  live = roomLive.get(room.id);
+  if (live && live.members.size >= rooms.MAX_IN_ROOM) { send(id, { type: 'room-full', max: rooms.MAX_IN_ROOM }); return; }
+  const wasEmpty = !live;
+  if (!live) { live = { hostId: room.host_id, members: new Map() }; roomLive.set(room.id, live); }
+  const me = { id, userId: c.user.id, username: card.username, avatar: card.avatar, avatarUrl: card.avatarUrl, mic: true, cam: true, isHost: room.host_id === c.user.id, blocked };
+  for (const m of live.members.values()) if (blocked.has(m.userId)) m.blocked.add(c.user.id);
+  live.members.set(id, me);
+  c.room = room.id;
+  if (wasEmpty) rooms.markOccupied(room.id).catch((e) => console.error('room markOccupied failed:', e.message));
+  send(id, { type: 'room-joined', you: id, self: pubMember(me), isHost: me.isHost, max: rooms.MAX_IN_ROOM, room: { id: room.id, name: room.name, host: room.username },
+    peers: roomOthers(room.id, me).map(pubMember) });
+  for (const m of roomOthers(room.id, me)) send(m.id, { type: 'room-peer-joined', peer: pubMember(me) });
+}
+function roomMessage(id, c, msg) {
+  if (msg.type === 'room-join') { roomJoin(id, msg.room).catch((e) => send(id, { type: 'room-error', error: e.message })); return; }
+  if (msg.type === 'room-leave') { leaveRoom(id, 'left'); return; }
+  const live = c.room && roomLive.get(c.room);
+  const me = live?.members.get(id);
+  if (!me) return;
+  switch (msg.type) {
+    case 'room-signal': {
+      const t = live.members.get(String(msg.to || ''));
+      if (!t || t.id === id || blockedPair(me, t)) return;
+      const data = msg.data && typeof msg.data === 'object' ? msg.data : null;
+      if (!data || JSON.stringify(data).length > 20000) return;
+      send(t.id, { type: 'room-signal', from: id, data });
+      return;
+    }
+    case 'room-media':
+      me.mic = !!msg.mic; me.cam = !!msg.cam;
+      for (const m of roomOthers(c.room, me)) send(m.id, { type: 'room-peer-media', id, mic: me.mic, cam: me.cam });
+      return;
+    case 'room-report': {
+      const t = live.members.get(String(msg.target || ''));
+      if (!t || t.userId === me.userId) return;
+      if (limited('room-report:' + me.userId, 30, 60 * 60 * 1000)) { send(id, { type: 'room-error', error: 'Slow down a little. Try again soon.' }); return; }
+      const reason = String(msg.reason || 'unspecified').slice(0, 200);
+      const roomId = c.room;
+      console.log(JSON.stringify({ event: 'room-report', at: new Date().toISOString(), room: roomId, reporter: me.userId, reported: t.userId, reason }));
+      db.logReport(me.userId, t.userId, ('[room] ' + reason).slice(0, 200)).catch(() => {});
+      rooms.block(me.userId, t.userId).catch(() => {});
+      // They can no longer see or hear each other in rooms.
+      for (const m of live.members.values()) {
+        if (m.userId === me.userId) m.blocked.add(t.userId);
+        if (m.userId === t.userId) m.blocked.add(me.userId);
+      }
+      for (const m of live.members.values()) {
+        if (m.userId === me.userId) for (const x of live.members.values()) if (x.userId === t.userId) send(m.id, { type: 'room-peer-left', id: x.id, reason: 'blocked' });
+        if (m.userId === t.userId) for (const x of live.members.values()) if (x.userId === me.userId) send(m.id, { type: 'room-peer-left', id: x.id, reason: 'blocked' });
+      }
+      send(id, { type: 'room-report-received', username: t.username });
+      // The host's report also removes them from this room and cancels their invite.
+      if (me.isHost) { rooms.uninvite(roomId, t.userId).catch(() => {}); kickFromRoom(roomId, t.userId); }
+      return;
+    }
+  }
+}
+if (db.enabled) {
+  setInterval(() => {
+    rooms.sweep().then((ids) => ids.forEach(endRoomLive)).catch((e) => console.error('room sweep failed:', e.message));
+  }, 60 * 1000).unref();
+}
+
 wss.on('connection', async (ws, req) => {
   const id = crypto.randomUUID();
   const user = db.enabled ? await db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null;
@@ -427,14 +639,17 @@ wss.on('connection', async (ws, req) => {
     ws.close();
     return;
   }
-  clients.set(id, { id, ws, user, partner: null, cash: false, last: null, blocked: new Set(), reports: 0 });
-  send(id, { type: 'hello', online: clients.size });
+  // ?notify=1: a notice-only socket opened by every page (room invites); it can't match or join rooms.
+  const passive = /[?&]notify=1(&|$)/.test(req.url || '');
+  clients.set(id, { id, ws, user, partner: null, cash: false, last: null, blocked: new Set(), reports: 0, room: null, passive });
+  send(id, { type: 'hello', online: activeCount() });
 
   ws.on('message', (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     const c = clients.get(id);
-    if (!c) return;
+    if (!c || c.passive || !msg || typeof msg.type !== 'string') return;
+    if (msg.type.startsWith('room-')) { roomMessage(id, c, msg); return; }
     switch (msg.type) {
       case 'find':
         unpair(id, 'next');
@@ -491,6 +706,7 @@ wss.on('connection', async (ws, req) => {
   });
 
   ws.on('close', () => {
+    leaveRoom(id, 'left');
     unpair(id, 'left');
     queue = queue.filter((q) => q !== id);
     clients.delete(id);

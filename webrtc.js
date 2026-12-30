@@ -1,4 +1,12 @@
 // Pass or Cash: 1:1 random video matching over WebRTC with WebSocket signaling.
+window.POC = window.POC || {};
+// ICE servers: /api/turn (logged in: STUN + TURN when configured), else the public STUN list.
+window.POC.iceServers = window.POC.iceServers || (async () => {
+  for (const url of ['/api/turn', '/api/ice']) {
+    try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) { const d = await r.json(); if (Array.isArray(d.iceServers) && d.iceServers.length) return d.iceServers; } } catch {}
+  }
+  return [{ urls: 'stun:stun.l.google.com:19302' }];
+});
 (() => {
   const $ = (id) => document.getElementById(id);
   const startBtn = $('start-room-button');
@@ -160,8 +168,7 @@
     localVideo.classList.remove('hidden');
     $('pip-overlay').classList.remove('hidden');
     $('local-placeholder').classList.add('hidden');
-    try { iceServers = (await (await fetch('/api/ice')).json()).iceServers; }
-    catch { iceServers = [{ urls: 'stun:stun.l.google.com:19302' }]; }
+    iceServers = await window.POC.iceServers();
     hero.classList.add('hidden');
     document.getElementById('pricing').classList.add('hidden');
     stage.classList.remove('hidden');
