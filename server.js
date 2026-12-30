@@ -10,6 +10,7 @@ const posts = require('./posts');
 const media = require('./media');
 const challenges = require('./challenges');
 const rooms = require('./rooms');
+const geo = require('./geo');
 const referrals = require('./referrals');
 const messages = require('./messages');
 
@@ -106,6 +107,7 @@ app.post('/api/signup', needDb, wrap(async (req, res) => {
   const referredBy = await referrals.resolveReferrer(req.body.referrer, username);
   const r = await db.signupFull(username, String(req.body.password || ''), req.body.email, referredBy);
   setSession(res, r.token);
+  await geo.refreshUserGeo(r.userId, clientIp(req), true).catch((e) => console.error('geo refresh failed:', e.message));
   let referral = null;
   // Payments off: there is no join payment to wait for, so the referral pays out at signup.
   if (referredBy && !stripePay.enabled) {
@@ -117,7 +119,11 @@ app.post('/api/signup', needDb, wrap(async (req, res) => {
   res.json({ ok: true, referred: !!referredBy, referralTokens: referral ? referrals.REFERRAL_BONUS : 0 });
 }));
 app.post('/api/login', needDb, wrap(async (req, res) => {
-  setSession(res, await db.login(String(req.body.username || '').trim(), String(req.body.password || '')));
+  const token = await db.login(String(req.body.username || '').trim(), String(req.body.password || ''));
+  setSession(res, token);
+  // Coarse IP-based location, used only to match public rooms (see geo.js).
+  const u = await db.userFromToken(token).catch(() => null);
+  if (u) await geo.refreshUserGeo(u.id, clientIp(req), true).catch((e) => console.error('geo refresh failed:', e.message));
   res.json({ ok: true });
 }));
 app.post('/api/logout', needDb, wrap(async (req, res) => {
@@ -126,6 +132,7 @@ app.post('/api/logout', needDb, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
+  geo.refreshUserGeo(req.user.id, clientIp(req)).catch(() => {}); // a visit: at most once a day
   const { id, username, tokens, earned, reward_halves, daily_ready, daily_next, member_status, stripe_customer_id, email } = req.user;
   const pack15Left = stripePay.enabled
     ? Math.max(0, stripePay.PRICES.pack15DailyLimit - await stripePay.store.pack15CountLast24h(id)) : null;
@@ -459,27 +466,48 @@ const roomGate = (req, res, next) => (stripePay.enabled && req.user.member_statu
   ? res.status(403).json({ error: 'Join to use group rooms.' }) : next());
 const roomLimit = (key, max) => (req, res, next) => (limited(key + ':' + req.user.id, max, 60 * 60 * 1000)
   ? res.status(429).json({ error: 'Slow down a little. Try again soon.' }) : next());
+const liveCount = (roomId) => new Set([...(roomLive.get(roomId)?.members.values() || [])].map((m) => m.userId)).size;
+const roomStatus = (e) => e.status || (/too many public rooms/.test(e.message) ? 403 : 400);
 const liveList = (roomId) => {
   const seen = new Set(), out = [];
   for (const m of roomLive.get(roomId)?.members.values() || []) if (!seen.has(m.userId)) { seen.add(m.userId); out.push({ username: m.username, avatar: m.avatar, avatarUrl: m.avatarUrl }); }
   return out;
 };
 app.get('/api/rooms', needDb, requireUser, wrap(async (req, res) => {
+  await geo.refreshUserGeo(req.user.id, clientIp(req)).catch(() => {});
   const r = await rooms.listForUser(req.user.id);
   for (const x of [...r.mine, ...r.invites]) x.live = liveList(x.id);
+  const mine = await geo.getUserGeo(req.user.id);
+  const banUntil = await rooms.publicBanUntil(req.user.id);
   res.setHeader('Cache-Control', 'no-store');
+  // myArea is the viewer's own coarse area, shown only to them so they know which public rooms they'll see.
   res.json({ ...r, friends: await posts.listFriends(req.user.id), max: rooms.MAX_IN_ROOM, nameMax: rooms.NAME_MAX,
+    myArea: geo.placeLabel(mine), publicBanUntil: banUntil, regions: rooms.REGIONS.map((id) => ({ id, name: rooms.REGION_NAMES[id] })),
     membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
 }));
-app.post('/api/rooms', needDb, requireUser, roomGate, roomLimit('room-create', 30), wrap(async (req, res) => {
-  res.json(await rooms.createRoom(req.user.id, req.body?.name));
+app.post('/api/rooms', needDb, requireUser, roomGate, roomLimit('room-create', 30), async (req, res) => {
+  try {
+    if (req.body?.kind === 'public') await geo.refreshUserGeo(req.user.id, clientIp(req)).catch(() => {});
+    res.json(await rooms.createRoom(req.user.id, req.body?.name, { kind: req.body?.kind, region: req.body?.region }));
+  } catch (e) { res.status(roomStatus(e)).json({ error: e.message }); }
+});
+// Open public rooms of one region (?region=local|out_of_state|overseas) that the viewer can join.
+app.get('/api/rooms/public', needDb, requireUser, wrap(async (req, res) => {
+  await geo.refreshUserGeo(req.user.id, clientIp(req)).catch(() => {});
+  const region = String(req.query.region || 'local');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ region, rooms: await rooms.listPublic(req.user.id, region, liveCount), max: rooms.MAX_IN_ROOM,
+    membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
 }));
+const userInRoom = (roomId, userId) => [...(roomLive.get(roomId)?.members.values() || [])].some((m) => m.userId === userId);
 app.get('/api/rooms/:id', needDb, requireUser, async (req, res) => {
   let room;
-  try { room = await rooms.canJoin(req.user.id, idParam(req)); } catch (e) { return res.status(403).json({ error: e.message }); }
+  try { room = await rooms.canJoin(req.user.id, idParam(req), { inRoom: userInRoom(idParam(req), req.user.id) }); } catch (e) { return res.status(403).json({ error: e.message }); }
   const isHost = room.host_id === req.user.id;
+  const pub = rooms.isPublic(room);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ id: room.id, name: room.name, host: rooms.shapeUser(room), isHost, live: liveList(room.id), max: rooms.MAX_IN_ROOM,
+    kind: pub ? 'public' : 'friends', ...(pub ? { region: room.region, regionName: rooms.REGION_NAMES[room.region], label: geo.roomLabel(room.region, room.host_country ? { country: room.host_country, region: room.host_region } : null), locked: !!room.locked } : {}),
     invited: isHost ? await rooms.listInvited(room.id) : undefined, friends: isHost ? await posts.listFriends(req.user.id) : undefined,
     membersOnly: stripePay.enabled, member: !stripePay.enabled || req.user.member_status === 'active' });
 });
@@ -494,9 +522,17 @@ async function hostRemove(req, res) {
   if (!uid) throw new Error('No player with that username.');
   if (uid === req.user.id) throw new Error("You can't remove yourself. End the room instead.");
   await rooms.uninvite(room.id, uid);
+  // Public rooms: a removed player can't come back to this room, and it counts toward the 24-hour public-room ban.
+  if (rooms.isPublic(room)) await rooms.banFromPublicRoom(room.id, uid, 'host');
   kickFromRoom(room.id, uid);
   res.json({ ok: true, removed: true });
 }
+// Host: lock / unlock a public room (no new joins while locked; people already in stay).
+app.post('/api/rooms/:id/lock', needDb, requireUser, roomLimit('room-act', 300), wrap(async (req, res) => {
+  const r = await rooms.setLocked(req.user.id, idParam(req), req.body?.locked !== false);
+  for (const m of roomLive.get(r.id)?.members.values() || []) send(m.id, { type: 'room-locked', locked: r.locked });
+  res.json({ ok: true, locked: r.locked });
+}));
 app.post('/api/rooms/:id/remove', needDb, requireUser, roomLimit('room-act', 300), wrap(hostRemove));
 app.delete('/api/rooms/:id/invite/:username', needDb, requireUser, roomLimit('room-act', 300), wrap(hostRemove));
 app.post('/api/rooms/:id/end', needDb, requireUser, roomLimit('room-act', 300), wrap(async (req, res) => {
@@ -643,7 +679,10 @@ async function roomJoin(id, roomId) {
   if (limited('room-join:' + c.user.id, 60, 10 * 60 * 1000)) { send(id, { type: 'room-error', error: 'Slow down a little. Try again soon.' }); return; }
   if (membershipRequired() && (await db.memberStatus(c.user.id).catch(() => 'none')) !== 'active') { send(id, { type: 'join-required' }); return; }
   let room;
-  try { room = await rooms.canJoin(c.user.id, roomId); } catch (e) { send(id, { type: 'room-error', error: e.message }); return; }
+  try { room = await rooms.canJoin(c.user.id, roomId, { inRoom: userInRoom(parseInt(roomId, 10) || 0, c.user.id) }); } catch (e) { send(id, { type: 'room-error', error: e.message }); return; }
+  if (rooms.isPublic(room) && room.host_id !== c.user.id && limited('proom-join:' + c.user.id, rooms.PUBLIC_JOINS_PER_HOUR, 60 * 60 * 1000)) {
+    send(id, { type: 'room-error', error: 'You joined a lot of public rooms this hour. Try again later.' }); return;
+  }
   const card = (await rooms.userCard(c.user.id)) || { username: c.user.username, avatar: c.user.avatar, avatarUrl: null };
   const blocked = new Set();
   for (const m of roomLive.get(room.id)?.members.values() || []) {
@@ -665,9 +704,26 @@ async function roomJoin(id, roomId) {
   live.members.set(id, me);
   c.room = room.id;
   if (wasEmpty) rooms.markOccupied(room.id).catch((e) => console.error('room markOccupied failed:', e.message));
-  send(id, { type: 'room-joined', you: id, self: pubMember(me), isHost: me.isHost, max: rooms.MAX_IN_ROOM, room: { id: room.id, name: room.name, host: room.username },
+  const pub = rooms.isPublic(room);
+  live.isPublic = pub;
+  send(id, { type: 'room-joined', you: id, self: pubMember(me), isHost: me.isHost, max: rooms.MAX_IN_ROOM,
+    room: { id: room.id, name: room.name, host: room.username, kind: pub ? 'public' : 'friends', locked: !!room.locked,
+      ...(pub ? { region: room.region, regionName: rooms.REGION_NAMES[room.region], label: geo.roomLabel(room.region, room.host_country ? { country: room.host_country, region: room.host_region } : null) } : {}) },
     peers: roomOthers(room.id, me).map(pubMember) });
   for (const m of roomOthers(room.id, me)) send(m.id, { type: 'room-peer-joined', peer: pubMember(me) });
+}
+// Public rooms: a host's report removes the person; otherwise once 2 different participants have reported the
+// same person in this room they are removed automatically and blocked from this room (and, through the report
+// blocks above, from any room those reporters host). Every report is logged.
+async function publicRoomReport(roomId, me, t, reason) {
+  const r = await rooms.recordRoomReport(roomId, me.userId, t.userId, reason);
+  if (!me.isHost && !r.autoRemove) return;
+  const why = me.isHost ? 'host-report' : 'auto-reports';
+  await rooms.banFromPublicRoom(roomId, t.userId, why);
+  console.log(JSON.stringify({ event: 'room-auto-remove', at: new Date().toISOString(), room: roomId, user: t.userId, why, reporters: r.count }));
+  const live = roomLive.get(roomId);
+  if (!live) return;
+  for (const m of [...live.members.values()]) if (m.userId === t.userId) { send(m.id, { type: me.isHost ? 'room-removed' : 'room-auto-removed' }); leaveRoom(m.id, 'removed'); }
 }
 function roomMessage(id, c, msg) {
   if (msg.type === 'room-join') { roomJoin(id, msg.room).catch((e) => send(id, { type: 'room-error', error: e.message })); return; }
@@ -707,6 +763,7 @@ function roomMessage(id, c, msg) {
         if (m.userId === t.userId) for (const x of live.members.values()) if (x.userId === me.userId) send(m.id, { type: 'room-peer-left', id: x.id, reason: 'blocked' });
       }
       send(id, { type: 'room-report-received', username: t.username });
+      if (live.isPublic) { publicRoomReport(roomId, me, t, reason).catch((e) => console.error('public room report failed:', e.message)); return; }
       // The host's report also removes them from this room and cancels their invite.
       if (me.isHost) { rooms.uninvite(roomId, t.userId).catch(() => {}); kickFromRoom(roomId, t.userId); }
       return;
@@ -807,4 +864,6 @@ setInterval(() => wss.clients.forEach((ws) => ws.readyState === 1 && ws.ping()),
 db.init().catch((e) => console.error('DB init failed:', e.message));
 server.listen(port, () => {
   console.log(`Server running at http://localhost:${port}`);
+  // Load the offline geo database in the background so the first login doesn't pause for it.
+  if (db.enabled) setTimeout(() => geo.preload(), 3000).unref();
 });

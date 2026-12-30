@@ -222,6 +222,45 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       PRIMARY KEY (blocker_id, blocked_id)
     );
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'friends';
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS region TEXT;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS locked BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS host_country TEXT;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS host_region TEXT;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS host_lat DOUBLE PRECISION;
+    ALTER TABLE rooms ADD COLUMN IF NOT EXISTS host_lon DOUBLE PRECISION;
+    CREATE INDEX IF NOT EXISTS rooms_public_idx ON rooms (kind, status, region);
+    CREATE TABLE IF NOT EXISTS user_geo (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      country TEXT,
+      region TEXT,
+      lat DOUBLE PRECISION,
+      lon DOUBLE PRECISION,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS room_bans (
+      room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL DEFAULT 'host',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (room_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS room_bans_user_idx ON room_bans (user_id, created_at);
+    CREATE TABLE IF NOT EXISTS room_reports (
+      room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+      reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reported_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (room_id, reporter_id, reported_id)
+    );
+    CREATE TABLE IF NOT EXISTS public_room_bans (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      until TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS public_room_bans_user_idx ON public_room_bans (user_id, until);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by INTEGER;
     ALTER TABLE ledger ADD COLUMN IF NOT EXISTS ref_user INTEGER;
     CREATE TABLE IF NOT EXISTS referral_rewards (

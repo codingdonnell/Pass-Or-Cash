@@ -1,0 +1,4 @@
+# node_modules is committed for the packages it already holds; newer dependencies (e.g. geoip-lite, ~150 MB of
+# offline geo data) are installed by `npm install` on Render from package.json / package-lock.json.
+node_modules/
+.dbtest.js

@@ -63,6 +63,7 @@ header { background: rgba(8, 13, 29, 0.72) !important; border-color: rgba(255, 2
 .rounded-2xl.bg-dark-800 { box-shadow: 0 24px 64px rgba(10, 5, 25, .28); }
 #start-room-button { background: linear-gradient(100deg, #ff6fb5, #ffb84d) !important; color: #241438 !important; font-weight: 800; box-shadow: 0 14px 34px rgba(255,111,181,.32); }
 #start-room-button:hover { filter: brightness(1.08); }
+.ptab { color: #c7b9b2; } .ptab.on { background: linear-gradient(100deg, #ff6fb5, #ffb84d); color: #241438; font-weight: 700; }
 input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,207,100,.18); outline: none; }
 </style>
 <style>
@@ -108,7 +109,7 @@ justify-between">
 <main id="main" class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow w-full relative z-10">
 <div class="mb-6">
 <h1 class="text-3xl font-extrabold tracking-tight">Group rooms</h1>
-<p class="text-slate-400 text-sm">Video chat with up to 6 friends at once. Rooms are invite-only: only you and the friends you invite (people who accepted your friend request) can get in. The same <a href="/guidelines" class="underline">Community Guidelines</a> apply. A room closes after 10 minutes with nobody in it.</p>
+<p class="text-slate-400 text-sm">Video chat with up to 6 people at once. <b>Friends-only</b> rooms are invite-only: only you and the friends you invite (people who accepted your friend request) can get in. <b>Public</b> rooms are open to other players by area: Local (near you), Out of state (US players in other states) or Overseas (players in other countries). The same <a href="/guidelines" class="underline">Community Guidelines</a> apply. A friends-only room closes after 10 minutes with nobody in it, a public room after 5.</p>
 </div>
 <div id="rooms-msg" class="hidden mb-4 rounded-xl border border-dark-700 bg-dark-800 p-4 text-sm"></div>
 <div id="rooms-body" class="space-y-8">
@@ -118,8 +119,31 @@ justify-between">
 <input id="room-name" maxlength="40" placeholder="Room name (e.g. Friday hangout)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
 <button class="match-btn font-semibold px-5 py-2 rounded-lg">Create room</button>
 </div>
+<div class="flex flex-wrap gap-x-5 gap-y-2 text-sm" role="radiogroup" aria-label="Room type">
+<label class="flex items-center gap-2"><input type="radio" name="room-kind" value="friends" checked> Friends only <span class="text-slate-500">(invite-only)</span></label>
+<label class="flex items-center gap-2"><input type="radio" name="room-kind" value="public"> Public</label>
+</div>
+<div id="region-row" class="hidden space-y-2">
+<div class="flex flex-wrap gap-2 text-sm" role="radiogroup" aria-label="Who can join">
+<label class="flex items-center gap-2 bg-dark-900 border border-dark-700 rounded-lg px-3 py-1.5"><input type="radio" name="room-region" value="local" checked> Local <span class="text-slate-500">· players near you</span></label>
+<label class="flex items-center gap-2 bg-dark-900 border border-dark-700 rounded-lg px-3 py-1.5"><input type="radio" name="room-region" value="out_of_state"> Out of state <span class="text-slate-500">· US, other states</span></label>
+<label class="flex items-center gap-2 bg-dark-900 border border-dark-700 rounded-lg px-3 py-1.5"><input type="radio" name="room-region" value="overseas"> Overseas <span class="text-slate-500">· other countries</span></label>
+</div>
+<p class="text-xs text-amber-200">Public rooms are open to strangers who can see and hear you. Others only see a label like "Virginia, US", never your exact location. Keep names clean (no swearing or slurs).</p>
+</div>
 <p id="create-msg" class="text-sm hidden"></p>
 </form>
+<section id="public-section">
+<div class="flex flex-wrap items-end justify-between gap-2 mb-3">
+<div><h2 class="text-xl font-bold">Public rooms</h2><p id="my-area" class="text-xs text-slate-400"></p></div>
+<div class="flex gap-1 bg-dark-800 border border-dark-700 rounded-xl p-1 text-sm" role="tablist">
+<button data-tab="local" role="tab" class="ptab px-3 py-1.5 rounded-lg">Local</button>
+<button data-tab="out_of_state" role="tab" class="ptab px-3 py-1.5 rounded-lg">Out of state</button>
+<button data-tab="overseas" role="tab" class="ptab px-3 py-1.5 rounded-lg">Overseas</button>
+</div>
+</div>
+<div id="public-list" class="grid gap-3 sm:grid-cols-2"><p class="text-slate-500 text-sm">Loading…</p></div>
+</section>
 <section><h2 class="text-xl font-bold mb-3">Invites</h2><div id="invites-list" class="grid gap-3 sm:grid-cols-2"><p class="text-slate-500 text-sm">Loading…</p></div></section>
 <section><h2 class="text-xl font-bold mb-3">My rooms</h2><div id="mine-list" class="grid gap-3"><p class="text-slate-500 text-sm">Loading…</p></div></section>
 </div>

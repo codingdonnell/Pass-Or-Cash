@@ -23,7 +23,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     : `<span class="${cls} rounded-full bg-dark-700 grid place-items-center">${esc(u.avatar || '🙂')}</span>`;
 
   let info = null, ws = null, localStream = null, iceServers = null, myId = null, isHost = false, inCall = false, leaving = false;
-  let micOn = true, camOn = true, maxPeople = 6;
+  let micOn = true, camOn = true, maxPeople = 6, isPublic = false, locked = false;
   const peers = new Map(); // clientId -> { info, pc, tile, polite, initiator, makingOffer, ignoreOffer }
 
   function send(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
@@ -38,6 +38,9 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
       document.title = `${info.name} · Pass or Cash`;
       $('pj-name').textContent = info.name;
       $('pj-host').textContent = `Hosted by $${info.host.username}`;
+      isPublic = info.kind === 'public'; locked = !!info.locked;
+      $('pj-kind').textContent = isPublic ? `Public room · ${info.regionName} · ${info.label}${locked ? ' · locked' : ''}` : 'Group room · invite-only';
+      $('pj-safety').classList.toggle('hidden', !isPublic);
       $('pj-live').innerHTML = info.live.length
         ? info.live.map((u) => `<span class="flex items-center gap-1 bg-dark-900 rounded-full pl-1 pr-3 py-1">${avatarHtml(u, 'w-6 h-6 text-sm')}$${esc(u.username)}</span>`).join('') + `<span class="text-emerald-300 self-center">${info.live.length}/${maxPeople} in now</span>`
         : '<span class="text-slate-500">Nobody is in yet.</span>';
@@ -47,6 +50,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
       btn.disabled = full;
       btn.textContent = full ? `Room is full (${maxPeople}/${maxPeople})` : 'Join call';
       pjMsg(info.member ? '' : 'Group rooms are for members. Join to get in.');
+      if (info.member && isPublic && locked && !info.isHost && !info.live.some((u) => u.username === POC.me?.username)) { btn.disabled = true; btn.textContent = 'Room is locked'; }
     } catch (e) {
       $('pj-name').textContent = 'Group room';
       if (e.status === 401 || e.status === 503) { pjMsg('Log in to join this room.'); POC.openAuth?.('login'); }
@@ -98,10 +102,12 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
         case 'room-peer-left': removePeer(msg.id); layout(); applyQuality(); break;
         case 'room-signal': onSignal(msg.from, msg.data); break;
         case 'room-peer-media': { const p = peers.get(msg.id); if (p) { p.info.mic = msg.mic; p.info.cam = msg.cam; drawBadges(p.tile, p.info); } break; }
-        case 'room-report-received': toast(`Reported $${msg.username}. You won't see or hear each other in rooms.`); break;
+        case 'room-report-received': toast(`Reported $${msg.username}. You won't see or hear each other in rooms${isPublic ? ', and they can\'t join rooms you host' : ''}.`); break;
         case 'room-full': finish(`This room is full (${msg.max} people). Try again when someone leaves.`, true); break;
         case 'room-error': finish(msg.error || 'Could not join this room.', true); break;
         case 'room-removed': finish('The host removed you from this room.'); break;
+        case 'room-auto-removed': finish('You were removed from this room after reports from other people in it.'); break;
+        case 'room-locked': locked = !!msg.locked; setLockBtn(); toast(locked ? 'Room locked. No new people can join.' : 'Room unlocked. New people can join.'); break;
         case 'room-ended': finish('The host ended this room.'); break;
         case 'room-replaced': finish('You joined this room from another tab or device.'); break;
         case 'join-required': finish('Group rooms are for members.', true); POC.showJoin?.(); break;
@@ -118,7 +124,11 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     $('call').classList.remove('hidden'); $('call').classList.add('flex');
     document.querySelector('footer')?.classList.add('hidden');
     $('call-name').textContent = msg.room.name;
-    $('btn-invite').classList.toggle('hidden', !isHost);
+    isPublic = msg.room.kind === 'public'; locked = !!msg.room.locked;
+    $('btn-invite').classList.toggle('hidden', !isHost || isPublic);
+    $('btn-lock').classList.toggle('hidden', !isHost || !isPublic);
+    $('call-safety').classList.toggle('hidden', !isPublic);
+    setLockBtn();
     $('btn-end').classList.toggle('hidden', !isHost);
     status('');
     if (!$('tile-me')) {
@@ -308,6 +318,15 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     if (!confirm('End this room for everyone?')) return;
     try { await api('POST', `/api/rooms/${roomId}/end`); } catch (e) { toast(e.message, false); }
   });
+  function setLockBtn() {
+    const b = $('btn-lock');
+    b.textContent = locked ? '🔒' : '🔓';
+    b.classList.toggle('off', locked);
+    b.title = b.ariaLabel = locked ? 'Unlock room (let new people join)' : 'Lock room (no new joins)';
+  }
+  $('btn-lock').addEventListener('click', async () => {
+    try { const r = await api('POST', `/api/rooms/${roomId}/lock`, { locked: !locked }); locked = r.locked; setLockBtn(); } catch (e) { toast(e.message, false); }
+  });
   function report(id) {
     const p = peers.get(id);
     if (!p) return;
@@ -317,7 +336,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
   }
   async function removeFromRoom(id) {
     const p = peers.get(id);
-    if (!p || !isHost || !confirm(`Remove $${p.info.username} from this room? Their invite is cancelled too.`)) return;
+    if (!p || !isHost || !confirm(isPublic ? `Remove $${p.info.username} from this room? They won't be able to rejoin it.` : `Remove $${p.info.username} from this room? Their invite is cancelled too.`)) return;
     try { await api('POST', `/api/rooms/${roomId}/remove`, { username: p.info.username }); } catch (e) { toast(e.message, false); }
   }
 
