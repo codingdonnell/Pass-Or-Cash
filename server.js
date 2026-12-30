@@ -21,6 +21,7 @@ for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed'
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
 const PUBLIC_FILES = new Set(['/app.css', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg']);
+app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
 app.use((req, res, next) => (PUBLIC_FILES.has(req.path) ? res.sendFile(path.join(__dirname, req.path)) : next()));
 
@@ -83,7 +84,7 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
   // tokens = total spendable balance (may end in .5); rewardTokens are spendable but never cash-out eligible.
   res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
-    email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id) }); // private: only ever sent to the account owner
+    email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id) }); // private: only ever sent to the account owner
 }));
 app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
   const toId = await db.userIdByName(String(req.body.to || '').trim());
@@ -169,6 +170,10 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
     // iAddedThem: they can see my locked posts. theyAddedMe: I can see their locked posts.
     iAddedThem: !!me && !isMe && await posts.isFriend(me.id, p.id),
     theyAddedMe: !!me && !isMe && await posts.isFriend(p.id, me.id),
+    // friendState (me → them): none | outgoing | incoming | friends. friends: their public (mutual) friends list.
+    friendState: me && !isMe ? await posts.friendState(me.id, p.id) : 'none',
+    friends: await posts.listFriends(p.id),
+    friendRequests: isMe ? await posts.incomingRequestCount(p.id) : undefined,
     posts: await posts.listForProfile(p.id, me ? me.id : null)
   });
 }));
@@ -212,7 +217,7 @@ app.post('/api/posts', needDb, requireUser, rawMedia, wrap(async (req, res) => h
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   const r = await posts.getPostMedia(parseInt(req.params.id, 10) || 0, me ? me.id : null);
-  if (r.status === 403) return res.status(403).json({ error: 'Locked. Only friends the owner picked can see this post.' });
+  if (r.status === 403) return res.status(403).json({ error: 'Locked. Only the owner\'s friends can see this post.' });
   if (r.status !== 200) return res.status(404).end();
   const p = r.post;
   media.sendBytes(req, res, p.data, p.mime, p.visibility === 'public' ? 'public, max-age=3600' : 'private, no-store');
@@ -235,9 +240,30 @@ app.get('/api/feed', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   res.json(await posts.feed(me ? me.id : null, req.query.before));
 }));
-app.get('/api/friends', needDb, requireUser, wrap(async (req, res) => res.json({ friends: await posts.listFriends(req.user.id) })));
-app.post('/api/friends', needDb, requireUser, wrap(async (req, res) => res.json(await posts.addFriend(req.user.id, req.body?.username))));
-app.delete('/api/friends/:username', needDb, requireUser, wrap(async (req, res) => res.json(await posts.removeFriend(req.user.id, req.params.username))));
+// Friends: requests must be accepted; accepted friends see each other's locked posts.
+const friendLimit = (key, max) => (req, res, next) => (limited(key + ':' + req.user.id, max, 60 * 60 * 1000)
+  ? res.status(429).json({ error: 'Slow down a little. Try again soon.' }) : next());
+const frSend = friendLimit('friend-send', 60), frAct = friendLimit('friend-act', 300);
+async function sendRequest(req, res) {
+  const r = await posts.sendFriendRequest(req.user.id, req.body?.username);
+  if (r.status === 'requested') notifyUser(r.toId, { type: 'friend-request', from: req.user.username });
+  if (r.status === 'friends') notifyUser(r.toId, { type: 'friend-accepted', by: req.user.username });
+  res.json({ username: r.username, status: r.status });
+}
+app.get('/api/friends', needDb, requireUser, wrap(async (req, res) => res.json({
+  friends: await posts.listFriends(req.user.id), ...(await posts.listFriendRequests(req.user.id)),
+  oneWay: await posts.listOneWayAccess(req.user.id) })));
+app.post('/api/friends', needDb, requireUser, frSend, wrap(sendRequest)); // same as /api/friends/requests (kept for old pages)
+app.delete('/api/friends/:username', needDb, requireUser, frAct, wrap(async (req, res) => res.json(await posts.removeFriend(req.user.id, req.params.username))));
+app.get('/api/friends/requests', needDb, requireUser, wrap(async (req, res) => res.json(await posts.listFriendRequests(req.user.id))));
+app.post('/api/friends/requests', needDb, requireUser, frSend, wrap(sendRequest));
+app.post('/api/friends/requests/:username/accept', needDb, requireUser, frAct, wrap(async (req, res) => {
+  const r = await posts.acceptFriendRequest(req.user.id, req.params.username);
+  notifyUser(r.fromId, { type: 'friend-accepted', by: req.user.username });
+  res.json({ username: r.username, status: r.status });
+}));
+app.post('/api/friends/requests/:username/decline', needDb, requireUser, frAct, wrap(async (req, res) => res.json(await posts.declineFriendRequest(req.user.id, req.params.username))));
+app.delete('/api/friends/requests/:username', needDb, requireUser, frAct, wrap(async (req, res) => res.json(await posts.cancelFriendRequest(req.user.id, req.params.username))));
 
 // Old clip URLs keep working: clips were moved into posts (public videos).
 app.post('/api/videos', needDb, requireUser, rawMedia, wrap(async (req, res) => handleUpload(req, res, 'public')));

@@ -92,7 +92,7 @@ justify-between">
 </div>
 <nav class="hidden md:flex space-x-6 text-sm text-slate-300">
 <a href="/" class="hover:text-white transition">Home</a>
-<a href="/feed" class="hover:text-white transition">Feed</a>
+<a href="/feed" class="hover:text-white transition">Viewing Room</a>
 <a href="/challenges" class="hover:text-white transition">Challenges</a>
 <a href="/#pricing" class="hover:text-white transition">Pricing</a>
 </nav>
@@ -121,12 +121,26 @@ justify-between">
 <div class="flex flex-wrap gap-2">
 <button id="p-match" class="match-btn px-6 py-3 rounded-xl font-extrabold disabled:opacity-40 disabled:cursor-not-allowed">Match</button>
 <button id="p-send" class="px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Send tokens</button>
-<button id="p-friend" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold" title="Friends can see your locked posts">Add to my friends</button>
+<button id="p-friend" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold" title="Friends can see each other's locked posts">Add friend</button>
+<button id="p-friend-decline" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Decline</button>
 <button id="p-edit-toggle" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Edit page</button>
-<button id="p-settings" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Settings</button>
+<button id="p-settings" class="hidden px-4 py-3 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold">Settings <span id="p-req-badge" class="hidden ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white"></span></button>
 </div>
 </div>
 <p id="p-bio" class="px-6 pb-6 text-slate-300 whitespace-pre-line"></p>
+</section>
+
+<section id="p-requests" class="hidden mt-6 rounded-3xl border border-amber-400/40 bg-dark-800 p-6">
+<h2 class="text-xl font-bold mb-3">Friend requests <span id="p-requests-count" class="ml-1 text-sm px-2 py-0.5 rounded-full bg-rose-500 text-white"></span></h2>
+<ul id="p-requests-in" class="space-y-2"></ul>
+<div id="p-requests-out-box" class="hidden mt-4"><p class="text-sm font-semibold text-slate-400 mb-2">Sent, waiting for an answer</p><ul id="p-requests-out" class="space-y-2"></ul></div>
+<p id="p-requests-msg" class="text-sm mt-2"></p>
+</section>
+
+<section id="p-friends" class="mt-6 rounded-3xl border border-dark-700 bg-dark-800 p-6">
+<h2 class="text-xl font-bold mb-3">Friends <span id="p-friends-count" class="text-slate-400 font-normal text-base"></span></h2>
+<ul id="p-friends-list" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2"></ul>
+<p id="p-friends-empty" class="hidden text-slate-500 text-sm">No friends yet.</p>
 </section>
 
 <section id="p-edit" class="hidden mt-6 rounded-3xl border border-dark-700 bg-dark-800 p-6 space-y-4">
@@ -169,7 +183,7 @@ justify-between">
 <input id="c-caption" maxlength="200" placeholder="Caption (optional, 200 characters)" class="w-full max-w-xl bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
 <fieldset class="space-y-1 text-sm">
 <label class="flex items-start gap-2"><input type="radio" name="c-vis" value="public" checked class="mt-1"> <span><b>Public</b>: anyone can see it, like or dislike it. You get half a token for posting (up to 10 posts a day).</span></label>
-<label class="flex items-start gap-2"><input type="radio" name="c-vis" value="locked" class="mt-1"> <span><b>🔒 Locked</b>: only friends you pick in Settings can see it. No likes or rewards.</span></label>
+<label class="flex items-start gap-2"><input type="radio" name="c-vis" value="locked" class="mt-1"> <span><b>🔒 Locked</b>: only you and your friends can see it. No likes or rewards.</span></label>
 </fieldset>
 <div class="flex items-center gap-3"><button id="c-post" class="match-btn px-6 py-2 rounded-xl font-bold disabled:opacity-40" disabled>Post</button><span id="c-msg" class="text-sm"></span></div>
 <p class="text-xs text-slate-500">Photos up to 5 MB (location data is removed), videos up to 60 seconds / 15 MB. Up to 30 posts during the beta. Posts must follow the <a href="/guidelines" class="underline">Community Guidelines</a>, locked ones too; posts reported by 3 members are hidden. Reward tokens can be spent but not cashed out.</p>

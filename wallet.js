@@ -37,7 +37,15 @@ window.POC = window.POC || {};
     $('login-btn').classList.toggle('hidden', !POC.accounts || logged);
     $('signup-btn').classList.toggle('hidden', !POC.accounts || logged);
     $('wallet-btn').classList.toggle('hidden', !logged);
-    const mp = $('mypage-btn'); if (mp) { mp.classList.toggle('hidden', !logged); if (logged) mp.href = '/u/' + POC.me.username; }
+    const mp = $('mypage-btn'); if (mp) {
+      mp.classList.toggle('hidden', !logged);
+      if (logged) {
+        mp.href = '/u/' + POC.me.username;
+        const n = POC.me.friendRequests || 0; // incoming friend requests badge
+        mp.textContent = 'My page';
+        if (n) { const b = document.createElement('span'); b.className = 'ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white'; b.textContent = n; b.title = `${n} friend request${n === 1 ? '' : 's'}`; mp.appendChild(b); }
+      }
+    }
     if (logged) POC.loadFilters?.();
     if (logged) { $('hdr-user').textContent = '$' + POC.me.username; $('hdr-tokens').textContent = fmt(POC.me.tokens); }
   }

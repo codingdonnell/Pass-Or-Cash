@@ -42,32 +42,126 @@ async function debitReward(client, userId, halves, kind) {
   return take;
 }
 
-// ---------- Friends (one-way allow-list: owner picks who can see their locked posts) ----------
-async function addFriend(ownerId, username) {
-  const r = await pool().query('SELECT id, username FROM users WHERE lower(username) = lower($1) AND NOT is_banned', [String(username || '').replace(/^\$/, '').trim()]);
-  const f = r.rows[0];
-  if (!f) throw new Error('No player with that username.');
-  if (f.id === ownerId) throw new Error("You can't add yourself.");
-  const n = (await pool().query('SELECT count(*)::int AS n FROM friends WHERE owner_id = $1', [ownerId])).rows[0].n;
-  const exists = (await pool().query('SELECT 1 FROM friends WHERE owner_id = $1 AND friend_id = $2', [ownerId, f.id])).rows.length;
-  if (exists) return { username: f.username, added: false };
-  if (n >= MAX_FRIENDS) throw new Error(`You can have up to ${MAX_FRIENDS} friends.`);
-  try {
-    await pool().query('INSERT INTO friends (owner_id, friend_id) VALUES ($1, $2)', [ownerId, f.id]);
-  } catch (e) { if (e.code !== '23505') throw e; }
-  return { username: f.username, added: true };
+// ---------- Friends ----------
+// A friends(owner_id, friend_id) row means friend_id may see owner_id's locked posts.
+// Friend requests: accepting one writes rows in BOTH directions, so friends see each other's locked posts.
+// "Friends" shown on profiles = mutual pairs (both rows). Older one-way rows (from the previous "Add to my
+// friends" button) keep granting locked-post access but are not shown as friends; the owner can still revoke them.
+const MAX_PENDING_OUT = 100;
+const cleanName = (u) => String(u || '').replace(/^\$/, '').trim();
+async function findUser(username) {
+  const r = await pool().query('SELECT id, username FROM users WHERE lower(username) = lower($1) AND NOT is_banned', [cleanName(username)]);
+  if (!r.rows[0]) throw new Error('No player with that username.');
+  return r.rows[0];
 }
-async function removeFriend(ownerId, username) {
-  const id = await db.userIdByName(String(username || '').replace(/^\$/, '').trim());
+const shapeUser = (x) => ({ username: x.username, avatar: x.avatar, avatarUrl: db.avatarUrl(x.username, x.has_photo, x.avatar_ver), since: x.created_at });
+const USER_COLS = 'u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo';
+
+async function areFriends(a, b) {
+  if (!a || !b) return false;
+  const r = await pool().query('SELECT count(*)::int AS n FROM friends WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)', [a, b]);
+  return r.rows[0].n === 2;
+}
+async function friendCount(client, userId) {
+  return (await client.query(
+    'SELECT count(*)::int AS n FROM friends a JOIN friends b ON b.owner_id = a.friend_id AND b.friend_id = a.owner_id WHERE a.owner_id = $1', [userId])).rows[0].n;
+}
+async function makeFriends(client, a, b) {
+  for (const [o, f] of [[a, b], [b, a]]) {
+    await client.query('INSERT INTO friends (owner_id, friend_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [o, f]);
+  }
+  await client.query('DELETE FROM friend_requests WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)', [a, b]);
+}
+
+// Send a friend request. If they already asked me, this accepts it. Returns { username, status, toId }
+// status: 'requested' | 'friends' (became friends now) | 'already-friends' | 'already-requested'
+async function sendFriendRequest(meId, username) {
+  const t = await findUser(username);
+  if (t.id === meId) throw new Error("You can't add yourself.");
+  return tx(async (client) => {
+    if ((await client.query('SELECT count(*)::int AS n FROM friends WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)', [meId, t.id])).rows[0].n === 2) {
+      return { username: t.username, status: 'already-friends', toId: t.id };
+    }
+    const theirs = (await client.query('SELECT id FROM friend_requests WHERE from_id = $1 AND to_id = $2', [t.id, meId])).rows[0];
+    if (theirs) {
+      if (await friendCount(client, meId) >= MAX_FRIENDS) throw new Error(`You can have up to ${MAX_FRIENDS} friends.`);
+      await makeFriends(client, meId, t.id);
+      return { username: t.username, status: 'friends', toId: t.id };
+    }
+    if ((await client.query('SELECT id FROM friend_requests WHERE from_id = $1 AND to_id = $2', [meId, t.id])).rows[0]) {
+      return { username: t.username, status: 'already-requested', toId: t.id };
+    }
+    if (await friendCount(client, meId) >= MAX_FRIENDS) throw new Error(`You can have up to ${MAX_FRIENDS} friends.`);
+    const out = (await client.query('SELECT count(*)::int AS n FROM friend_requests WHERE from_id = $1', [meId])).rows[0].n;
+    if (out >= MAX_PENDING_OUT) throw new Error(`You have ${MAX_PENDING_OUT} requests waiting. Cancel some first.`);
+    await client.query('INSERT INTO friend_requests (from_id, to_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [meId, t.id]);
+    return { username: t.username, status: 'requested', toId: t.id };
+  });
+}
+async function acceptFriendRequest(meId, username) {
+  const t = await findUser(username);
+  return tx(async (client) => {
+    const req = (await client.query('SELECT id FROM friend_requests WHERE from_id = $1 AND to_id = $2', [t.id, meId])).rows[0];
+    if (!req) throw new Error('No friend request from that player.');
+    if (await friendCount(client, meId) >= MAX_FRIENDS) throw new Error(`You can have up to ${MAX_FRIENDS} friends.`);
+    await makeFriends(client, meId, t.id);
+    return { username: t.username, status: 'friends', fromId: t.id };
+  });
+}
+async function declineFriendRequest(meId, username) {
+  const t = await findUser(username);
+  const r = await pool().query('DELETE FROM friend_requests WHERE from_id = $1 AND to_id = $2', [t.id, meId]);
+  return { username: t.username, declined: r.rowCount > 0 };
+}
+async function cancelFriendRequest(meId, username) {
+  const t = await findUser(username);
+  const r = await pool().query('DELETE FROM friend_requests WHERE from_id = $1 AND to_id = $2', [meId, t.id]);
+  return { username: t.username, cancelled: r.rowCount > 0 };
+}
+async function listFriendRequests(meId) {
+  const q = (col, other) => pool().query(
+    `SELECT ${USER_COLS}, r.created_at FROM friend_requests r JOIN users u ON u.id = r.${other}
+     WHERE r.${col} = $1 AND NOT u.is_banned ORDER BY r.created_at DESC`, [meId]);
+  const [inc, out] = await Promise.all([q('to_id', 'from_id'), q('from_id', 'to_id')]);
+  return { incoming: inc.rows.map(shapeUser), outgoing: out.rows.map(shapeUser) };
+}
+async function incomingRequestCount(meId) {
+  return (await pool().query(
+    'SELECT count(*)::int AS n FROM friend_requests r JOIN users u ON u.id = r.from_id WHERE r.to_id = $1 AND NOT u.is_banned', [meId])).rows[0].n;
+}
+// Unfriend: removes access both ways and any pending requests between the two players.
+async function removeFriend(meId, username) {
+  const id = await db.userIdByName(cleanName(username));
   if (!id) throw new Error('No player with that username.');
-  const r = await pool().query('DELETE FROM friends WHERE owner_id = $1 AND friend_id = $2', [ownerId, id]);
-  return { removed: r.rowCount > 0 };
+  return tx(async (client) => {
+    const r = await client.query('DELETE FROM friends WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)', [meId, id]);
+    await client.query('DELETE FROM friend_requests WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)', [meId, id]);
+    return { removed: r.rowCount > 0 };
+  });
 }
-async function listFriends(ownerId) {
+// Mutual friends (public list on a profile).
+async function listFriends(userId) {
   const r = await pool().query(
-    `SELECT u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo, f.created_at FROM friends f JOIN users u ON u.id = f.friend_id
-     WHERE f.owner_id = $1 ORDER BY f.created_at DESC`, [ownerId]);
-  return r.rows.map((x) => ({ username: x.username, avatar: x.avatar, avatarUrl: db.avatarUrl(x.username, x.has_photo, x.avatar_ver), added: x.created_at }));
+    `SELECT ${USER_COLS}, a.created_at FROM friends a JOIN friends b ON b.owner_id = a.friend_id AND b.friend_id = a.owner_id
+     JOIN users u ON u.id = a.friend_id WHERE a.owner_id = $1 AND NOT u.is_banned ORDER BY a.created_at DESC, u.username`, [userId]);
+  return r.rows.map(shapeUser);
+}
+// Older one-way rows: players who can see my locked posts but are not mutual friends (so I can revoke them).
+async function listOneWayAccess(userId) {
+  const r = await pool().query(
+    `SELECT ${USER_COLS}, a.created_at FROM friends a JOIN users u ON u.id = a.friend_id
+     LEFT JOIN friends b ON b.owner_id = a.friend_id AND b.friend_id = a.owner_id
+     WHERE a.owner_id = $1 AND b.owner_id IS NULL ORDER BY a.created_at DESC`, [userId]);
+  return r.rows.map(shapeUser);
+}
+// Relationship from me to them: none | outgoing (I asked) | incoming (they asked) | friends
+async function friendState(meId, otherId) {
+  if (!meId || !otherId || meId === otherId) return 'none';
+  if (await areFriends(meId, otherId)) return 'friends';
+  const r = await pool().query('SELECT from_id FROM friend_requests WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)', [meId, otherId]);
+  if (r.rows.some((x) => x.from_id === otherId)) return 'incoming';
+  if (r.rows.length) return 'outgoing';
+  return 'none';
 }
 async function isFriend(ownerId, viewerId) {
   if (!viewerId) return false;
@@ -241,5 +335,6 @@ async function postIdForLegacyVideo(videoId) {
 }
 
 module.exports = { MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
-  addFriend, removeFriend, listFriends, isFriend, canView, createPost, getPostMedia, deletePost, react, reportPost,
+  sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,
+  removeFriend, listFriends, listOneWayAccess, friendState, areFriends, isFriend, canView, createPost, getPostMedia, deletePost, react, reportPost,
   listForProfile, feed, postIdForLegacyVideo };

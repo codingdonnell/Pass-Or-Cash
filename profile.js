@@ -63,14 +63,14 @@ function POC_setAvatar(el, p) {
       match.disabled = !p.online;
       match.textContent = p.online ? `Match with $${p.username}` : 'Offline';
       match.title = p.online ? 'Start a video chat if they are looking for a match' : 'Match works when they are online';
-      const fb = $('p-friend');
-      fb.classList.remove('hidden');
-      fb.textContent = p.iAddedThem ? '✓ In my friends' : 'Add to my friends';
-      fb.title = p.iAddedThem ? `$${p.username} can see your locked posts. Click to remove.` : `Let $${p.username} see your locked posts`;
+      renderFriendButton();
       const note = $('p-friend-note');
-      note.classList.toggle('hidden', !p.theyAddedMe);
-      note.textContent = p.theyAddedMe ? `🔓 $${p.username} added you as a friend: you can see their locked posts.` : '';
+      const oneWay = p.theyAddedMe && p.friendState !== 'friends';
+      note.classList.toggle('hidden', !oneWay);
+      note.textContent = oneWay ? `🔓 $${p.username} lets you see their locked posts.` : '';
     }
+    renderFriends();
+    if (p.isMe) loadRequests();
     renderClips();
   }
 
@@ -82,18 +82,89 @@ function POC_setAvatar(el, p) {
     POC.bindPosts(grid, posts, renderClips);
   }
 
-  // ----- Friends (who can see my locked posts) -----
+  // ----- Friends (requests; accepted friends see each other's locked posts) -----
+  const avatarHtml = (u, size = 'w-8 h-8') => (u.avatarUrl
+    ? `<img src="${esc(u.avatarUrl)}" alt="" class="${size} rounded-full object-cover shrink-0">`
+    : `<span class="${size} rounded-full bg-dark-900 grid place-items-center shrink-0">${esc(u.avatar)}</span>`);
+  const userLink = (u) => `<a href="/u/${encodeURIComponent(u.username)}" class="flex items-center gap-2 min-w-0 hover:underline">${avatarHtml(u)}<span class="truncate">$${esc(u.username)}</span></a>`;
+
+  function renderFriends() {
+    const list = profile.friends || [];
+    $('p-friends-count').textContent = `(${list.length})`;
+    $('p-friends-empty').classList.toggle('hidden', list.length > 0);
+    $('p-friends-list').innerHTML = list.map((f) => `<li class="bg-dark-900 rounded-xl px-3 py-2">${userLink(f)}</li>`).join('');
+  }
+
+  const FB = {
+    none: ['Add friend', 'Send a friend request. Friends can see each other\'s locked posts.'],
+    outgoing: ['Request sent', 'Click to cancel your request'],
+    incoming: ['Accept request', `Accept the friend request`],
+    friends: ['Friends ✓', 'Click to unfriend']
+  };
+  function renderFriendButton() {
+    const st = profile.friendState || 'none';
+    const fb = $('p-friend');
+    fb.classList.remove('hidden');
+    fb.textContent = FB[st][0];
+    fb.title = FB[st][1];
+    fb.className = fb.className.replace(/\b(bg-indigo-600|hover:bg-indigo-500|bg-dark-700|hover:bg-dark-600)\b/g, '').trim()
+      + (st === 'none' || st === 'incoming' ? ' bg-indigo-600 hover:bg-indigo-500' : ' bg-dark-700 hover:bg-dark-600');
+    $('p-friend-decline').classList.toggle('hidden', st !== 'incoming');
+  }
+  async function friendCall(method, path, body) {
+    const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Could not update friends.');
+    return d;
+  }
+  const reqPath = (u, act) => '/api/friends/requests/' + encodeURIComponent(u) + (act ? '/' + act : '');
   $('p-friend').addEventListener('click', async () => {
     if (!window.POC?.me) { POC.openAuth?.('login'); return; }
-    const adding = !profile.iAddedThem;
-    const r = adding
-      ? await fetch('/api/friends', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: profile.username }) })
-      : await fetch('/api/friends/' + encodeURIComponent(profile.username), { method: 'DELETE' });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { alert(d.error || 'Could not update friends.'); return; }
-    profile.iAddedThem = adding;
+    const u = profile.username, st = profile.friendState || 'none';
+    try {
+      if (st === 'none') {
+        const d = await friendCall('POST', '/api/friends/requests', { username: u });
+        profile.friendState = d.status === 'friends' || d.status === 'already-friends' ? 'friends' : 'outgoing';
+      } else if (st === 'outgoing') {
+        await friendCall('DELETE', reqPath(u)); profile.friendState = 'none';
+      } else if (st === 'incoming') {
+        await friendCall('POST', reqPath(u, 'accept')); profile.friendState = 'friends';
+      } else {
+        if (!confirm(`Unfriend $${u}? You will no longer see each other's locked posts.`)) return;
+        await friendCall('DELETE', '/api/friends/' + encodeURIComponent(u)); profile.friendState = 'none';
+      }
+    } catch (e) { alert(e.message); }
+    await load(true);
     render();
   });
+  $('p-friend-decline').addEventListener('click', async () => {
+    try { await friendCall('POST', reqPath(profile.username, 'decline')); profile.friendState = 'none'; } catch (e) { alert(e.message); }
+    render();
+  });
+
+  // Own page: incoming requests (Accept / Decline) and sent requests (Cancel).
+  async function loadRequests() {
+    const r = await fetch('/api/friends/requests');
+    if (!r.ok) return;
+    const d = await r.json().catch(() => ({ incoming: [], outgoing: [] }));
+    const inc = d.incoming || [], out = d.outgoing || [];
+    $('p-requests').classList.toggle('hidden', !inc.length && !out.length);
+    const cnt = $('p-requests-count'); cnt.textContent = inc.length; cnt.classList.toggle('hidden', !inc.length);
+    const badge = $('p-req-badge'); if (badge) { badge.textContent = inc.length; badge.classList.toggle('hidden', !inc.length); }
+    const row = (u, btns) => `<li class="flex items-center justify-between gap-2 bg-dark-900 rounded-xl px-3 py-2">${userLink(u)}<span class="flex gap-2 shrink-0">${btns}</span></li>`;
+    const b = (cls, act, u, label) => `<button data-${act}="${esc(u)}" class="text-sm px-3 py-1 rounded-lg ${cls}">${label}</button>`;
+    $('p-requests-in').innerHTML = inc.map((u) => row(u, b('bg-indigo-600 hover:bg-indigo-500', 'accept', u.username, 'Accept') + b('bg-dark-700 hover:bg-dark-600', 'decline', u.username, 'Decline'))).join('')
+      || '<li class="text-slate-500 text-sm">No new requests.</li>';
+    $('p-requests-out-box').classList.toggle('hidden', !out.length);
+    $('p-requests-out').innerHTML = out.map((u) => row(u, b('bg-dark-700 hover:bg-dark-600', 'cancel', u.username, 'Cancel'))).join('');
+    const act = async (method, path) => {
+      try { await friendCall(method, path); } catch (e) { $('p-requests-msg').textContent = e.message; }
+      await load(true); renderFriends(); loadRequests(); POC.refresh?.();
+    };
+    $('p-requests').querySelectorAll('[data-accept]').forEach((x) => x.onclick = () => act('POST', reqPath(x.dataset.accept, 'accept')));
+    $('p-requests').querySelectorAll('[data-decline]').forEach((x) => x.onclick = () => act('POST', reqPath(x.dataset.decline, 'decline')));
+    $('p-requests').querySelectorAll('[data-cancel]').forEach((x) => x.onclick = () => act('DELETE', reqPath(x.dataset.cancel)));
+  }
 
   // ----- Match + send tokens -----
   $('p-match').addEventListener('click', () => {

@@ -132,6 +132,8 @@
         case 'tip-sent': toast(`You tipped ${msg.amount} tokens`); window.POC?.refresh(); break;
         case 'tip-received': toast(`$${msg.from} tipped you ${msg.net} tokens!`); window.POC?.refresh(); break;
         case 'tokens-received': window.POC?.refresh(); break;
+        case 'friend-request': toast(`$${msg.from} sent you a friend request`); window.POC?.refresh(); break;
+        case 'friend-accepted': toast(`$${msg.by} accepted your friend request`); break;
         case 'tip-error': toast(msg.error); break;
         case 'login-required': end(); window.POC?.openAuth('login'); break;
         case 'join-required': end(); window.POC?.showJoin?.(); break;

@@ -85,29 +85,58 @@ window.POC = window.POC || {};
         <button class="${btn}">${me.recoveryCodesLeft ? 'Make new codes' : 'Get recovery codes'}</button><p id="st-codes-msg" class="text-sm"></p>
       </form>
       <div class="space-y-2 border-t border-dark-700 pt-4">
-        <p class="font-semibold">Friends <span class="text-xs font-normal text-slate-400">(only these players can see your 🔒 locked posts)</span></p>
-        <form id="st-fr-form" class="flex gap-2"><input id="st-fr-name" placeholder="$username" class="${input}" required><button class="px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg">Add</button></form>
+        <p class="font-semibold">Friends <span class="text-xs font-normal text-slate-400">(friends see each other's 🔒 locked posts; your friends list shows on your page)</span></p>
+        <form id="st-fr-form" class="flex gap-2"><input id="st-fr-name" placeholder="$username" class="${input}" required><button class="px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg whitespace-nowrap">Send request</button></form>
         <p id="st-fr-msg" class="text-sm"></p>
+        <div id="st-fr-in-box" class="hidden"><p class="text-sm font-semibold">Friend requests <span id="st-fr-badge" class="ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white"></span></p><ul id="st-fr-in" class="space-y-1 text-sm mt-1"></ul></div>
+        <div id="st-fr-out-box" class="hidden"><p class="text-sm font-semibold text-slate-400">Sent requests</p><ul id="st-fr-out" class="space-y-1 text-sm mt-1"></ul></div>
         <ul id="st-fr-list" class="space-y-1 text-sm max-h-48 overflow-y-auto"><li class="text-slate-500">Loading...</li></ul>
+        <div id="st-fr-oneway-box" class="hidden"><p class="text-sm font-semibold text-slate-400">Can also see your locked posts <span class="text-xs font-normal">(added before friend requests existed)</span></p><ul id="st-fr-oneway" class="space-y-1 text-sm mt-1"></ul></div>
       </div>`);
     const frList = m.querySelector('#st-fr-list'), frMsg = m.querySelector('#st-fr-msg');
+    const who = (f) => `<a href="/u/${encodeURIComponent(f.username)}" class="hover:underline">${f.avatarUrl ? `<img src="${esc(f.avatarUrl)}" alt="" class="inline-block w-5 h-5 rounded-full object-cover align-middle">` : esc(f.avatar)} $${esc(f.username)}</a>`;
+    const li = (f, btns) => `<li class="flex items-center justify-between gap-2 bg-dark-900 rounded-lg px-3 py-1.5">${who(f)}<span class="flex gap-3">${btns}</span></li>`;
+    const b = (attr, u, label, cls) => `<button data-${attr}="${esc(u)}" class="text-xs ${cls}">${label}</button>`;
+    const call = async (method, path) => {
+      const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+      return data;
+    };
+    const rq = (u, act) => '/api/friends/requests/' + encodeURIComponent(u) + (act ? '/' + act : '');
     async function loadFriends() {
-      const r = await fetch('/api/friends'); const d = await r.json().catch(() => ({ friends: [] }));
-      frList.innerHTML = (d.friends || []).map((f) => `<li class="flex items-center justify-between bg-dark-900 rounded-lg px-3 py-1.5">
-        <a href="/u/${encodeURIComponent(f.username)}" class="hover:underline">${f.avatarUrl ? `<img src="${esc(f.avatarUrl)}" alt="" class="inline-block w-5 h-5 rounded-full object-cover align-middle">` : esc(f.avatar)} $${esc(f.username)}</a>
-        <button data-unfriend="${esc(f.username)}" class="text-xs text-rose-300 hover:text-rose-200">Remove</button></li>`).join('')
-        || '<li class="text-slate-500">No friends yet. Add someone here or with "Add to my friends" on their page.</li>';
-      frList.querySelectorAll('[data-unfriend]').forEach((b) => b.addEventListener('click', async () => {
-        const r2 = await fetch('/api/friends/' + encodeURIComponent(b.dataset.unfriend), { method: 'DELETE' });
-        if (r2.ok) { say(frMsg, `Removed $${b.dataset.unfriend}. They can no longer see your locked posts.`, true); loadFriends(); }
+      const r = await fetch('/api/friends'); const d = await r.json().catch(() => ({}));
+      const inc = d.incoming || [], out = d.outgoing || [], one = d.oneWay || [];
+      m.querySelector('#st-fr-in-box').classList.toggle('hidden', !inc.length);
+      m.querySelector('#st-fr-badge').textContent = inc.length;
+      m.querySelector('#st-fr-in').innerHTML = inc.map((f) => li(f, b('accept', f.username, 'Accept', 'text-emerald-300 hover:text-emerald-200') + b('decline', f.username, 'Decline', 'text-slate-400 hover:text-white'))).join('');
+      m.querySelector('#st-fr-out-box').classList.toggle('hidden', !out.length);
+      m.querySelector('#st-fr-out').innerHTML = out.map((f) => li(f, b('cancel', f.username, 'Cancel', 'text-slate-400 hover:text-white'))).join('');
+      frList.innerHTML = (d.friends || []).map((f) => li(f, b('unfriend', f.username, 'Unfriend', 'text-rose-300 hover:text-rose-200'))).join('')
+        || '<li class="text-slate-500">No friends yet. Send a request here or with "Add friend" on their page.</li>';
+      m.querySelector('#st-fr-oneway-box').classList.toggle('hidden', !one.length);
+      m.querySelector('#st-fr-oneway').innerHTML = one.map((f) => li(f, b('revoke', f.username, 'Remove access', 'text-rose-300 hover:text-rose-200'))).join('');
+      const on = (attr, fn) => m.querySelectorAll(`[data-${attr}]`).forEach((x) => x.addEventListener('click', async () => {
+        try { say(frMsg, await fn(x.dataset[attr]), true); } catch (err) { say(frMsg, err.message, false); }
+        loadFriends(); POC.refresh?.();
       }));
+      on('accept', async (u) => { await call('POST', rq(u, 'accept')); return `You and $${u} are now friends.`; });
+      on('decline', async (u) => { await call('POST', rq(u, 'decline')); return `Declined $${u}'s request.`; });
+      on('cancel', async (u) => { await call('DELETE', rq(u)); return `Cancelled your request to $${u}.`; });
+      on('unfriend', async (u) => {
+        if (!confirm(`Unfriend $${u}? You will no longer see each other's locked posts.`)) return '';
+        await call('DELETE', '/api/friends/' + encodeURIComponent(u)); return `Unfriended $${u}.`;
+      });
+      on('revoke', async (u) => { await call('DELETE', '/api/friends/' + encodeURIComponent(u)); return `$${u} can no longer see your locked posts.`; });
     }
     loadFriends();
     m.querySelector('#st-fr-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        const r = await post('/api/friends', { username: m.querySelector('#st-fr-name').value });
-        say(frMsg, r.added ? `Added $${r.username}. They can see your locked posts.` : `$${r.username} is already a friend.`, true);
+        const r = await post('/api/friends/requests', { username: m.querySelector('#st-fr-name').value });
+        const text = { requested: `Request sent to $${r.username}.`, friends: `$${r.username} had already asked you, so you are now friends.`,
+          'already-friends': `$${r.username} is already your friend.`, 'already-requested': `You already sent $${r.username} a request.` }[r.status] || 'Done.';
+        say(frMsg, text, true);
         m.querySelector('#st-fr-name').value = ''; loadFriends();
       } catch (err) { say(frMsg, err.message, false); }
     });

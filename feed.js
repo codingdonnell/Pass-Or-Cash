@@ -1,4 +1,4 @@
-// Pass or Cash: public feed (/feed) of the newest public posts, 12 at a time.
+// Pass or Cash: public Viewing Room (/feed, alias /viewing-room) of the newest public posts, 12 at a time.
 (() => {
   const $ = (id) => document.getElementById(id);
   const gate = $('age-gate'), ageCheck = $('age-check'), ageYes = $('age-yes');
