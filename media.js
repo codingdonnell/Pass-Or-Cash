@@ -164,9 +164,15 @@ function mp4HasVideo(buf) {
 // Check an upload and return { kind, mime, data } ready to store.
 // asMusic: the poster picked "Music", so only an audio file is accepted (an .m4a with a generic MP4 brand is
 // accepted as audio when it has no video track).
-function prepareUpload(buf, { asMusic = false } = {}) {
-  if (!buf || !Buffer.isBuffer(buf) || !buf.length) throw new Error(asMusic ? 'Choose a song to post.' : 'Choose a photo or video to post.');
+// asReel: the poster picked "Reel", so only a video is accepted (stored as kind 'reel').
+function prepareUpload(buf, { asMusic = false, asReel = false } = {}) {
+  if (!buf || !Buffer.isBuffer(buf) || !buf.length) throw new Error(asMusic ? 'Choose a song to post.' : asReel ? 'Record or choose a video for your reel.' : 'Choose a photo or video to post.');
   let t = sniff(buf);
+  if (asReel) {
+    if (!t || t.kind !== 'video') throw new Error('Reels must be a WebM, MP4 or MOV video.');
+    if (buf.length > VIDEO_MAX_BYTES) throw new Error('Reels must be under 15 MB during the beta (about 60 seconds).');
+    return { kind: 'reel', mime: t.mime, data: buf };
+  }
   if (asMusic) {
     if (t && t.kind === 'video' && buf.toString('latin1', 4, 8) === 'ftyp' && !mp4HasVideo(buf)) t = { kind: 'music', mime: 'audio/mp4' };
     if (!t || t.kind !== 'music') throw new Error('Upload an MP3, M4A/AAC, WAV or OGG audio file.');
@@ -178,6 +184,45 @@ function prepareUpload(buf, { asMusic = false } = {}) {
   if (t.kind === 'video' && buf.length > VIDEO_MAX_BYTES) throw new Error('Videos must be under 15 MB (about 60 seconds).');
   const data = t.kind === 'photo' ? stripMetadata(buf, t.mime) : buf;
   return { kind: t.kind, mime: t.mime, data };
+}
+
+// Length of a video in milliseconds, read from the file itself, or null when the file doesn't say.
+//   MP4 / MOV: the movie header ('mvhd': timescale + duration, version 0 or 1).
+//   WebM: Segment Info Duration (float, in TimecodeScale units; default 1 ms). Browser recordings (MediaRecorder)
+//         often leave it out, so the caller falls back to the length the browser measured.
+function videoDurationMs(buf) {
+  if (!buf || buf.length < 12) return null;
+  try {
+    const t = sniff(buf);
+    if (!t || t.kind !== 'video') return null;
+    if (t.mime === 'video/webm') {
+      const head = buf.subarray(0, Math.min(buf.length, 256 * 1024));
+      let scale = 1000000;
+      const ts = head.indexOf(Buffer.from([0x2a, 0xd7, 0xb1]));
+      if (ts !== -1) {
+        const sz = head[ts + 3] >= 0x80 ? head[ts + 3] & 0x7f : 0; // element size: a 1-byte vint (0x8N) in practice
+        if (sz > 0 && sz <= 6) { let v = 0; for (let k = 0; k < sz; k++) v = v * 256 + head[ts + 4 + k]; if (v > 0) scale = v; }
+      }
+      const d = head.indexOf(Buffer.from([0x44, 0x89]));
+      if (d === -1) return null;
+      const sz = head[d + 2];
+      let units = null;
+      if (sz === 0x88) units = head.readDoubleBE(d + 3);
+      else if (sz === 0x84) units = head.readFloatBE(d + 3);
+      if (units == null || !Number.isFinite(units) || units <= 0) return null;
+      return Math.round((units * scale) / 1e6);
+    }
+    let i = buf.indexOf('mvhd', 0, 'latin1');
+    while (i !== -1) {
+      const v = buf[i + 4];
+      let scale, dur;
+      if (v === 0 && i + 24 <= buf.length) { scale = buf.readUInt32BE(i + 16); dur = buf.readUInt32BE(i + 20); }
+      else if (v === 1 && i + 36 <= buf.length) { scale = buf.readUInt32BE(i + 24); dur = Number(buf.readBigUInt64BE(i + 28)); }
+      if (scale > 0 && dur >= 0 && dur !== 0xffffffff) return Math.round((dur / scale) * 1000);
+      i = buf.indexOf('mvhd', i + 4, 'latin1');
+    }
+  } catch { /* malformed: unknown length */ }
+  return null;
 }
 
 // Send stored bytes with HTTP range support (video seeking on iOS/Safari needs it).
@@ -209,4 +254,4 @@ function prepareImage(buf, maxBytes, what) {
   return { mime: t.mime, data: stripMetadata(buf, t.mime) };
 }
 
-module.exports = { sniff, stripMetadata, prepareUpload, prepareImage, mp4HasVideo, sendBytes, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES, AUDIO_MAX_BYTES, COVER_MAX_BYTES, PREVIEW_MAX_BYTES, orientationSegment, jpegOrientation };
+module.exports = { sniff, stripMetadata, prepareUpload, videoDurationMs, prepareImage, mp4HasVideo, sendBytes, PHOTO_MAX_BYTES, VIDEO_MAX_BYTES, AUDIO_MAX_BYTES, COVER_MAX_BYTES, PREVIEW_MAX_BYTES, orientationSegment, jpegOrientation };

@@ -32,6 +32,12 @@ function POC_setAvatar(el, p) {
     document.title = `$${profile.username} · Pass or Cash`;
     render();
     $('p-page').classList.remove('hidden');
+    if (tabNow === 'reels') showTab('reels');
+    // /u/me?new=reel (the "+ Reel" button on /reels): open the composer on Reel.
+    if (profile.isMe && new URLSearchParams(location.search).get('new') === 'reel') {
+      $('c-composer').classList.remove('hidden'); setMode('reel'); showTab('reels');
+      $('c-composer').scrollIntoView({ block: 'start' });
+    }
   }
 
   function applyLook(p) {
@@ -146,12 +152,32 @@ function POC_setAvatar(el, p) {
     POC.bindInvite(sec);
   }
 
+  // Posts and Reels tabs. Reels are posts with kind 'reel'; they open in the full-screen /reels player.
+  let tabNow = location.hash === '#reels' ? 'reels' : 'posts';
+  function showTab(t) {
+    tabNow = t;
+    for (const [k, grid] of [['posts', 'c-grid'], ['reels', 'c-reels']]) {
+      const b = $('p-tab-' + k), on = k === t;
+      b.setAttribute('aria-selected', String(on));
+      b.className = 'px-4 py-2 rounded-xl text-lg font-bold ' + (on ? 'bg-dark-700 text-white' : 'text-slate-400 hover:text-white');
+      $(grid).classList.toggle('hidden', !on);
+    }
+    renderClips();
+  }
+  $('p-tab-posts').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search); showTab('posts'); });
+  $('p-tab-reels').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search + '#reels'); showTab('reels'); });
   function renderClips() {
-    const grid = $('c-grid');
-    const posts = profile.posts || [];
-    $('c-empty').classList.toggle('hidden', posts.length > 0);
+    const all = profile.posts || [];
+    const posts = all.filter((x) => x.kind !== 'reel'), reels = all.filter((x) => x.kind === 'reel');
+    $('p-reels-n').textContent = reels.length ? `(${reels.length})` : '';
+    const grid = $('c-grid'), rg = $('c-reels');
+    $('c-empty').classList.toggle('hidden', tabNow !== 'posts' || posts.length > 0);
+    $('c-reels-empty').classList.toggle('hidden', tabNow !== 'reels' || reels.length > 0);
+    const reRender = () => { profile.posts = [...posts, ...reels].sort((a, b) => b.id - a.id); renderClips(); };
     grid.innerHTML = posts.map((x) => POC.postCard(x)).join('');
-    POC.bindPosts(grid, posts, renderClips);
+    POC.bindPosts(grid, posts, reRender);
+    rg.innerHTML = reels.map((x) => POC.postCard(x)).join('');
+    POC.bindPosts(rg, reels, reRender);
   }
 
   // ----- Friends (requests; accepted friends see each other's locked posts) -----
@@ -325,8 +351,10 @@ function POC_setAvatar(el, p) {
 
   // ----- New post (photo or video) -----
   let camStream = null, recorder = null, chunks = [], clip = null, photo = null, song = null, cover = null, recTimer = null, mode = 'photo';
+  let reelStream = null, reelRec = null, reelChunks = [], reel = null, reelMs = 0, reelTimer = null, reelFacing = 'user';
   const PHOTO_MAX = 5 * 1024 * 1024, VIDEO_MAX = 15 * 1024 * 1024, AUDIO_MAX = 10 * 1024 * 1024, COVER_MAX = 2 * 1024 * 1024;
-  const current = () => (mode === 'photo' ? photo : mode === 'video' ? clip : song);
+  const REEL_MAX_S = 60, REEL_CAPTION_MAX = 150;
+  const current = () => (mode === 'photo' ? photo : mode === 'video' ? clip : mode === 'reel' ? reel : song);
   // Pay to unlock (paid members only: tiers.PAID_ONLY.sellPosts).
   const sellLocked = () => !!POC.isLocked?.('sellPosts');
   $('c-sell-on').addEventListener('change', () => {
@@ -368,18 +396,110 @@ function POC_setAvatar(el, p) {
     }
   }));
   function stopCam() { if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; } $('c-rec').disabled = true; }
+  const keyRadio = () => document.querySelector('input[name="c-vis"][value="key"]');
   function setMode(m) {
     mode = m;
-    for (const k of ['photo', 'video', 'music']) {
+    for (const k of ['photo', 'video', 'music', 'reel']) {
       $(`c-${k}-box`).classList.toggle('hidden', m !== k);
       $(`c-mode-${k}`).className = 'px-4 py-2 rounded-lg font-semibold ' + (m === k ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
     }
     if (m !== 'video') stopCam();
+    if (m !== 'reel') stopReelCam();
+    // Reels: caption up to 150 characters; Public, Friends or Private (no key-locked reels).
+    const cap = $('c-caption');
+    cap.maxLength = m === 'reel' ? REEL_CAPTION_MAX : 200;
+    cap.placeholder = m === 'reel' ? `Caption (optional, ${REEL_CAPTION_MAX} characters)` : 'Caption (optional, 200 characters)';
+    if (m === 'reel' && cap.value.length > REEL_CAPTION_MAX) cap.value = cap.value.slice(0, REEL_CAPTION_MAX);
+    keyRadio().closest('label').classList.toggle('hidden', m === 'reel');
+    if (m === 'reel' && keyRadio().checked) { const pub = document.querySelector('input[name="c-vis"][value="public"]'); pub.checked = true; pub.dispatchEvent(new Event('change')); }
+    $('c-post').textContent = m === 'reel' ? 'Post reel' : 'Post';
     $('c-post').disabled = !current();
   }
   $('c-mode-photo').addEventListener('click', () => setMode('photo'));
   $('c-mode-video').addEventListener('click', () => setMode('video'));
   $('c-mode-music').addEventListener('click', () => setMode('music'));
+  $('c-mode-reel').addEventListener('click', () => setMode('reel'));
+  // Fun caption starters: tap one to drop it in the caption (shuffled each time the composer opens on Reel).
+  const REEL_PROMPTS = ['POV: you just hit Cash 💸', 'Wait for it… 👀', 'Rate my fit 1-10 🔥', 'Day in my life 🎬', 'Unpopular opinion:', 'Tell me you\'re a gamer without telling me 🎮',
+    'This took me 47 tries 😅', 'Duet this if you dare', 'My Pass or Cash era ✨', 'Glow-up check ✅', 'Things I\'d never pass on:', 'Caught in 4K 📸'];
+  function drawPrompts() {
+    const pick = [...REEL_PROMPTS].sort(() => Math.random() - 0.5).slice(0, 5);
+    $('c-reel-prompts').innerHTML = pick.map((t) => `<button type="button" class="reel-prompt">${esc(t)}</button>`).join('')
+      + '<button type="button" class="reel-prompt" data-more aria-label="More ideas">🎲 More</button>';
+    $('c-reel-prompts').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.more !== undefined) { drawPrompts(); return; }
+      const c = $('c-caption'); c.value = b.textContent.slice(0, REEL_CAPTION_MAX); c.focus();
+    }));
+  }
+  drawPrompts();
+  // ----- Reel: record a vertical clip in the browser (60 s max) or upload one -----
+  function stopReelCam() {
+    if (reelStream) { reelStream.getTracks().forEach((t) => t.stop()); reelStream = null; }
+    $('c-reel-rec').disabled = true; $('c-reel-flip').classList.add('hidden');
+  }
+  async function startReelCam() {
+    stopReelCam();
+    try {
+      reelStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: reelFacing, width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: 9 / 16 } }, audio: true });
+      const pv = $('c-reel-preview'); pv.removeAttribute('src'); pv.srcObject = reelStream; pv.muted = true; pv.controls = false;
+      $('c-reel-hint').classList.add('hidden');
+      $('c-reel-rec').disabled = false; $('c-reel-flip').classList.remove('hidden');
+    } catch { msg('Camera and microphone access is needed to record a reel.', false); }
+  }
+  $('c-reel-cam').addEventListener('click', startReelCam);
+  $('c-reel-flip').addEventListener('click', () => { reelFacing = reelFacing === 'user' ? 'environment' : 'user'; startReelCam(); });
+  function useReel(blob, ms) {
+    reel = blob; reelMs = ms;
+    const pv = $('c-reel-preview'); pv.srcObject = null; pv.src = URL.createObjectURL(blob); pv.muted = false; pv.controls = true;
+    $('c-reel-hint').classList.add('hidden');
+    $('c-post').disabled = mode !== 'reel' ? !current() : false;
+  }
+  $('c-reel-rec').addEventListener('click', () => {
+    if (!reelStream) return;
+    reelChunks = [];
+    const type = pickType();
+    reelRec = new MediaRecorder(reelStream, { mimeType: type || undefined, videoBitsPerSecond: 1_000_000 });
+    const t0 = Date.now();
+    reelRec.ondataavailable = (e) => e.data.size && reelChunks.push(e.data);
+    reelRec.onstop = () => {
+      clearInterval(reelTimer);
+      $('c-reel-badge').classList.add('hidden');
+      const blob = new Blob(reelChunks, { type: (reelRec.mimeType || 'video/webm').split(';')[0] });
+      stopReelCam();
+      if (blob.size > VIDEO_MAX) { msg('That reel is over 15 MB. Record a shorter one.', false); return; }
+      useReel(blob, Math.min(Date.now() - t0, REEL_MAX_S * 1000));
+      $('c-reel-stop').classList.add('hidden'); $('c-reel-rec').classList.remove('hidden');
+      msg('', true);
+    };
+    reelRec.start(1000);
+    let t = 0;
+    $('c-reel-time').textContent = '0:00';
+    $('c-reel-badge').classList.remove('hidden');
+    $('c-reel-prog').style.transform = 'scaleX(0)';
+    reelTimer = setInterval(() => {
+      $('c-reel-prog').style.transform = `scaleX(${Math.min(1, (t + 1) / REEL_MAX_S)})`;
+      t += 1; $('c-reel-time').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+      if (t >= REEL_MAX_S && reelRec.state === 'recording') reelRec.stop();
+    }, 1000);
+    $('c-reel-rec').classList.add('hidden'); $('c-reel-stop').classList.remove('hidden');
+  });
+  $('c-reel-stop').addEventListener('click', () => reelRec && reelRec.state === 'recording' && reelRec.stop());
+  $('c-reel-file').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (f.size > VIDEO_MAX) { msg('That video is over 15 MB. Trim it to 60 seconds or less.', false); return; }
+    const probe = document.createElement('video');
+    probe.preload = 'metadata'; probe.muted = true;
+    probe.onloadedmetadata = () => {
+      if (probe.duration > REEL_MAX_S + 0.5) { msg('Reels can be up to 60 seconds. Trim it first.', false); return; }
+      if (probe.videoWidth && probe.videoHeight && probe.videoWidth > probe.videoHeight * 1.05) { msg('Reels are vertical. Use a portrait (tall) video.', false); return; }
+      stopReelCam(); useReel(f, Number.isFinite(probe.duration) ? Math.round(probe.duration * 1000) : 0); msg('', true);
+    };
+    probe.onerror = () => msg('Could not read that video. Try an MP4, WebM or MOV file.', false);
+    probe.src = URL.createObjectURL(f);
+  });
   $('c-audio-file').addEventListener('change', (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -477,6 +597,7 @@ function POC_setAvatar(el, p) {
       headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Caption': encodeURIComponent($('c-caption').value), 'X-Visibility': visibility,
         ...(audience.length ? { 'X-Audience': encodeURIComponent(audience.join(',')) } : {}),
         ...(customKey ? { 'X-Post-Key': encodeURIComponent(customKey) } : {}),
+        ...(mode === 'reel' ? { 'X-Post-Type': 'reel', ...(reelMs ? { 'X-Duration': (reelMs / 1000).toFixed(2) } : {}) } : {}),
         ...(mode === 'music' ? { 'X-Post-Type': 'music', 'X-Title': encodeURIComponent($('c-title').value.trim()), 'X-Music-Rights': 'yes' } : {}),
         ...(selling ? { 'X-Price': price, 'X-Content-Confirm': 'yes' } : {}) },
       body: file
@@ -491,7 +612,17 @@ function POC_setAvatar(el, p) {
     }
     msg(d.reward ? `Posted! +${POC.fmtTokens(d.reward)} token` : ('Posted!' + (d.rewardNote ? ' ' + d.rewardNote : '')), true);
     if (d.key) { POC.showPostKey?.($('c-key-result'), d.key); $('c-key').value = ''; }
+    const wasReel = mode === 'reel';
+    if (wasReel) { // celebrate: confetti + a big "+0.5 token" cheer
+      POC.fx?.confetti();
+      POC.fx?.cheer(d.reward ? `🎉 Reel posted! +${POC.fmtTokens(d.reward)} token` : '🎉 Your reel is live!');
+    }
     await load(true);
+    if (wasReel) {
+      drawPrompts(); $('c-reel-prog').style.transform = 'scaleX(0)';
+      showTab('reels');
+      reel = null; reelMs = 0; const rp = $('c-reel-preview'); rp.pause(); rp.removeAttribute('src'); rp.load(); $('c-reel-hint').classList.remove('hidden');
+    }
     $('c-caption').value = ''; clip = null; photo = null; song = null; cover = null;
     $('c-title').value = ''; $('c-rights').checked = false; $('c-audio-file').value = ''; $('c-cover-file').value = '';
     $('c-audio-preview').classList.add('hidden'); $('c-audio-preview').removeAttribute('src'); $('c-cover-preview').classList.add('hidden'); $('c-cover-hint').classList.remove('hidden');

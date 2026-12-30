@@ -5,6 +5,79 @@ window.POC = window.POC || {};
 (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   POC.esc = POC.esc || esc;
+  // ----- Celebration effects (reels: heart burst, token coins, confetti, big toast). Transform/opacity only, so they
+  // stay cheap on phones; skipped entirely when the visitor prefers reduced motion. -----
+  const reduced = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  function fxCss() {
+    if (document.getElementById('poc-fx-css')) return;
+    const st = document.createElement('style'); st.id = 'poc-fx-css';
+    st.textContent = `.poc-fx{position:fixed;pointer-events:none;z-index:120;will-change:transform,opacity}
+      .poc-heart{font-size:96px;filter:drop-shadow(0 0 18px #ff6fb5) drop-shadow(0 0 40px rgba(255,111,181,.6));animation:pocHeart .9s cubic-bezier(.34,1.56,.64,1) forwards}
+      @keyframes pocHeart{0%{transform:translate(-50%,-50%) scale(.2) rotate(-12deg);opacity:0}25%{transform:translate(-50%,-50%) scale(1.15) rotate(6deg);opacity:1}60%{transform:translate(-50%,-50%) scale(1) rotate(0);opacity:1}100%{transform:translate(-50%,-130%) scale(.9);opacity:0}}
+      .poc-spark{width:10px;height:10px;border-radius:9999px;background:#ff6fb5;box-shadow:0 0 12px #ff6fb5;animation:pocSpark .7s ease-out forwards}
+      @keyframes pocSpark{from{transform:translate(-50%,-50%);opacity:1}to{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(.3);opacity:0}}
+      .poc-coin{width:30px;height:30px;border-radius:9999px;display:grid;place-items:center;font-size:15px;font-weight:900;color:#5b3a00;
+        background:radial-gradient(circle at 35% 30%,#fff3b0,#ffcf64 45%,#e59a12);box-shadow:0 0 14px rgba(255,207,100,.9),inset 0 -2px 0 rgba(0,0,0,.2);
+        animation:pocCoin 1.1s cubic-bezier(.2,.8,.3,1) forwards}
+      @keyframes pocCoin{0%{transform:translate(-50%,-50%) scale(.4);opacity:0}15%{opacity:1}100%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) rotate(var(--r)) scale(1);opacity:0}}
+      .poc-confetti{width:9px;height:14px;border-radius:2px;animation:pocConf var(--t) cubic-bezier(.15,.7,.35,1) forwards}
+      @keyframes pocConf{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
+      .poc-cheer{position:fixed;left:50%;top:22%;z-index:121;transform:translate(-50%,-50%);padding:14px 26px;border-radius:9999px;font-weight:900;font-size:22px;color:#241438;
+        background:linear-gradient(100deg,#ff6fb5,#ffcf64 55%,#57d8ff);box-shadow:0 0 30px rgba(255,111,181,.65),0 0 60px rgba(87,216,255,.35);pointer-events:none;
+        animation:pocCheer 2.4s cubic-bezier(.34,1.56,.64,1) forwards;white-space:nowrap}
+      @keyframes pocCheer{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}15%{transform:translate(-50%,-50%) scale(1.08);opacity:1}25%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{transform:translate(-50%,-90%) scale(.95);opacity:0}}
+      @media (prefers-reduced-motion: reduce){.poc-cheer{animation:none;opacity:1}}`;
+    document.head.appendChild(st);
+  }
+  const spawn = (cls, x, y, html, vars) => {
+    const el = document.createElement('div'); el.className = 'poc-fx ' + cls; el.style.left = x + 'px'; el.style.top = y + 'px';
+    if (html) el.innerHTML = html;
+    for (const [k, v] of Object.entries(vars || {})) el.style.setProperty(k, v);
+    document.body.appendChild(el); el.addEventListener('animationend', () => el.remove(), { once: true });
+    setTimeout(() => el.remove(), 3000);
+    return el;
+  };
+  POC.fx = {
+    reduced,
+    heart(x, y) {
+      if (reduced()) return; fxCss();
+      spawn('poc-heart', x, y, '💖');
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; spawn('poc-spark', x, y, '', { '--dx': Math.cos(a) * 80 + 'px', '--dy': Math.sin(a) * 80 + 'px' }); }
+    },
+    coins(x, y, n = 12) {
+      if (reduced()) return; fxCss();
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, d = 90 + Math.random() * 120;
+        spawn('poc-coin', x, y, '¢', { '--dx': Math.cos(a) * d + 'px', '--dy': Math.sin(a) * d + 'px', '--r': (Math.random() * 720 - 360) + 'deg', 'animation-delay': (i * 25) + 'ms' });
+      }
+    },
+    confetti(n = 70) {
+      if (reduced()) return; fxCss();
+      const colors = ['#ff6fb5', '#57d8ff', '#ffcf64', '#a78bfa', '#72e6a5', '#ffffff'];
+      const w = innerWidth;
+      for (let i = 0; i < n; i++) {
+        const el = spawn('poc-confetti', w / 2 + (Math.random() - 0.5) * 80, innerHeight * 0.35, '', {
+          '--dx': (Math.random() - 0.5) * w * 0.9 + 'px', '--dy': (Math.random() * 0.6 + 0.2) * innerHeight + 'px',
+          '--r': (Math.random() * 900 - 450) + 'deg', '--t': (1.2 + Math.random() * 1.1) + 's' });
+        el.style.background = colors[i % colors.length];
+      }
+    },
+    cheer(text) {
+      fxCss();
+      const el = document.createElement('div'); el.className = 'poc-cheer'; el.setAttribute('role', 'status'); el.textContent = text;
+      document.body.appendChild(el); setTimeout(() => el.remove(), reduced() ? 2200 : 2500);
+    },
+    // Count a number up/down to its new value (and bump the element); instant with reduced motion.
+    count(el, to, fmt = String) {
+      if (!el) return;
+      const from = Number(el.dataset.v ?? to) || 0; el.dataset.v = to;
+      el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+      if (reduced() || from === to) { el.textContent = fmt(to); return; }
+      const t0 = performance.now(), dur = 450;
+      const step = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(Math.round(from + (to - from) * e)); if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    }
+  };
   POC.fmtTokens = (n) => { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(1); };
 
   // The poster's key with a Copy button (after posting, and on their own key-locked posts).
@@ -20,7 +93,8 @@ window.POC = window.POC || {};
     });
   };
 
-  const what = (p) => (p.kind === 'video' ? 'video' : p.kind === 'music' ? 'song' : 'photo');
+  const what = (p) => (p.kind === 'video' ? 'video' : p.kind === 'reel' ? 'reel' : p.kind === 'music' ? 'song' : 'photo');
+  const views = (n) => `${Number(n) || 0} ${n === 1 ? 'view' : 'views'}`;
   // Music: cover art (or a 🎵 tile), title and an audio player.
   function musicHtml(p) {
     return `<div class="bg-dark-900 p-4 space-y-3">
@@ -60,6 +134,13 @@ window.POC = window.POC || {};
         <p class="text-xs text-slate-400 mt-1">Only friends $${esc(p.author.username)} picked can see this ${what(p)}.</p></div></div>`;
     }
     if (p.kind === 'music') return musicHtml(p);
+    // Reel: a vertical thumbnail that opens the full-screen player (/reels?r=ID).
+    if (p.kind === 'reel') {
+      return `<a href="/reels?r=${p.id}" class="block relative bg-black" aria-label="Watch this reel">
+        <video src="${p.media}#t=0.1" muted playsinline preload="metadata" class="w-full aspect-[9/16] object-cover pointer-events-none"></video>
+        <span class="absolute top-2 left-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/60">🎬 Reel</span>
+        <span class="absolute bottom-2 left-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-black/60">▶ ${views(p.views)}</span></a>`;
+    }
     if (p.kind === 'photo') return `<img src="${p.media}" alt="${esc(p.caption || 'Photo')}" loading="lazy" class="w-full aspect-square object-cover bg-black">`;
     return `<video src="${p.media}" controls playsinline preload="metadata" class="w-full aspect-[9/12] object-cover bg-black"></video>`;
   }

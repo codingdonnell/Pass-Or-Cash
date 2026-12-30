@@ -35,11 +35,12 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
 app.get('/u/:username', (req, res) => res.sendFile(path.join(__dirname, 'profile.html')));
+app.get('/reels', (req, res) => res.sendFile(path.join(__dirname, 'reels.html')));
 app.get('/find-friends', (req, res) => res.sendFile(path.join(__dirname, 'find-friends.html')));
 app.get('/pricing', (req, res) => res.redirect(301, '/#pricing'));
 app.get('/advertise', (req, res) => res.sendFile(path.join(__dirname, 'advertise.html')));
@@ -272,7 +273,8 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
     posts: await posts.listForProfile(p.id, me ? me.id : null, { admin: challenges.isAdmin(me) })
   });
 }));
-app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, accents: db.ACCENTS, banners: db.BANNERS, maxPosts: posts.MAX_POSTS, captionMax: posts.CAPTION_MAX }));
+app.get('/api/profile-options', (req, res) => res.json({ avatars: db.AVATARS, accents: db.ACCENTS, banners: db.BANNERS, maxPosts: posts.MAX_POSTS, captionMax: posts.CAPTION_MAX,
+  reelCaptionMax: posts.REEL_CAPTION_MAX, reelMaxSeconds: posts.REEL_MAX_MS / 1000, maxReels: posts.MAX_REELS, reelMaxMb: media.VIDEO_MAX_BYTES / 1024 / 1024 }));
 app.post('/api/profile', needDb, requireUser, wrap(async (req, res) => {
   await db.updateProfile(req.user.id, req.body || {});
   res.json({ ok: true });
@@ -317,6 +319,8 @@ app.get('/api/avatar/:username', needDb, wrap(async (req, res) => {
 // Upload: raw body (image/*, video/* or audio/*), caption in X-Caption (URI-encoded), X-Visibility: public | locked | private | key.
 // Music: X-Post-Type: music, X-Title (URI-encoded, required), X-Music-Rights: yes (poster owns or has the rights).
 // Pay-to-unlock: X-Price (5-1000 tokens; paid members only) and X-Content-Confirm: yes (no nudity/sexual content, owns it).
+// Reels: X-Post-Type: reel, a video up to 60 s / 15 MB; X-Duration = seconds the browser measured (used when the file
+// doesn't say). Public / locked (Friends) / private only; caption up to 150 characters.
 const hdr = (req, name) => { const v = req.headers[name] || ''; try { return decodeURIComponent(v); } catch { return String(v); } };
 async function handleUpload(req, res, visibility) {
   if (limited('post:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Too many uploads. Try again in an hour.' });
@@ -327,12 +331,13 @@ async function handleUpload(req, res, visibility) {
   if (price > 0 && tiers.locked(req.user, 'sellPosts')) return res.status(403).json(tiers.upgradeError('sellPosts'));
   const r = await posts.createPost(req.user.id, Buffer.isBuffer(req.body) ? req.body : null, { caption, visibility, audience, key, price,
     postType: String(req.headers['x-post-type'] || '').toLowerCase(), title: hdr(req, 'x-title'),
-    rightsConfirmed: req.headers['x-music-rights'], contentConfirmed: req.headers['x-content-confirm'] });
+    rightsConfirmed: req.headers['x-music-rights'], contentConfirmed: req.headers['x-content-confirm'],
+    durationMs: req.headers['x-duration'] ? Number(req.headers['x-duration']) * 1000 : null });
   if (r.reward) notifyUser(req.user.id, { type: 'tokens-received' });
   res.json(r);
 }
 const rawMedia = express.raw({ type: ['image/*', 'video/*', 'audio/*', 'application/octet-stream'], limit: '16mb' });
-app.post('/api/posts', needDb, requireUser, rawMedia, wrap(async (req, res) => handleUpload(req, res, String(req.headers['x-visibility'] || 'public'))));
+app.post('/api/posts', needDb, requireUser, rawMedia, postWrap(async (req, res) => handleUpload(req, res, String(req.headers['x-visibility'] || 'public'))));
 app.get('/api/posts/:id/media', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   const r = await posts.getPostMedia(parseInt(req.params.id, 10) || 0, me ? me.id : null, { admin: challenges.isAdmin(me) });
@@ -407,6 +412,30 @@ app.post('/api/posts/:id/react', needDb, requireUser, wrap(async (req, res) => {
 app.get('/api/feed', needDb, wrap(async (req, res) => {
   const me = await viewer(req);
   res.json(await posts.feed(me ? me.id : null, req.query.before, { admin: challenges.isAdmin(me) }));
+}));
+// ---------- Reels ----------
+// GET /api/reels?tab=foryou&offset=N (ranked) or ?tab=following&before=ID (friends, newest first).
+app.get('/api/reels', needDb, wrap(async (req, res) => {
+  const me = await viewer(req);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(await posts.reelsFeed(me ? me.id : null, { tab: req.query.tab === 'following' ? 'following' : 'foryou', offset: req.query.offset, before: req.query.before, admin: challenges.isAdmin(me) }));
+}));
+app.get('/api/reels/:id', needDb, wrap(async (req, res) => {
+  const me = await viewer(req);
+  res.setHeader('Cache-Control', 'private, no-store');
+  const r = await posts.getReel(parseInt(req.params.id, 10) || 0, me ? me.id : null, { admin: challenges.isAdmin(me) });
+  if (r.status === 403) return res.status(403).json({ error: 'Only friends of this player can see this reel.', locked: true });
+  if (r.status !== 200) return res.status(404).json({ error: 'Reel not found.' });
+  res.json({ reel: r.reel });
+}));
+// A view: once per viewer per reel per day. Logged-out viewers are told apart by a hash of IP + browser (never stored raw).
+const VIEW_SALT = process.env.VIEW_SALT || 'poc-reel-views';
+app.post('/api/reels/:id/view', needDb, postWrap(async (req, res) => {
+  const me = await viewer(req);
+  const ip = clientIp(req);
+  if (limited('reel-view:' + (me ? 'u' + me.id : ip), 600, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little.' });
+  const anonKey = me ? null : crypto.createHash('sha256').update(`${VIEW_SALT}|${ip}|${req.headers['user-agent'] || ''}`).digest('hex').slice(0, 32);
+  res.json(await posts.recordView(parseInt(req.params.id, 10) || 0, { viewerId: me ? me.id : null, anonKey, admin: challenges.isAdmin(me) }));
 }));
 // Friends: requests must be accepted; accepted friends see each other's locked posts.
 const friendLimit = (key, max) => (req, res, next) => (limited(key + ':' + req.user.id, max, 60 * 60 * 1000)

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reels · Pass or Cash</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+darkMode: 'class',
+theme: {
+extend: {
+colors: {
+dark: {
+900: '#241438',
+800: '#2e1a45',
+700: '#47305e',
+600: '#5a3f74'
+},
+indigo: {
+300: '#ffb3d8',
+400: '#ff8fc4',
+500: '#ff6fb5',
+600: '#ec4f9c',
+700: '#c93c83'
+},
+slate: {
+100: '#fffaf2',
+300: '#e6dcef',
+400: '#c7b9b2',
+500: '#9d8fa8'
+}
+}
+}
+}
+}
+</script>
+<style>
+body {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(circle at 82% 20%, rgba(255, 111, 181, 0.22), transparent 22rem),
+    radial-gradient(circle at 12% 82%, rgba(87, 216, 255, 0.16), transparent 24rem),
+    radial-gradient(circle at 55% 48%, rgba(255, 184, 77, 0.08), transparent 20rem),
+    #241438 !important;
+  background-attachment: fixed !important;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0.11; z-index: 0;
+  background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+header { background: rgba(8, 13, 29, 0.72) !important; border-color: rgba(255, 219, 154, 0.22) !important; }
+.brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgba(255, 206, 105, 0.55); border-radius: 12px;
+  background: linear-gradient(145deg, rgba(255,111,181,.34), rgba(87,216,255,.14)); box-shadow: 0 10px 30px rgba(255,111,181,.18); }
+.brand-mark::before { content: ""; width: 12px; height: 12px; border: 3px solid #ffd76a; border-right-color: #ff79ba; border-radius: 50%; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; color: #ffe0a3; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.eyebrow-dot { width: 8px; height: 8px; border-radius: 50%; background: #72e6a5; box-shadow: 0 0 18px rgba(114,230,165,.75); }
+.hero-title { font-size: clamp(48px, 7vw, 88px); line-height: .96; letter-spacing: -.06em; font-weight: 800; }
+.hero-title span { color: transparent; background: linear-gradient(100deg, #fff 4%, #ffcf64 38%, #ff79ba 66%, #57d8ff 96%); -webkit-background-clip: text; background-clip: text; }
+.bg-dark-800 { background: linear-gradient(145deg, rgba(62, 37, 78, .92), rgba(34, 24, 58, .92)) !important; }
+.border-dark-700 { border-color: rgba(255, 219, 154, 0.22) !important; }
+.rounded-2xl.bg-dark-800 { box-shadow: 0 24px 64px rgba(10, 5, 25, .28); }
+#start-room-button { background: linear-gradient(100deg, #ff6fb5, #ffb84d) !important; color: #241438 !important; font-weight: 800; box-shadow: 0 14px 34px rgba(255,111,181,.32); }
+#start-room-button:hover { filter: brightness(1.08); }
+input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,207,100,.18); outline: none; }
+</style>
+<style>
+.match-btn { background: linear-gradient(100deg, #ff6fb5, #ffb84d); color: #241438; box-shadow: 0 14px 34px rgba(255,111,181,.32); }
+.match-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.match-btn:disabled { background: #47305e; color: #c7b9b2; box-shadow: none; opacity: 1; }
+.bn-sunset { background: linear-gradient(120deg, #ff6fb5, #ffb84d); }
+.bn-ocean { background: linear-gradient(120deg, #0ea5e9, #57d8ff 50%, #14b8a6); }
+.bn-neon { background: linear-gradient(120deg, #a855f7, #ff6fb5 50%, #57d8ff); }
+.bn-forest { background: linear-gradient(120deg, #14532d, #22c55e 60%, #bef264); }
+.bn-galaxy { background: radial-gradient(circle at 30% 40%, #7c3aed, transparent 40%), radial-gradient(circle at 70% 60%, #ec4899, transparent 45%), #1e1033; }
+.bn-fire { background: linear-gradient(120deg, #7f1d1d, #ef4444 50%, #f59e0b); }
+.ac-pink { --ac: #ff6fb5; } .ac-cyan { --ac: #57d8ff; } .ac-gold { --ac: #ffcf64; } .ac-green { --ac: #72e6a5; } .ac-violet { --ac: #a78bfa; } .ac-red { --ac: #f87171; }
+#p-avatar { border-color: var(--ac, #ff6fb5); box-shadow: 0 0 0 4px rgba(0,0,0,.25), 0 10px 40px var(--ac, #ff6fb5); }
+#p-name { color: var(--ac, #fff); }
+</style>
+<style>
+/* Reels: one full-screen vertical video per screen, scroll-snap. Palette: pink #ff6fb5, deep purple #241438, cyan #57d8ff, gold #ffcf64.
+   Animations use transform/opacity only (cheap on phones) and all stop under prefers-reduced-motion. */
+:root { --pink: #ff6fb5; --cyan: #57d8ff; --gold: #ffcf64; --deep: #241438; --spring: cubic-bezier(.34,1.56,.64,1); --vh: calc(100dvh - 4rem); --vw: calc(var(--vh) * 9 / 16); }
+html, body { height: 100%; overflow: hidden; }
+#r-feed { height: var(--vh); overflow-y: auto; scroll-snap-type: y mandatory; scroll-behavior: smooth; overscroll-behavior: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+#r-feed::-webkit-scrollbar { display: none; }
+.reel { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(circle at 20% 15%, rgba(255,111,181,.28), transparent 45%), radial-gradient(circle at 85% 85%, rgba(87,216,255,.22), transparent 45%), #12091f; contain: layout paint; }
+.reel video, .reel .reel-lockbg { width: 100%; height: 100%; object-fit: cover; max-width: var(--vw); background: #000; transform: scale(.94); opacity: .55; transition: transform .55s var(--spring), opacity .35s ease; }
+.reel.on video, .reel.on .reel-lockbg { transform: none; opacity: 1; }
+@media (min-width: 768px) { .reel video { object-fit: contain; border-radius: 22px; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 0 60px rgba(255,111,181,.25), 0 0 90px rgba(87,216,255,.12); height: calc(100% - 24px); } }
+.reel-shade { position: absolute; inset: auto 0 0 0; height: 48%; background: linear-gradient(transparent, rgba(18,9,31,.88)); pointer-events: none; }
+/* progress bar */
+.reel-prog { position: absolute; top: 0; left: max(0px, calc(50% - var(--vw) / 2)); right: max(0px, calc(50% - var(--vw) / 2)); height: 3px; background: rgba(255,255,255,.14); z-index: 7; }
+.reel-prog i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, var(--pink), var(--gold), var(--cyan)); box-shadow: 0 0 10px var(--pink); }
+/* overlay entrance (spring) */
+.reel-side, .reel-info { opacity: 0; transition: transform .6s var(--spring), opacity .35s ease; }
+.reel-side { transform: translateX(24px); } .reel-info { transform: translateY(24px); }
+.reel.on .reel-side, .reel.on .reel-info { opacity: 1; transform: none; }
+.reel-side { position: absolute; right: max(10px, calc(50% - var(--vw) / 2 + 10px)); bottom: 92px; display: flex; flex-direction: column; gap: 12px; align-items: center; z-index: 6; }
+.reel-btn { width: 54px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; font-weight: 800; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.9); }
+.reel-btn .ic { width: 48px; height: 48px; border-radius: 9999px; display: grid; place-items: center; font-size: 21px;
+  background: linear-gradient(145deg, rgba(255,255,255,.18), rgba(255,255,255,.05)); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid rgba(255,255,255,.22); box-shadow: 0 0 14px rgba(255,111,181,.28), inset 0 1px 0 rgba(255,255,255,.25); transition: transform .3s var(--spring), box-shadow .25s, background .25s; }
+.reel-btn:active .ic { transform: scale(.86); }
+.reel-btn:hover .ic { box-shadow: 0 0 22px rgba(255,111,181,.55), inset 0 1px 0 rgba(255,255,255,.3); }
+.reel-btn[aria-pressed="true"] .ic { background: linear-gradient(145deg, #ff6fb5, #ec4f9c); box-shadow: 0 0 24px rgba(255,111,181,.85); transform: scale(1.06); }
+.reel-btn.dis[aria-pressed="true"] .ic { background: linear-gradient(145deg, #57d8ff, #6d5bd0); box-shadow: 0 0 24px rgba(87,216,255,.8); }
+.reel-btn[data-tip] .ic { box-shadow: 0 0 16px rgba(255,207,100,.45), inset 0 1px 0 rgba(255,255,255,.25); }
+.reel-btn:disabled { opacity: .6; }
+.bump { display: inline-block; animation: rBump .45s var(--spring); }
+@keyframes rBump { 0% { transform: scale(1); } 40% { transform: scale(1.35); color: #ffcf64; } 100% { transform: scale(1); } }
+/* creator avatar with an animated gradient ring */
+.reel-av { position: relative; width: 54px; height: 54px; border-radius: 9999px; padding: 3px; display: grid; place-items: center; isolation: isolate; }
+.reel-av::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; background: conic-gradient(from 0deg, var(--pink), var(--gold), var(--cyan), #a78bfa, var(--pink));
+  animation: rSpin 3.5s linear infinite; box-shadow: 0 0 18px rgba(255,111,181,.6); }
+.reel-av > span { width: 100%; height: 100%; border-radius: inherit; overflow: hidden; display: grid; place-items: center; background: var(--deep); border: 2px solid var(--deep); }
+@keyframes rSpin { to { transform: rotate(360deg); } }
+.reel-info { position: absolute; left: max(14px, calc(50% - var(--vw) / 2 + 14px)); right: 86px; bottom: 22px; z-index: 6; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.9); }
+.reel-name { font-weight: 900; font-size: 17px; background: linear-gradient(100deg, #fff, #ffcf64 45%, #ff6fb5 75%, #57d8ff); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.7)); }
+.reel-chip { font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 9999px; background: rgba(255,255,255,.14); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.2); }
+/* tabs */
+.reel-tabs { position: absolute; top: 12px; left: 12px; z-index: 20; display: flex; gap: 4px; padding: 4px; border-radius: 9999px;
+  background: rgba(36,20,56,.5); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.15); box-shadow: 0 0 20px rgba(87,216,255,.18); }
+@media (min-width: 768px) { .reel-tabs { left: 50%; transform: translateX(-50%); } }
+.reel-tabs button { padding: 7px 14px; border-radius: 9999px; font-weight: 800; font-size: 14px; color: #e6dcef; transition: background .3s, color .3s, box-shadow .3s; }
+.reel-tabs button[aria-selected="true"] { background: linear-gradient(100deg, var(--pink), #ff9bd0); color: var(--deep); box-shadow: 0 0 16px rgba(255,111,181,.6); }
+/* glowing floating "+ Post a Reel" */
+.reel-fab { position: absolute; top: 10px; right: 12px; z-index: 20; display: inline-flex; align-items: center; gap: 6px; padding: 11px 18px; border-radius: 9999px;
+  font-weight: 900; font-size: 15px; color: var(--deep); background: linear-gradient(100deg, var(--pink), var(--gold) 60%, var(--cyan));
+  box-shadow: 0 0 0 0 rgba(255,111,181,.6), 0 10px 30px rgba(255,111,181,.45); animation: rPulse 2.4s ease-in-out infinite; transition: transform .3s var(--spring); }
+.reel-fab:hover { transform: scale(1.05); } .reel-fab:active { transform: scale(.95); }
+@keyframes rPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,111,181,.55), 0 10px 30px rgba(255,111,181,.45); } 50% { box-shadow: 0 0 0 12px rgba(255,111,181,0), 0 10px 38px rgba(87,216,255,.5); } }
+.reel-glass { background: rgba(36,20,56,.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.18); }
+.reel-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: 68px; opacity: 0; transform: scale(.6); transition: opacity .2s, transform .35s var(--spring); filter: drop-shadow(0 0 20px rgba(255,111,181,.8)); }
+.reel.paused .reel-center { opacity: .9; transform: none; }
+/* empty state */
+.reel-empty-art { width: 120px; height: 120px; margin: 0 auto; border-radius: 34px; display: grid; place-items: center; font-size: 56px; position: relative;
+  background: linear-gradient(145deg, rgba(255,111,181,.35), rgba(87,216,255,.25)); border: 1px solid rgba(255,255,255,.2); box-shadow: 0 0 40px rgba(255,111,181,.45), 0 0 80px rgba(87,216,255,.2);
+  animation: rFloat 3.2s ease-in-out infinite; }
+@keyframes rFloat { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-10px) rotate(3deg); } }
+.reel-empty-title { font-size: 26px; font-weight: 900; background: linear-gradient(100deg, #fff, #ffcf64, #ff6fb5, #57d8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  #r-feed { scroll-behavior: auto; }
+  .reel video, .reel .reel-lockbg, .reel-side, .reel-info, .reel-btn .ic, .reel-center, .reel-tabs button { transition: none !important; }
+  .reel-av::before, .reel-fab, .reel-empty-art, .bump { animation: none !important; }
+  .reel video, .reel .reel-lockbg { transform: none; opacity: 1; }
+}
+</style>
+</head>
+<body class="bg-dark-900 text-slate-100 h-screen flex flex-col
+selection:bg-indigo-500 selection:text-white">
+<!-- Main Content Header & Hero -->
+<header class="border-b border-dark-700 bg-dark-800/50 backdrop-blur sticky top-0 z-40">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center
+justify-between">
+<div class="flex items-center space-x-3">
+<span class="brand-mark" aria-hidden="true"></span>
+<span class="font-extrabold text-[15px] tracking-tight">Pass or Cash</span>
+</div>
+<nav class="hidden md:flex md:space-x-3 lg:space-x-5 text-sm text-slate-300 whitespace-nowrap">
+<a href="/" class="hover:text-white transition">Home</a>
+<a href="/feed" class="hover:text-white transition">Viewing Room</a>
+<a href="/reels" class="text-white transition">Reels</a>
+<a href="/rooms" class="hover:text-white transition">Rooms</a>
+<a href="/live" class="hover:text-white transition">Live</a>
+<a href="/shop" class="hover:text-white transition">Shop</a>
+<a href="/find-friends" class="hover:text-white transition hidden lg:inline">Find friends</a>
+<a href="/challenges" class="hover:text-white transition hidden lg:inline">Challenges</a>
+<a href="/#pricing" class="hover:text-white transition hidden xl:inline">Pricing</a>
+<a href="/advertise" class="hover:text-white transition hidden 2xl:inline">Advertise</a>
+</nav>
+<div id="account-area" class="flex items-center gap-3 text-sm">
+<button id="login-btn" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">Log in</button>
+<button id="signup-btn" class="hidden px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500">Sign up</button>
+<a id="mypage-btn" href="#" class="hidden px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600">My page</a>
+<button id="wallet-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 font-semibold"><span id="hdr-user"></span> · <span id="hdr-tokens">0</span> tokens</button>
+</div>
+</div>
+</header>
+<main id="main" class="relative flex-grow w-full z-10">
+<div class="reel-tabs" role="tablist" aria-label="Reels">
+<button id="r-tab-foryou" role="tab" aria-selected="true">For you</button>
+<button id="r-tab-following" role="tab" aria-selected="false">Following</button>
+</div>
+<a id="r-new" href="#" class="reel-fab" aria-label="Post a reel"><span aria-hidden="true">＋</span> Post a Reel</a>
+<button id="r-unmute" type="button" class="hidden reel-glass absolute top-16 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-full text-white text-sm font-bold" style="box-shadow:0 0 18px rgba(87,216,255,.45)">🔇 Tap for sound</button>
+<div id="r-feed" aria-live="polite"></div>
+<div id="r-empty" class="hidden absolute inset-0 grid place-items-center text-center p-8 z-10"><div class="max-w-sm space-y-4"><div class="reel-empty-art" aria-hidden="true">🎬</div><p id="r-empty-text" class="reel-empty-title">Be the first star here ✨</p><p id="r-empty-sub" class="text-slate-300 text-sm">Post a 60-second reel, show off your vibe and earn +0.5 token for every public reel (up to 10 posts a day).</p><a id="r-empty-btn" href="#" class="reel-fab !static !inline-flex">＋ Post the first reel</a></div></div>
+<div id="r-toast" role="status" class="hidden reel-glass fixed bottom-6 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full text-sm font-semibold shadow-2xl"></div>
+</main>
+
+<!-- 18+ Age Gate -->
+<div id="age-gate" class="fixed inset-0 z-[100] bg-dark-900/95 backdrop-blur flex items-center justify-center p-6 hidden">
+<div class="max-w-lg w-full max-h-[92vh] overflow-y-auto bg-dark-800 border border-dark-700 rounded-2xl p-5 text-center shadow-2xl">
+<video src="/explainer.mp4" poster="/explainer-poster.jpg" autoplay muted loop playsinline controls preload="metadata" class="w-full rounded-xl mb-4 border border-dark-700" aria-label="How Pass or Cash works (40-second video with voiceover)"></video>
+<p class="text-xs text-slate-400 -mt-2 mb-3">🔊 Tap the video for sound</p>
+<h2 class="text-2xl font-bold mb-2">You must be 18 or older</h2>
+<p class="text-sm text-slate-400 mb-4">Pass or Cash is a live video chat service for adults. Live video with strangers can include unexpected content. By entering, you confirm you are at least 18 years old and agree to our <a href="/terms" class="underline">Terms</a>, <a href="/privacy" class="underline">Privacy Policy</a> and <a href="/guidelines" class="underline">Community Guidelines</a>.</p>
+<label class="flex items-start gap-2 text-left text-sm mb-4"><input id="age-check" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the Terms and Community Guidelines.</span></label>
+<div class="flex gap-3 justify-center">
+<button id="age-yes" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-medium px-5 py-2 rounded-xl" disabled>Enter</button>
+<a href="https://www.google.com" class="bg-dark-700 hover:bg-dark-600 text-white font-medium px-5 py-2 rounded-xl">Leave</a>
+</div>
+</div>
+</div>
+
+<!-- Auth modal -->
+<div id="auth-modal" class="fixed inset-0 z-[90] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6 hidden">
+<form id="auth-form" class="max-w-sm w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-3">
+<div class="flex justify-between items-center"><h2 id="auth-title" class="text-xl font-bold">Sign up</h2><button type="button" data-close="auth-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
+<input id="auth-user" autocomplete="username" placeholder="Username" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
+<input id="auth-pass" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
+<input id="auth-email" type="email" autocomplete="email" placeholder="Email (optional, for password resets)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
+<label id="auth-adult-row" class="flex items-start gap-2 text-sm"><input id="auth-adult" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the <a href="/terms" class="underline">Terms</a>.</span></label>
+<p id="auth-error" class="text-rose-400 text-sm hidden"></p>
+<button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
+<p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
+<p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $20 to get 50 tokens and every feature.</p>
+</form>
+</div>
+<!-- Wallet modal -->
+<div id="wallet-modal" class="fixed inset-0 z-[90] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6 hidden">
+<div class="max-w-md w-full bg-dark-800 border border-dark-700 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+<div class="flex justify-between items-center"><h2 class="text-xl font-bold">Wallet</h2><button type="button" data-close="wallet-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
+<div class="bg-gradient-to-br from-emerald-600 to-emerald-800 rounded-2xl p-5">
+<p class="text-sm text-emerald-100">Balance</p>
+<p class="text-4xl font-extrabold"><span id="w-tokens">0</span> <span class="text-lg font-medium">tokens</span></p>
+<p class="text-sm text-emerald-100 mt-1">Earned (cash-out eligible): <span id="w-earned">0</span> tokens ≈ $<span id="w-earned-usd">0.00</span></p>
+</div>
+<button id="daily-btn" class="w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-lg disabled:opacity-40">Claim daily 10 tokens</button>
+<form id="send-form" class="space-y-2">
+<p class="font-semibold">Send tokens</p>
+<div class="flex gap-2"><input id="send-to" placeholder="$username" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><input id="send-amt" type="number" min="5" placeholder="Amount" class="w-28 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required></div>
+<p id="send-preview" class="text-xs text-slate-400">They receive 80% after the 20% platform fee.</p>
+<button class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded-lg">Send</button>
+</form>
+<form id="cashout-form" class="space-y-2">
+<p class="font-semibold">Cash out earnings</p>
+<div class="flex gap-2"><input id="cashout-amt" type="number" min="100" placeholder="Earned tokens (min 100 = $10)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><button class="px-4 bg-dark-700 hover:bg-dark-600 rounded-lg">Request</button></div>
+<p class="text-xs text-slate-400">Earned tokens cash out at $0.10 each, minus a 3% cash-out fee (100 earned = $10.00, $0.30 fee, you get $9.70). Minimum: 100 earned tokens for paid members, 200 for free members. Bonus, reward and purchased tokens never cash out. Save them up or cash out anytime. Requests are reviewed and paid to verified earners.</p>
+</form>
+<p id="wallet-msg" class="text-sm hidden"></p>
+<div><div class="flex justify-between items-center mb-2"><p class="font-semibold">Today's challenges</p><a href="/challenges" class="text-sm underline text-slate-400">All challenges</a></div><div id="w-challenges" class="text-sm"></div></div>
+<div><p class="font-semibold mb-2">Activity</p><ul id="w-history" class="space-y-1 text-sm"></ul></div>
+<div class="flex justify-between text-sm"><a href="/#pricing" class="underline text-slate-400">Buy tokens</a><button id="settings-btn" class="text-slate-400 underline">Account settings</button><button id="billing-btn" class="hidden text-slate-400 underline">Manage membership</button><button id="logout-btn" class="text-slate-400 underline">Log out</button></div>
+</div>
+</div>
+<script src="/wallet.js"></script>
+<script src="/stripe-checkout.js"></script>
+<script src="/account.js"></script>
+<script src="/challenges-ui.js"></script>
+<script src="/notify.js"></script>
+<script src="/posts-ui.js"></script>
+<script src="/reels-ui.js"></script>
+</body>
+</html>

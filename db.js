@@ -310,6 +310,18 @@ async function init() {
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS sale_count INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS sale_cash INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS sale_reward INTEGER NOT NULL DEFAULT 0;
+    -- Reels (posts.kind = 'reel'): vertical short videos up to 60 seconds. duration_ms from the file (or the browser);
+    -- view_count = distinct viewers per reel per New York day (reel_views keeps only the last few days).
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS duration_ms INTEGER;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS view_count INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX IF NOT EXISTS posts_kind_idx ON posts (kind, id);
+    CREATE TABLE IF NOT EXISTS reel_views (
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      viewer TEXT NOT NULL,
+      day DATE NOT NULL,
+      PRIMARY KEY (post_id, viewer, day)
+    );
+    CREATE INDEX IF NOT EXISTS reel_views_day_idx ON reel_views (day);
     -- One row per unlock of a paid post. post_id has no foreign key so the money trail outlives the post.
     -- from_tokens / from_reward: what the buyer paid from regular vs reward tokens; cash_net / reward_net: the
     -- creator's 80% as earned (cashable) vs reward (non-cashable) tokens. A refund reverses exactly these.
