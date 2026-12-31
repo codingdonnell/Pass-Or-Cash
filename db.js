@@ -5,20 +5,11 @@ const { Pool } = require('pg');
 
 const FEE_BPS = 2000; // 20% platform fee on every token transfer
 const SIGNUP_BONUS = 0; // creating an account is free and gives no tokens; tokens come with the $10 join
-const JOIN_TOKENS = 50; // credited after the $10 join payment (not cash-out eligible)
-const MIN_CASHOUT = 100; // tokens ($10)
-const TOKEN_CENTS = 10; // 1 earned token = $0.10 at cash-out
-const CASHOUT_FEE_BPS = 300; // 3% cash-out fee (owner decision 2026-12-30), taken from the payout
-// Cash-out breakdown in cents: gross = tokens x $0.10, fee = 3% of gross rounded to the nearest cent, payout = gross - fee.
-function cashoutBreakdown(tokens) {
-  const gross = tokens * TOKEN_CENTS;
-  const fee = Math.round((gross * CASHOUT_FEE_BPS) / 10000);
-  return { grossCents: gross, feeCents: fee, payoutCents: gross - fee };
-}
+const JOIN_TOKENS = 50; // credited after the $10 join payment
 const DAILY_BONUS = 10;
 // Post / reaction rewards are kept in HALF-token units in users.reward_halves (1 = 0.5 token).
-// Reward tokens are spendable (tips, transfers, filters) but NEVER cash-out eligible, so they
-// live apart from users.tokens / users.earned and never touch purchased or earned balances.
+// Reward tokens are spendable in the service and are kept apart from users.tokens / users.earned,
+// never touching purchased or earned balances. No token of any kind has cash value.
 
 const enabled = !!process.env.DATABASE_URL;
 const pool = enabled
@@ -74,6 +65,8 @@ async function init() {
       net INTEGER NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    -- Legacy table from the removed token cash-out feature (removed 2026-12-31). Nothing reads or writes it;
+    -- the definition stays only so existing databases and fresh ones keep the same schema.
     CREATE TABLE IF NOT EXISTS cashouts (
       id SERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id),
@@ -329,7 +322,7 @@ async function init() {
     CREATE INDEX IF NOT EXISTS reel_views_day_idx ON reel_views (day);
     -- One row per unlock of a paid post. post_id has no foreign key so the money trail outlives the post.
     -- from_tokens / from_reward: what the buyer paid from regular vs reward tokens; cash_net / reward_net: the
-    -- creator's 80% as earned (cashable) vs reward (non-cashable) tokens. A refund reverses exactly these.
+    -- creator's 80% as earned vs reward tokens. A refund reverses exactly these.
     CREATE TABLE IF NOT EXISTS post_purchases (
       id SERIAL PRIMARY KEY,
       post_id INTEGER NOT NULL,
@@ -915,7 +908,6 @@ async function init() {
       emails INTEGER NOT NULL DEFAULT 0
     );
   `);
-  await backfillCashoutFees();
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
   // Find friends: username prefix search (lower(username) LIKE 'ab%') uses this index whatever the database collation.
@@ -1063,52 +1055,8 @@ async function userIdByName(username) {
   return r.rows[0]?.id || null;
 }
 
-// Request a cash-out of earned tokens. 1 token = $0.10 gross; a 3% fee comes off, so 100 tokens = $10.00 gross,
-// $0.30 fee, $9.70 payout. Paid out manually / via processor later. usd_cents keeps the gross (as before).
-// `min` is the caller's tier minimum (tiers.cashoutMin: 100 paid, 200 free); never below MIN_CASHOUT.
-async function requestCashout(userId, tokens, { min = MIN_CASHOUT } = {}) {
-  // Disabled 2026-12-31: tokens have no cash value. Kept only so old code paths fail closed.
-  if (!process.env.CASHOUT_TEST_LEGACY) throw new Error('Cash-outs are no longer available. Tokens are in-app rewards used to unlock features and games, and have no cash value.');
-  tokens = Number.parseInt(tokens, 10);
-  min = Math.max(MIN_CASHOUT, Number.parseInt(min, 10) || MIN_CASHOUT);
-  if (!Number.isInteger(tokens) || tokens < min) {
-    throw new Error(min > MIN_CASHOUT
-      ? `Free members can cash out from ${min} earned tokens ($${(min * TOKEN_CENTS / 100).toFixed(2)} gross). Paid members can cash out from ${MIN_CASHOUT}.`
-      : `Minimum cash-out is ${min} tokens.`);
-  }
-  if (tokens > 1000000) throw new Error('That cash-out is too large.');
-  const b = cashoutBreakdown(tokens);
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const u = (await client.query('SELECT tokens, earned FROM users WHERE id = $1 FOR UPDATE', [userId])).rows[0];
-    if (u.earned < tokens || u.tokens < tokens) throw new Error('You can only cash out tokens you earned from other players.');
-    await client.query('UPDATE users SET tokens = tokens - $1::int, earned = earned - $1::int WHERE id = $2', [tokens, userId]);
-    await client.query("INSERT INTO ledger (kind, from_user, amount, net) VALUES ('cashout_request', $1, $2, $2)", [userId, tokens]);
-    await client.query('INSERT INTO cashouts (user_id, tokens, usd_cents, gross_cents, fee_cents, payout_cents) VALUES ($1, $2, $3, $3, $4, $5)',
-      [userId, tokens, b.grossCents, b.feeCents, b.payoutCents]);
-    await client.query('COMMIT');
-    return { tokens, usd: b.grossCents / 100, grossUsd: b.grossCents / 100, feeUsd: b.feeCents / 100, payoutUsd: b.payoutCents / 100, ...b, feePercent: CASHOUT_FEE_BPS / 100 };
-  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
-}
-
-// Cash-outs requested before the 3% fee (2026-12-30) are paid in full: gross = payout, fee 0. Runs every boot (no-op after).
-async function backfillCashoutFees() {
-  const r = await pool.query('UPDATE cashouts SET gross_cents = usd_cents, fee_cents = 0, payout_cents = usd_cents WHERE gross_cents IS NULL');
-  return r.rowCount || 0;
-}
-
-// The account owner's recent cash-out requests, with the fee breakdown (for the wallet's history).
-async function listCashouts(userId, limit = 10) {
-  const r = await pool.query(
-    `SELECT id, tokens, usd_cents, gross_cents, fee_cents, payout_cents, status, created_at FROM cashouts
-     WHERE user_id = $1 ORDER BY id DESC LIMIT $2`, [userId, limit]);
-  return r.rows.map((x) => ({ id: x.id, tokens: x.tokens, status: x.status, createdAt: x.created_at,
-    grossCents: x.gross_cents ?? x.usd_cents, feeCents: x.fee_cents ?? 0, payoutCents: x.payout_cents ?? x.usd_cents }));
-}
-
-// Daily bonus: 10 tokens once every 24 hours. Bonus tokens are spendable but not cash-out eligible.
-// reward: true (free tier) credits them as reward tokens instead, which stay non-cashable even after they're sent on.
+// Daily bonus: 10 tokens once every 24 hours, spendable in the service.
+// reward: true (free tier) credits them as reward tokens instead.
 async function claimDaily(userId, { reward = false } = {}) {
   const client = await pool.connect();
   try {
@@ -1351,4 +1299,4 @@ async function logReport(reporter, reported, reason) {
 module.exports = { enabled, pool, init, grandfatherMembers, signupFull, createSession,
   changePassword, verifyPassword, setEmail, createPasswordReset, resetPasswordWithToken, generateRecoveryCodes,
   recoveryCodesLeft, resetPasswordWithRecoveryCode, RESET_TTL_MINUTES, RESETS_PER_HOUR, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
-  TRANSFERS_OFF_MESSAGE, requestCashout, listCashouts, backfillCashoutFees, cashoutBreakdown, CASHOUT_FEE_BPS, TOKEN_CENTS, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, avatarUrl, setAvatarPhoto, clearAvatarPhoto, getAvatarPhoto, AVATAR_PHOTO_MAX, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };
+  TRANSFERS_OFF_MESSAGE, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, avatarUrl, setAvatarPhoto, clearAvatarPhoto, getAvatarPhoto, AVATAR_PHOTO_MAX, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS };

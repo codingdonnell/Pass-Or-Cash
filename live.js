@@ -2,7 +2,7 @@
 // - Members go live (title 1-60 chars, optional category). Logged-in players watch; members tip (gate applied in server.js).
 // - Reward: a stream live for 30 continuous minutes that had 2+ distinct viewers (not the host) who each watched at least
 //   1 minute (server-measured from subscribe heartbeats) pays the host 25 reward tokens (reward_halves: spendable, never
-//   cash-out eligible, ledger 'live_reward'), at most once per host per New York calendar day.
+//   no cash value, ledger 'live_reward'), at most once per host per New York calendar day.
 // - Safety: 3 reports from different viewers end the stream and block the host from going live for 24 hours; the host can
 //   kick (ban) a viewer from the stream; streams end after 4 hours, or when the host is gone for 2 minutes.
 const db = require('./db');

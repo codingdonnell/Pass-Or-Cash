@@ -1,11 +1,11 @@
 // Download my data and delete my account (wave 3, Privacy & safety).
 //
 // Export: one JSON file with the account, settings, posts (metadata, not media bytes), comments, follows, friends,
-// messages, token history, cash-outs, subscriptions, notifications and shop orders. Never includes the password hash,
+// messages, token history, subscriptions, notifications and shop orders. Never includes the password hash,
 // session tokens, 2FA secrets, recovery/backup codes or Stripe ids.
 //
 // Delete: needs the password (and a 2FA code when 2FA is on) and typing DELETE. Follows the ban / forfeit rules
-// (bans.js): every token balance (regular, earned, reward) and pending cash-outs are forfeited, nothing is paid out,
+// (bans.js): every token balance (regular, earned, reward) is forfeited, nothing is paid out,
 // no reinstatement. A paying $1.99 membership must be canceled first (Billing), the same rule banned players follow,
 // and money still in flight in the Shop (paid / shipped / disputed orders) must settle first.
 // The account row stays (the token ledger and orders point at it) but is wiped: renamed to deleted_<id> (the username
@@ -47,7 +47,6 @@ async function exportData(userId) {
       FROM dm_messages m JOIN users s ON s.id = m.sender_id JOIN users r ON r.id = m.recipient_id WHERE m.sender_id = $1 OR m.recipient_id = $1 ORDER BY m.id`, [userId]),
     tokenHistory: await q(`SELECT l.kind, l.amount, l.fee, l.net, l.halves, l.created_at, fu.username AS from_user, tu.username AS to_user
       FROM ledger l LEFT JOIN users fu ON fu.id = l.from_user LEFT JOIN users tu ON tu.id = l.to_user WHERE l.from_user = $1 OR l.to_user = $1 ORDER BY l.id`, [userId]),
-    cashouts: await q('SELECT tokens, gross_cents, fee_cents, payout_cents, status, created_at FROM cashouts WHERE user_id = $1 ORDER BY id', [userId]),
     subscriptions: await q(`SELECT c.username AS creator, f.price, f.status, f.period_end, f.started_at FROM fan_subs f JOIN users c ON c.id = f.creator_id WHERE f.fan_id = $1`, [userId]),
     subscribers: await q(`SELECT u.username AS fan, f.price, f.status, f.period_end, f.started_at FROM fan_subs f JOIN users u ON u.id = f.fan_id WHERE f.creator_id = $1`, [userId]),
     notifications: await q('SELECT type, text, link, created_at, read_at FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT 300', [userId]),
@@ -78,12 +77,9 @@ async function deleteAccount(userId, { password, code, confirm } = {}) {
   try {
     await client.query('BEGIN');
     const u = (await client.query('SELECT id, tokens, earned, reward_halves FROM users WHERE id = $1 FOR UPDATE', [userId])).rows[0];
-    forfeited = { tokens: u.tokens, rewardTokens: (u.reward_halves || 0) / 2, cashouts: 0 };
+    forfeited = { tokens: u.tokens, rewardTokens: (u.reward_halves || 0) / 2 };
     if (u.tokens) await client.query("INSERT INTO ledger (kind, from_user, amount, net) VALUES ('account_deleted', $1, $2, $2)", [userId, u.tokens]);
     if (u.reward_halves) await client.query("INSERT INTO ledger (kind, from_user, amount, net, halves) VALUES ('account_deleted', $1, 0, 0, $2)", [userId, u.reward_halves]);
-    const co = await client.query("UPDATE cashouts SET status = 'forfeited' WHERE user_id = $1 AND status = 'pending' RETURNING tokens", [userId]);
-    forfeited.cashouts = co.rows.reduce((a, x) => a + x.tokens, 0);
-    if (forfeited.cashouts) await client.query("INSERT INTO ledger (kind, from_user, amount, net) VALUES ('account_deleted', $1, $2, $2)", [userId, forfeited.cashouts]);
     await subs.endAllFor(userId, client);
     // Comments: drop them and fix the counts on the posts they were on.
     const cm = await client.query('SELECT DISTINCT post_id FROM comments WHERE user_id = $1', [userId]);

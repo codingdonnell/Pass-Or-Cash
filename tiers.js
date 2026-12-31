@@ -21,10 +21,6 @@ const PAID_ONLY = {
   commentLikes:   'Like comments'
 };
 
-// Cash-out minimums, in earned tokens (only tokens earned from other players ever cash out; reward tokens never do).
-const PAID_CASHOUT_MIN = 100; // $10
-const FREE_CASHOUT_MIN = 200; // $10
-
 const FREE_STATUSES = new Set(['free', 'canceled', 'past_due', 'unpaid']);
 
 let paymentsOn = () => false;
@@ -43,7 +39,6 @@ const isPaid = (u) => tier(u) === 'paid';
 const hasJoined = (u) => tier(u) !== 'none';
 // True when this feature is locked for this user (payments on, feature listed, user not paid).
 const locked = (u, feature) => Object.prototype.hasOwnProperty.call(PAID_ONLY, feature) && !isPaid(u);
-const cashoutMin = (u) => (isPaid(u) ? PAID_CASHOUT_MIN : FREE_CASHOUT_MIN);
 const lockedList = (u) => Object.keys(PAID_ONLY).filter((f) => locked(u, f));
 
 // The 403 body for a locked feature. The client shows "Upgrade to unlock" with the $10 join.
@@ -54,4 +49,4 @@ function joinError(what) {
   return { error: `Join to ${what} — it's free.`, joinRequired: true };
 }
 
-module.exports = { PAID_ONLY, PAID_CASHOUT_MIN, FREE_CASHOUT_MIN, configure, tier, isPaid, hasJoined, locked, cashoutMin, lockedList, upgradeError, joinError };
+module.exports = { PAID_ONLY, configure, tier, isPaid, hasJoined, locked, lockedList, upgradeError, joinError };

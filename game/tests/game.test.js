@@ -110,7 +110,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   g = await store.grantTokens(A.userId, 'quest:y', 5); g = await store.grantTokens(A.userId, 'quest:z', 5); assert.strictEqual(g.today, 15);
   g = await store.grantTokens(A.userId, 'quest:w', 5); assert.strictEqual(g.granted, 0); assert.strictEqual(g.reason, 'cap');
   const u = (await db.pool.query('SELECT tokens, reward_halves FROM users WHERE id = $1', [A.userId])).rows[0];
-  assert.strictEqual(u.reward_halves, 30, '15 reward tokens (non-cashable, stored in reward_halves)'); assert.strictEqual(u.tokens, 0, 'never regular (cashable) tokens');
+  assert.strictEqual(u.reward_halves, 30, '15 reward tokens (stored in reward_halves)'); assert.strictEqual(u.tokens, 0, 'never regular tokens');
   const led = (await db.pool.query("SELECT count(*)::int AS n FROM ledger WHERE kind = 'game_reward' AND to_user = $1", [A.userId])).rows[0].n;
   assert.strictEqual(led, 3);
   g = await store.grantTokens(A.userId, 'quest:x', 5, Date.now() + 86400000 * 2); assert.strictEqual(g.granted, 5, 'new day, new cap');
@@ -118,7 +118,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.strictEqual((await store.grantTokens(C.userId, 'quest:x', 5)).reason, 'not-joined', 'no tokens without a free/paid join');
   assert.strictEqual((await store.grantTokens(B.userId, 'quest:x', 5)).granted, 5, 'free members earn');
   tiers.configure({ paymentsOn: () => false });
-  ok('quest token caps (DB): 9 asked → 5 paid, same quest twice → 0, daily total stops at 15, credited as non-cashable reward tokens + ledger game_reward, not-joined → 0');
+  ok('quest token caps (DB): 9 asked → 5 paid, same quest twice → 0, daily total stops at 15, credited as reward tokens + ledger game_reward, not-joined → 0');
 
   // property
   await assert.rejects(store.buyPlot(A.userId, 'P1', { gold: 10 }), /need 400/);

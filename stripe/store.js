@@ -16,13 +16,13 @@ async function recordPayment({ sessionId, userId, kind, amountCents, tokens, cus
     await client.query(
       'INSERT INTO payments (stripe_session_id, user_id, kind, amount_cents, tokens) VALUES ($1, $2, $3, $4, $5)',
       [sessionId, userId, kind, amountCents || 0, tokens || 0]);
-    // Purchased and join tokens are spendable but never cash-out eligible, so `earned` is untouched.
+    // Purchased and join tokens are spendable; `earned` (tokens received from other players) is untouched.
     if (tokens > 0) {
       await client.query('UPDATE users SET tokens = tokens + $1::int WHERE id = $2', [tokens, userId]);
       await client.query('INSERT INTO ledger (kind, to_user, amount, net) VALUES ($1, $2, $3, $3)',
         [kind === 'join' ? 'join_bonus' : 'token_purchase', userId, tokens]);
     }
-    // Reinstatement of a banned account: unban, forfeit balances and pending cash-outs, membership active.
+    // Reinstatement of a banned account: unban, forfeit balances, membership active.
     // No join tokens (tokens = 0 for this kind) and no referral bonuses for anyone.
     let reinstate = null;
     if (kind === 'reinstate') reinstate = await bans.applyReinstatement(client, userId, { customerId, subscriptionId });

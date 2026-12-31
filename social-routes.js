@@ -83,14 +83,6 @@ function mount(app, { requireUser, requireAdmin, viewer, limited, isAdmin }) {
   app.post('/api/push/subscribe', needDb, requireUser, rate('push-sub', 30), wrap(async (req, res) => res.json(await push.subscribe(req.user.id, req.body?.subscription || req.body))));
   app.post('/api/push/unsubscribe', needDb, requireUser, wrap(async (req, res) => res.json(await push.unsubscribe(req.user.id, req.body?.endpoint))));
 
-  // ---------- Admin: mark a cash-out paid (tells the player) ----------
-  app.post('/api/admin/cashouts/:id/paid', needDb, requireAdmin, wrap(async (req, res) => {
-    const r = await db.pool.query("UPDATE cashouts SET status = 'paid' WHERE id = $1 AND status = 'pending' RETURNING id, user_id, tokens, payout_cents", [id(req)]);
-    if (!r.rows[0]) return res.status(404).json({ error: 'No pending cash-out with that id.' });
-    const c = r.rows[0];
-    await notifications.notify(c.user_id, 'cashout', { text: `Your cash-out of ${c.tokens} tokens was paid: $${((c.payout_cents || 0) / 100).toFixed(2)}.`, link: '/?wallet=1' });
-    res.json({ id: c.id, status: 'paid' });
-  }));
 }
 
 module.exports = { mount };

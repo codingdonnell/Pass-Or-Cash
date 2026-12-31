@@ -1,6 +1,6 @@
 // Posts (photos, videos, music and reels), pay-to-unlock posts, friends (who may see locked posts), reactions and reward tokens.
 // All reward amounts are in HALF-token units (1 = 0.5 token) and only ever touch users.reward_halves,
-// which is spendable but never cash-out eligible. Purchased / earned balances are never changed here.
+// which is spendable in the service. Purchased / earned balances are never changed here.
 const crypto = require('crypto');
 const db = require('./db');
 const media = require('./media');
@@ -27,7 +27,7 @@ const TITLE_MAX = 100;
 // preview with the price, and a buyer unlocks it for good. Selling is paid-members only (tiers.PAID_ONLY.sellPosts).
 // The platform keeps 20% (db.FEE_BPS, same as tips); the creator gets 80%. Like tips (db.transfer), the buyer's
 // regular tokens are used first, then whole reward tokens; the fee comes out of the reward part first, and whatever
-// part of the creator's 80% was paid with reward tokens lands as reward tokens (never cash-out eligible).
+// part of the creator's 80% was paid with reward tokens lands as reward tokens.
 const PRICE_MIN = 5, PRICE_MAX = 1000;
 // Turned off 2026-12-31 (owner decision: tokens are only for site purchases, never moved between members).
 // No new paid posts or subscriber-only posts; unlocking returns 410. Existing paid posts stay visible to the creator,
@@ -619,7 +619,7 @@ async function setSalesPaused(ownerId, postId, paused) {
 }
 // Admin: refund one unlock. The buyer gets back exactly what they paid (regular and reward tokens, the 20% fee
 // included); the creator's share is reversed from earned and reward tokens. Balances never go below zero: if the
-// creator already spent or cashed out their share, the gap is recorded in clawback_short (the platform covers it).
+// creator already spent their share, the gap is recorded in clawback_short (the platform covers it).
 async function refundPurchase(client, purchaseId, adminId) {
   const x = (await client.query('SELECT * FROM post_purchases WHERE id = $1 FOR UPDATE', [purchaseId])).rows[0];
   if (!x) throw notFound();

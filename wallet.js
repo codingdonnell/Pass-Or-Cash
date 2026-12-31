@@ -126,11 +126,10 @@ window.POC = window.POC || {};
       $('w-earned').parentElement.insertAdjacentElement('afterend', rw);
     }
     if (rw) rw.textContent = `Reward tokens (posts, likes, challenges${POC.me.dailyAsReward ? ', daily bonus' : ''}): ${fmt(POC.me.rewardTokens || 0)}`;
-    // Tokens are in-app rewards only (owner decision 2026-12-31): no cash-out, no cash value.
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 10 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', cashout_request: 'Old cash-out request', live_tip: 'Live tip', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund', fan_sub: 'Fan subscription', account_deleted: 'Forfeited (account deleted)' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', live_tip: 'Live tip', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund', fan_sub: 'Fan subscription', account_deleted: 'Forfeited (account deleted)' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.kind === 'referral_bonus' ? (h.ref ? `· $${h.ref} joined` : '')
@@ -318,7 +317,6 @@ window.POC = window.POC || {};
     }
   });
   // Sending tokens to other players was removed 2026-12-31: tokens are only for site purchases.
-  // Cash-outs were removed 2026-12-31: tokens are in-app rewards with no cash value.
   $('daily-btn').addEventListener('click', async () => {
     try { const r = await api('/api/daily', {}); msg(`+${r.added} ${r.reward ? "reward " : ""}tokens added.`, true); await POC.refresh(); }
     catch (err) { msg(err.message, false); }

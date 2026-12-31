@@ -156,7 +156,7 @@ app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
 }));
 
 app.get('/api/config', async (req, res) => res.json({ accounts: db.enabled, paymentsPaused: await paymentsPause.isPaused(), paymentsPausedMessage: paymentsPause.MESSAGE, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled(),
-  freeTier: true, cashoutsEnabled: false, paidOnly: tiers.PAID_ONLY }));
+  freeTier: true, paidOnly: tiers.PAID_ONLY }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
   const username = String(req.body.username || '').trim();
@@ -203,7 +203,7 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
   const { id, username, tokens, earned, reward_halves, daily_ready, daily_next, member_status, stripe_customer_id, email } = req.user;
   const pack15Left = stripePay.enabled
     ? Math.max(0, stripePay.PRICES.pack15DailyLimit - await stripePay.store.pack15CountLast24h(id)) : null;
-  // tokens = total spendable balance (may end in .5); no token has cash value (cash-outs removed 2026-12-31).
+  // tokens = total spendable balance (may end in .5); tokens are in-app only and have no cash value.
   res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
     tier: tiers.tier(req.user), joined: tiers.hasJoined(req.user), locked: tiers.lockedList(req.user),
@@ -216,15 +216,9 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
 // Sends and tips between players are off (2026-12-31): tokens are only for site purchases. Old ledger rows are kept.
 app.post('/api/send', (req, res) => res.status(410).json({ error: db.TRANSFERS_OFF_MESSAGE, tipsDisabled: true }));
 app.post('/api/daily', needDb, requireUser, wrap(async (req, res) => {
-  // Free (and not-yet-joined) accounts get the same 10 tokens as reward tokens: spendable and tippable, never cash-out
-  // eligible even after they're sent, so a pile of free accounts can't be farmed into real money.
+  // Free (and not-yet-joined) accounts get the same 10 tokens as reward tokens, spendable in the service.
   res.json(await db.claimDaily(req.user.id, { reward: !tiers.isPaid(req.user) }));
 }));
-// Token cash-outs were removed 2026-12-31 (owner decision): tokens are in-app rewards used to unlock features and games,
-// with no cash value. Old cashouts rows stay in the database for admin records; nothing new can be requested.
-const CASHOUT_GONE = 'Cash-outs are no longer available. Tokens are in-app rewards used to unlock features and games, and have no cash value.';
-app.all(['/api/cashout', '/api/cashouts', '/api/cashout/*'], (req, res) => res.status(410).json({ error: CASHOUT_GONE, cashoutsDisabled: true }));
-
 // ---------- Account security ----------
 // Simple in-memory fixed-window limiter (per process). Good enough for one Render instance.
 const hits = new Map();

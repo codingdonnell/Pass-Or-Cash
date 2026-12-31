@@ -1,8 +1,8 @@
 // Referral program: a new player can name the $username who referred them at signup.
 // When the new player becomes a paid member (their $10 join payment is credited), both get
 // REFERRAL_BONUS spendable tokens, once. Without Stripe the reward is credited at signup instead.
-// Referral tokens go to users.tokens (spendable, tippable) and never to users.earned, so the
-// holder can never cash them out. A referrer earns at most MONTHLY_CAP bonuses per New York month.
+// Referral tokens go to users.tokens (spendable in the service) and never to users.earned.
+// A referrer earns at most MONTHLY_CAP bonuses per New York month.
 const db = require('./db');
 
 const REFERRAL_BONUS = 50;
@@ -64,7 +64,7 @@ async function creditReferral(client, newUserId) {
     'INSERT INTO referral_rewards (new_user_id, referrer_id, referrer_paid) VALUES ($1, $2, $3) ON CONFLICT (new_user_id) DO NOTHING RETURNING new_user_id',
     [newUserId, nu.referred_by, referrerPaid]);
   if (!ins.rows.length) return null; // already paid for this new player
-  // Spendable, never cash-out eligible: tokens only, `earned` untouched.
+  // Spendable in the service: tokens only, `earned` untouched.
   await client.query('UPDATE users SET tokens = tokens + $1::int WHERE id = $2', [REFERRAL_BONUS, newUserId]);
   await client.query("INSERT INTO ledger (kind, to_user, amount, net, ref_user) VALUES ('referral_welcome', $1, $2, $2, $3)",
     [newUserId, REFERRAL_BONUS, nu.referred_by]);

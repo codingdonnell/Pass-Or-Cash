@@ -4,7 +4,7 @@
 // - Any joined player (free or paid) can subscribe. The price is charged right away and then every 30 days by the
 //   renewal job, with the same 20% platform fee and the same split as tips and unlocks (db.transfer / posts.splitPrice):
 //   the fan's regular tokens are used first, then whole reward tokens; the fee comes out of the reward part first, and
-//   whatever part of the creator's 80% was paid with reward tokens lands as reward tokens (never cash-out eligible).
+//   whatever part of the creator's 80% was paid with reward tokens lands as reward tokens.
 // - A subscriber keeps the price they signed up at; a new price applies to new subscribers.
 // - Renewal can't be paid: 3-day grace (access continues), retried every run; still unpaid → lapsed. Both are notified.
 // - Cancel anytime: no refund, access until the end of the paid period, then it ends.

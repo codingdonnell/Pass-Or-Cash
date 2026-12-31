@@ -1,5 +1,5 @@
 // Daily challenges: the owner (admin) creates challenges; players earn promotional REWARD tokens for them.
-// Rewards are credited only to users.reward_halves (half-token units): spendable, NEVER cash-out eligible.
+// Rewards are credited only to users.reward_halves (half-token units): spendable in the service, no cash value.
 // Every payout is logged in the ledger as kind 'challenge_reward'. A user can earn at most DAILY_CAP tokens
 // from challenges per America/New_York calendar day.
 const db = require('./db');

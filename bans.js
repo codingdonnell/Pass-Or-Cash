@@ -2,7 +2,7 @@
 // A banned account can't log in. Unless the ban is permanent (illegal content, threats, minors), the failed login
 // returns a short-lived signed reinstate token that lets the player start a $40 Stripe Checkout (kind 'reinstate').
 // When that payment lands (stripe/store.js recordPayment), the account is unbanned and starts from zero: token
-// balances and pending cash-outs are forfeited, no join tokens, no referral bonuses.
+// balances are forfeited, no join tokens, no referral bonuses.
 const crypto = require('crypto');
 const db = require('./db');
 
@@ -69,12 +69,12 @@ async function checkPublicRoomAutoBan(userId) {
 }
 
 // Inside recordPayment's transaction for a 'reinstate' payment. Unbans and zeroes the account.
-// Returns { reinstated, forfeited: { tokens, rewardTokens, cashouts } } or { reinstated: false, reason }.
+// Returns { reinstated, forfeited: { tokens, rewardTokens } } or { reinstated: false, reason }.
 async function applyReinstatement(client, userId, { customerId, subscriptionId } = {}) {
   const u = (await client.query('SELECT id, is_banned, ban_permanent, tokens, earned, reward_halves FROM users WHERE id = $1 FOR UPDATE', [userId])).rows[0];
   if (!u) return { reinstated: false, reason: 'no-user' };
   if (u.ban_permanent) return { reinstated: false, reason: 'permanent' }; // paid after being marked permanent: refund by hand
-  const forfeited = { tokens: 0, rewardTokens: 0, cashouts: 0 };
+  const forfeited = { tokens: 0, rewardTokens: 0 };
   if (u.is_banned) {
     if (u.tokens) {
       forfeited.tokens = u.tokens;
@@ -83,11 +83,6 @@ async function applyReinstatement(client, userId, { customerId, subscriptionId }
     if (u.reward_halves) {
       forfeited.rewardTokens = u.reward_halves / 2;
       await client.query("INSERT INTO ledger (kind, from_user, amount, net, halves) VALUES ('ban_forfeit', $1, 0, 0, $2)", [userId, u.reward_halves]);
-    }
-    const co = await client.query("UPDATE cashouts SET status = 'forfeited' WHERE user_id = $1 AND status = 'pending' RETURNING tokens", [userId]);
-    forfeited.cashouts = co.rows.reduce((a, x) => a + x.tokens, 0);
-    if (forfeited.cashouts) {
-      await client.query("INSERT INTO ledger (kind, from_user, amount, net) VALUES ('ban_forfeit', $1, $2, $2)", [userId, forfeited.cashouts]);
     }
     await client.query('UPDATE users SET tokens = 0, earned = 0, reward_halves = 0, is_banned = FALSE, ban_permanent = FALSE, ban_reason = NULL, banned_at = NULL WHERE id = $1', [userId]);
   }

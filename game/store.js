@@ -251,7 +251,7 @@ async function saveWith(c, ch) {
   }
 }
 
-// ---------- Reward tokens (non-cashable): max 5 per quest/event, 15 per player per New York day ----------
+// ---------- Reward tokens (in-app only): max 5 per quest/event, 15 per player per New York day ----------
 // source is unique per day (a quest id, or an event instance id), so a reward can't be claimed twice.
 async function grantTokens(userId, source, requested, now = Date.now()) {
   await init();

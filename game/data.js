@@ -134,7 +134,7 @@
   const monsterGold = (m) => 2 + Math.round(m.lvl * 1.5);
   const BOSS_RESPAWN_MS = 10 * 60000;
 
-  // ---------- Daily System quests (3 a day). tokens: non-cashable reward tokens, max 5 each, 15 a day per player ----------
+  // ---------- Daily System quests (3 a day). tokens: reward tokens (in-app only), max 5 each, 15 a day per player ----------
   const QUEST_POOL = [
     { id: 'kill8', text: 'Defeat 8 monsters', goal: 'kill', n: 8, xp: 140, gold: 40, tokens: 2 },
     { id: 'slime5', text: 'Defeat 5 Slimes', goal: 'kill:slime', n: 5, xp: 90, gold: 25, tokens: 1 },
