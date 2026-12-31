@@ -71,10 +71,12 @@ class Instance {
     const m = this.spawnMonster(kind, area);
     const looks = kind === 'villager' ? [1085, 1088, 1098, 1100, 1099, 1084] : [1088, 1085];
     m.sprite = looks[Math.floor(Math.random() * looks.length)];
+    if (this.players.size) bcast(this, { t: 'add', ents: [monEnt(m)] });
     return m;
   }
   spawnGuard(x, y, extra = {}) {
     const m = this.spawnMonster('guard', { x, y, r: 3 }, { at: freeSpotNear(this.zone, x, y, 1), post: [x + 0.5, y + 0.5], ...extra });
+    if (this.players.size) bcast(this, { t: 'add', ents: [monEnt(m)] });
     return m;
   }
   spawnMonster(kind, area, extra = {}) {

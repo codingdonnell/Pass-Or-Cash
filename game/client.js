@@ -190,6 +190,9 @@
   // ================= WORLD STATE =================
   const ents = new Map(); // id -> entity
   let me = null, myId = null, zoneInfo = null, map = null, ws = null, plots = [], plotDefs = [], objs = new Map(), nodeCd = {}, eventInfo = null, personalInfo = null, festivalUntil = 0;
+  // update 2: market stalls, land, raid structures, town damage, trade window, shop/bounty data
+  let stalls = [], lands = [], structs = {}, townDamagedUntil = 0, shopsData = null, trade = null, tradeInvite = null, bountyData = null;
+  const TITLE = Object.fromEntries(G.TITLES.map((t) => [t.id, t]));
   let pred = null, cam = { x: 0, y: 0 }, shake = 0, target = null, moveTo = null, interactTarget = null, dayT0 = 0, dayMs = 1, clockSkew = 0;
   const cooldowns = {};
   const particles = []; const tweens = [];
@@ -232,7 +235,9 @@
     const hpbar = new PIXI.Graphics();
     const lab = new PIXI.Container(); lab.addChild(hpbar, label);
     entLayer.addChild(c); ui.addChild(lab);
-    const ent = { ...e, c, body, flash, shadow, aura, bike, label, hpbar, lab, buf: [], rx: e.x, ry: e.y, walk: Math.random() * 6, born: now(), flashT: 0, squash: 0 };
+    const sub = mkText('', 10, '#ffd36b'); sub.y = -15; lab.addChild(sub);
+    if (e.guard) body.tint = 0xc9dcff; if (e.faction === 'bandits') body.tint = 0xffc4c4; if (e.elite) body.tint = 0xd7a8ff;
+    const ent = { ...e, c, body, flash, shadow, aura, bike, label, hpbar, lab, sub, buf: [], rx: e.x, ry: e.y, walk: Math.random() * 6, born: now(), flashT: 0, squash: 0 };
     ent.buf.push({ t: now(), x: e.x, y: e.y });
     setLabel(ent);
     c.alpha = 0; tween(350, (k) => { c.alpha = k; });
@@ -240,7 +245,13 @@
   }
   function setLabel(e) {
     if (e.k === 'p') { e.label.text = `${e.name}  Lv${e.lvl}`; const rc = RANKC[e.rank] || 0x9aa4b8; e.aura.tint = rc; e.aura.alpha = e.rank === 'F' ? 0 : 0.35 + 0.1 * 'FEDC'.indexOf(e.rank); e.aura.width = e.aura.height = 26 + 6 * 'FEDC'.indexOf(e.rank); e.label.style.fill = e.id === myId ? '#9eeaff' : '#ffffff'; e.bike.visible = !!e.bike_; }
-    else e.label.text = e.name;
+    else { e.label.text = e.name; e.label.style.fill = e.guard ? '#b9d4ff' : e.civ ? '#e8f0ff' : e.faction === 'bandits' ? '#ff9c9c' : e.elite ? '#e0b0ff' : e.boss ? '#ffb4b4' : '#ffd9a8'; }
+    if (e.sub) {
+      const t = e.k === 'p' && TITLE[e.title];
+      const stars = e.wanted ? ' ' + '★'.repeat(e.wanted) : '';
+      e.sub.text = e.k === 'p' ? ((e.jailed ? '⛓ Jailed' : t && e.title !== 'wanderer' ? t.name : '') + stars).trim() : e.guard ? '🛡 Guard' : e.civ ? '' : e.raid ? '⚔ Raider' : '';
+      e.sub.style.fill = e.wanted ? '#ff4d6d' : t ? t.color : '#b9d4ff';
+    }
   }
   function addEnt(e) {
     if (ents.has(e.id)) { const x = ents.get(e.id); Object.assign(x, { hp: e.hp, maxhp: e.maxhp }); return; }
@@ -281,7 +292,7 @@
       const sprite = n.sprite;
       const c = new PIXI.Container(); const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.width = 14; sh.height = 5;
       const b = new PIXI.Sprite(T(sprite)); b.anchor.set(0.5, 1); c.addChild(sh, b); c.position.set((n.x + 0.5) * 16, (n.y + 0.9) * 16); c.zIndex = (n.y + 0.9) * 16; entLayer.addChild(c);
-      const icon = { quests: '📜', shop: '🪙', craft: '🛠️', property: '🏠' }[n.role];
+      const icon = { quests: '📜', shop: '🪙', craft: '🛠️', property: '🏠', market: '📋', bounty: '⚖️', bank: '🏦' }[n.role];
       const lab = new PIXI.Container(); const t = mkText(n.name.replace(/ \(.*\)/, ''), 11, '#ffe9a8'); const ic = mkText(icon, 18, '#fff'); ic.y = -18; lab.addChild(t, ic); ui.addChild(lab);
       deco.push({ kind: 'npc', n, c, lab, ic, body: b, x: n.x + 0.5, y: n.y + 0.9 });
     }
@@ -309,7 +320,60 @@
       const lab = new PIXI.Container(); const t = mkText('', 10, '#ffe9a8'); lab.addChild(t); ui.addChild(lab);
       deco.push({ kind: 'plot', pd, lab, t, x: pd.sign[0] + 0.5, y: pd.sign[1] + 0.2 });
     }
-    syncPlotLabels(); syncObjs();
+    // update 2 decorations
+    if (map.stalls) for (const st of map.stalls) {
+      const c = new PIXI.Container(); c.position.set((st.x + 0.5) * 16, (st.y + 0.2) * 16); c.zIndex = (st.y + 1) * 16;
+      const aw = new PIXI.Graphics(); c.addChild(aw); entLayer.addChild(c);
+      const lab = new PIXI.Container(); const t = mkText('', 10, '#ffe9a8'); lab.addChild(t); ui.addChild(lab);
+      deco.push({ kind: 'stall', st, c, aw, lab, t, x: st.x + 0.5, y: st.y - 0.2 });
+    }
+    if (map.parcels) for (const pc of map.parcels) {
+      const c = new PIXI.Container(); c.position.set(pc.x * 16, pc.y * 16); c.zIndex = (pc.y + pc.h - 1) * 16;
+      const g = new PIXI.Graphics(); c.addChild(g); const b = new PIXI.Container(); c.addChild(b); entLayer.addChild(c);
+      const lab = new PIXI.Container(); const t = mkText('', 10, '#ffe9a8'); lab.addChild(t); ui.addChild(lab);
+      deco.push({ kind: 'parcel', pc, c, g, b, lab, t, x: pc.sign[0] + 0.5, y: pc.sign[1] + 0.1 });
+    }
+    if (map.jail) { const lab = new PIXI.Container(); lab.addChild(mkText('⛓ Jail', 11, '#ff9c9c')); ui.addChild(lab); deco.push({ kind: 'label', lab, x: (map.jail.x0 + map.jail.x1 + 1) / 2, y: map.jail.y0 - 0.1 }); }
+    if (map.banditCamp) { const lab = new PIXI.Container(); lab.addChild(mkText('☠ Bandit Camp', 11, '#ff9c9c')); ui.addChild(lab); deco.push({ kind: 'label', lab, x: map.banditCamp.x, y: map.banditCamp.y - 4 }); }
+    for (const z of G.PVP_ZONES) if (z.zone === map.id) {
+      const g = new PIXI.Graphics(); g.lineStyle(1, 0xff4d6d, 0.55); for (let y = z.y0 + 2; y < z.y1 - 2; y += 1) { g.moveTo(z.x0 * 16, y * 16); g.lineTo(z.x0 * 16, y * 16 + 9); } fxLayer.addChild(g);
+      const lab = new PIXI.Container(); lab.addChild(mkText('⚠ Lawless Wilds · PvP', 11, '#ff7a7a')); ui.addChild(lab); deco.push({ kind: 'label', c: g, lab, x: z.x0 + 1.5, y: 22.2 });
+    }
+    if (map.structures) for (const sd of map.structures) { const lab = new PIXI.Container(); const g = new PIXI.Graphics(); const t = mkText(sd.name, 10, '#ffd9a8'); t.y = -6; lab.addChild(g, t); ui.addChild(lab); deco.push({ kind: 'struct', sd, lab, g, t, x: sd.x + 0.5, y: sd.y - 0.2 }); }
+    syncPlotLabels(); syncObjs(); syncStalls(); syncLand();
+  }
+  function syncStalls() {
+    for (const d of deco) if (d.kind === 'stall') {
+      const s = stalls.find((x) => x.id === d.st.id);
+      const col = !s || !s.owned ? 0x9aa4b8 : s.open ? [0xff7ad9, 0x59d6ff, 0xffd36b, 0x6dffb0, 0xff7a2f, 0xb084ff][+d.st.id.slice(1) - 1] : 0x5a6070;
+      d.aw.clear(); d.aw.beginFill(0x3b2a1a).drawRect(-9, -14, 2, 16).drawRect(7, -14, 2, 16).endFill();
+      for (let i = 0; i < 6; i++) d.aw.beginFill(i % 2 ? 0xffffff : col).drawRect(-10 + i * 3.4, -18, 3.4, 6).endFill();
+      d.aw.beginFill(col).drawPolygon([-10, -12, 10.4, -12, 8, -9, -8, -9]).endFill();
+      d.t.text = !s ? '' : !s.owned ? `For sale · ${s.price}g` : `${s.title || 'Shop'}${s.open ? ` · ${s.n} items` : ` · ${s.why || 'Closed'}`}`;
+      d.t.style.fill = !s || !s.owned ? '#ffd36b' : s.open ? '#9effc9' : '#ff9c9c';
+    }
+  }
+  function syncLand() {
+    for (const d of deco) if (d.kind === 'parcel') {
+      const l = lands.find((x) => x.id === d.pc.id); const mine = l && l.mineFlag;
+      const w = d.pc.w * 16, h = d.pc.h * 16; d.g.clear();
+      d.g.lineStyle(1, mine ? 0x59d6ff : l?.ownerId ? 0xffb46b : 0xffe9a8, 0.7);
+      for (let x = 0; x < w; x += 6) { d.g.moveTo(x, 0).lineTo(Math.min(w, x + 3), 0); d.g.moveTo(x, h).lineTo(Math.min(w, x + 3), h); }
+      for (let y = 0; y < h; y += 6) { d.g.moveTo(0, y).lineTo(0, Math.min(h, y + 3)); d.g.moveTo(w, y).lineTo(w, Math.min(h, y + 3)); }
+      d.b.removeChildren().forEach((x) => x.destroy());
+      const bld = l && l.building;
+      if (bld === 'cabin' || bld === 'workshop') {
+        const red = bld === 'cabin'; const rows = red ? [[52, 53, 54], [64, 65, 66], [72, 85, 74]] : [[48, 49, 50], [60, 61, 62], [76, 89, 78]];
+        rows.forEach((r, j) => r.forEach((ti, i) => { const sp = new PIXI.Sprite(T(ti)); sp.position.set(16 + i * 16, j * 16 + 2); d.b.addChild(sp); }));
+        if (!red) { const a = new PIXI.Sprite(T(128)); a.position.set(68, 34); d.b.addChild(a); const cart = new PIXI.Sprite(T(57)); cart.position.set(66, 14); d.b.addChild(cart); }
+      } else if (bld === 'farm') {
+        const g = new PIXI.Graphics(); g.beginFill(0x6b4a2a, 0.9).drawRoundedRect(6, 6, w - 12, h - 12, 4).endFill();
+        for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) g.beginFill(r % 2 ? 0x9be36b : 0x6dbf4a).drawCircle(12 + i * 9, 13 + r * 12, 3.2).endFill();
+        d.b.addChild(g); const hive = new PIXI.Sprite(T(94)); hive.position.set(w - 20, -4); d.b.addChild(hive);
+      }
+      d.t.text = !l ? '' : !l.ownerId ? `${d.pc.name} · ${l.price}g` : mine ? `🌲 Your land${bld ? ' · ' + bld : ''}${l.taxStatus && l.taxStatus !== 'ok' ? ' · TAX DUE' : ''}` : `${l.ownerName}'s land`;
+      d.t.style.fill = !l || !l.ownerId ? '#ffd36b' : mine ? '#9eeaff' : '#ffb46b';
+    }
   }
   function syncPlotLabels() {
     for (const d of deco) if (d.kind === 'plot') {
@@ -460,6 +524,7 @@
       const s = toScreen(d.x, d.y - (d.kind === 'npc' ? 1.05 : d.kind === 'portal' ? 0.6 : 0));
       if (d.lab) d.lab.position.set(s.x, s.y);
       if (d.kind === 'npc') { d.ic.y = -18 + Math.sin(t / 300 + d.x) * 3; d.body.scale.y = 1 + Math.sin(t / 500 + d.x) * 0.03; }
+      if (d.kind === 'struct') { const sv = structs[d.sd.id]; const dmg = sv && sv.hp < sv.maxhp; d.lab.visible = !!dmg; if (dmg) { d.g.clear(); d.g.beginFill(0x000000, 0.6).drawRoundedRect(-31, 0, 62, 7, 3).endFill(); d.g.beginFill(sv.hp > 0 ? 0xffb84d : 0x555555).drawRoundedRect(-30, 1, 60 * clamp(sv.hp / sv.maxhp, 0, 1), 5, 2).endFill(); if (sv.hp <= 0 && Math.random() < dt * 25) emit(d.sd.x + Math.random() * 2 - 0.5, d.sd.y + 1.5, 1, { color: [0xff7a2f, 0x555555, 0xffd36b], speed: 8, vy: -30, size: 9, life: 1.2 }); } }
       if (d.kind === 'portal') { d.glow.alpha = 0.6 + 0.3 * Math.sin(t / 250); if (Math.random() < dt * 20) emit(d.x + (Math.random() - 0.5) * 0.8, d.y + 0.4, 1, { color: [0x59d6ff, 0x8c7bff], speed: 4, vy: -26, size: 7, life: 1.2, grow: -0.4 }); }
       if (d.kind === 'node') { const cd = (nodeCd[d.n.id] || 0) > Date.now() + clockSkew; d.c.alpha = cd ? 0.35 : 1; d.glint.alpha = cd ? 0 : Math.max(0, Math.sin(t / 400 + d.x * 3)) * 0.9; d.glint.rotation = t / 600; }
     }
@@ -551,6 +616,7 @@
     // entities first
     let best = null, bd = 0.9;
     for (const en of ents.values()) { if (en.id === myId) continue; const d = Math.hypot(en.rx - w.x, en.ry - 0.5 * (en.scale || 1) - w.y); const r = 0.9 * (en.scale || 1); if (d < r && d < bd + (en.scale || 1)) { bd = d; best = en; } }
+    if (best && best.k === 'm' && (best.civ || best.guard)) { npcMenu(best); return; }
     if (best && best.k === 'm') { target = best.id; cast(0); return; }
     if (best && best.k === 'p') { playerMenu(best); return; }
     const it = interactables().find((x) => Math.hypot(x.x - w.x, x.y - w.y) < 1.1);
@@ -562,7 +628,11 @@
   function interactables() {
     const out = [];
     if (!map) return out;
-    for (const n of map.npcs) out.push({ kind: 'npc', id: n.id, x: n.x + 0.5, y: n.y + 0.5, label: n.role === 'quests' ? 'Quests' : n.role === 'shop' ? 'Shop' : n.role === 'craft' ? 'Craft' : 'Property', r: 2.4 });
+    for (const n of map.npcs) out.push({ kind: 'npc', id: n.id, x: n.x + 0.5, y: n.y + 0.5, label: { quests: 'Quests', shop: 'Shop', craft: 'Craft', property: 'Property', market: 'Market', bounty: 'Bounties', bank: 'Bank' }[n.role] || 'Talk', r: 2.4 });
+    if (map.stalls) for (const st of map.stalls) out.push({ kind: 'stall', id: st.id, x: st.front[0] + 0.5, y: st.front[1] + 0.5, label: 'Stall', r: 1.6 });
+    if (map.stashes) for (const st of map.stashes) out.push({ kind: 'stash', id: 'stash:' + st.id, x: st.x + 0.5, y: st.y + 0.5, label: st.bandit ? 'Loot' : 'Steal', r: 1.5 });
+    if (map.parcels) for (const pc of map.parcels) { out.push({ kind: 'parcel', id: pc.id, x: pc.sign[0] + 0.5, y: pc.sign[1] + 0.5, label: 'Land', r: 1.8 }); const l = lands.find((x) => x.id === pc.id); if (l && l.ownerId && me && l.mineFlag && l.building) out.push({ kind: l.building === 'cabin' ? 'home' : 'parcel', id: pc.id, x: pc.door[0] + 0.5, y: pc.door[1] + 0.5, label: l.building === 'farm' ? 'Farm' : l.building === 'cabin' ? 'Cabin' : 'Workshop', r: 2 }); }
+    for (const e of ents.values()) { if (e.k !== 'm' || e.dead) continue; if (e.civ) out.push({ kind: 'civ', id: e.id, x: e.rx, y: e.ry, label: 'Talk', r: 1.5 }); else if (e.faction === 'bandits' && !e.aggro) out.push({ kind: 'rob', id: e.id, x: e.rx, y: e.ry, label: 'Rob', r: 1.4 }); }
     for (const n of map.nodes) if (!((nodeCd[n.id] || 0) > Date.now() + clockSkew)) out.push({ kind: 'node', id: n.id, x: n.x + 0.5, y: n.y + 0.5, label: 'Gather', r: 1.7 });
     for (const o of objs.values()) out.push({ kind: 'obj', id: o.id, x: o.x, y: o.y, label: o.type === 'caravan' ? 'Trade' : o.type === 'meteor' ? 'Mine' : o.type === 'lost' ? 'Help' : 'Open', r: 1.6 });
     if (map.id === 'town') for (const p of plotDefs) out.push({ kind: 'plot', id: p.id, x: p.sign[0] + 0.5, y: p.sign[1] + 0.5, label: 'Property', r: 2 }), out.push({ kind: 'home', id: p.id, x: p.door[0] + 0.5, y: p.door[1] + 0.5, label: 'Home', r: 2 });
@@ -572,7 +642,7 @@
   function updateInteract() {
     if (!pred) return;
     let best = null, bd = 9;
-    for (const it of interactables()) { if (it.kind === 'home' && me?.homePlot !== it.id) continue; const d = Math.hypot(it.x - pred.x, it.y - pred.y); if (d < it.r && d < bd) { bd = d; best = it; } }
+    for (const it of interactables()) { if (it.kind === 'home' && me?.homePlot !== it.id && !(me?.land && me.land.id === it.id)) continue; const d = Math.hypot(it.x - pred.x, it.y - pred.y); if (d < it.r && d < bd) { bd = d; best = it; } }
     if ((best && best.id) !== (nearIt && nearIt.id) || (best && nearIt && best.kind !== nearIt.kind)) { nearIt = best; show('sk-act', !!best); if (best) $('sk-act').querySelector('em').textContent = best.label; }
   }
   function doInteract() { if (nearIt) interact(nearIt); }
@@ -582,6 +652,11 @@
     else if (it.kind === 'obj') net({ t: 'touch', id: it.id });
     else if (it.kind === 'plot') openSheet('property', it.id);
     else if (it.kind === 'home') openSheet('bag', 'home');
+    else if (it.kind === 'stall') { net({ t: 'shop', op: 'list' }); openSheet('stall', it.id); }
+    else if (it.kind === 'stash') net({ t: 'steal', id: it.id });
+    else if (it.kind === 'parcel') { net({ t: 'land', op: 'list' }); openSheet('land', it.id); }
+    else if (it.kind === 'civ') { const e = ents.get(it.id); if (e) npcMenu(e); }
+    else if (it.kind === 'rob') net({ t: 'steal', id: it.id });
   }
   // auto attack when you're touching your target (keeps combat flowing on phones)
   let autoT = 0;
@@ -609,14 +684,14 @@
       case 'login-required': kicked = true; location.href = '/?auth=login&next=/game'; break;
       case 'need-character': kicked = true; location.reload(); break;
       case 'kicked': kicked = true; sysPop('Session', m.text, '', 'OK', 0); break;
-      case 'me': me = m; myId = m.id; renderHud(); if (sheetOpen) refreshSheet(); break;
+      case 'me': me = m; myId = m.id; townDamagedUntil = m.townDamagedUntil || 0; if (m.standing) { const e = myEnt(); if (e && (e.title !== m.standing.title || e.wanted !== m.standing.wanted)) { e.title = m.standing.title; e.wanted = m.standing.wanted; setLabel(e); } } lands = lands.map((l) => ({ ...l, mineFlag: l.ownerName === m.name })); renderHud(); if (sheetOpen && !['trade', 'trade-invite'].includes(sheetOpen)) refreshSheet(); break;
       case 'zone': enterZone(m); break;
       case 'plots': plots = m.plots; plotDefs = m.plotDefs || plotDefs; syncPlotLabels(); if (sheetOpen === 'property') refreshSheet(); break;
       case 'add': for (const e of m.ents) addEnt(e); break;
       case 'del': for (const id of m.ids) delEnt(id, true); break;
       case 'die': delEnt(m.id, m.quiet); break;
       case 's': snapshot(m); break;
-      case 'upd': { const e = ents.get(m.id); if (!e) break; if (m.lvl) e.lvl = m.lvl; if (m.rank) e.rank = m.rank; if (m.maxhp) e.maxhp = m.maxhp; if (m.bike !== undefined) e.bike_ = m.bike; setLabel(e); break; }
+      case 'upd': { const e = ents.get(m.id); if (!e) break; if (m.title !== undefined) e.title = m.title; if (m.wanted !== undefined) e.wanted = m.wanted; if (m.jailed !== undefined) e.jailed = m.jailed; if (m.lvl) e.lvl = m.lvl; if (m.rank) e.rank = m.rank; if (m.maxhp) e.maxhp = m.maxhp; if (m.bike !== undefined) e.bike_ = m.bike; setLabel(e); break; }
       case 'hit': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, m.crit ? 0xffe27a : 0xffffff); dmgText(e.rx, e.ry - (e.scale || 1) * 0.4, (m.crit ? '✦' : '') + m.dmg, m.crit ? '#ffd36b' : '#ffffff', 15, m.crit); emit(e.rx, e.ry - 0.4, m.crit ? 10 : 5, { color: m.crit ? 0xffd36b : 0xffffff, speed: 50, size: 5, life: 0.35 }); if (m.by === myId) addShake(m.crit ? 4 : 1.2); } break; }
       case 'hurt': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, 0xff4a4a); dmgText(e.rx, e.ry - 0.6, '-' + m.dmg, '#ff6b81', 14); } if (m.id === myId) { me.hp = m.hp; renderHud(); addShake(3); redFlash(); } break; }
       case 'heal': { const e = ents.get(m.id); if (e) { e.hp = m.hp; if (m.n) dmgText(e.rx, e.ry - 0.6, '+' + m.n, '#6dffb0', 14); emit(e.rx, e.ry - 0.3, 12, { color: [0x6dffb0, 0xffffff], speed: 16, vy: -30, size: 7, life: 0.9 }); } if (m.id === myId) { me.hp = m.hp; renderHud(); } break; }
@@ -636,6 +711,15 @@
       case 'dead': myEnt() && (myEnt().dead = true); show('dead'); deadCountdown(m); break;
       case 'intro': sysPop('Awakening', `You awaken in ${zoneInfo?.name || 'this world'}.\n\nMove: ${isTouch ? 'joystick' : 'WASD / click'}  ·  Attack: ${isTouch ? '👊' : 'Space'}  ·  Skills: ${isTouch ? 'the round buttons' : '1 2 3, R for Unique'}\nTalk to Guild Receptionist Mira in Lumina Town for daily quests. Craft things you remember from your old world.`, '', 'Got it', 0).then(() => net({ t: 'intro-done' })); break;
       case 'pong': break;
+      case 'rep': repToast(m); break;
+      case 'crime': if (m.seen) { redFlash(); addShake(4); } toast((m.seen ? '🚨 ' : '🤫 ') + m.text); break;
+      case 'shops': shopsData = m; townDamagedUntil = m.townDamagedUntil || 0; if (['market', 'stall'].includes(sheetOpen)) refreshSheet(); break;
+      case 'stalls': stalls = m.stalls; syncStalls(); break;
+      case 'land': lands = m.land.map((l) => ({ ...l, mineFlag: !!me && l.ownerName === me.name })); syncLand(); if (sheetOpen === 'land') refreshSheet(); break;
+      case 'structs': for (const x of m.structs) structs[x.id] = x; if (m.hitBy) { const sd = (map?.structures || []).find((x) => x.id === m.structs[0].id); if (sd) { emit(sd.x + 0.5, sd.y + 1, 6, { color: [0xff7a2f, 0xffd36b], speed: 50, size: 6, life: 0.5 }); flashLight(sd.x + 0.5, sd.y + 1, 0xff7a2f, 3, 300); } } break;
+      case 'town': townDamagedUntil = m.damagedUntil; toast('🔥 Lumina Town was damaged: player shops closed, prices up.'); break;
+      case 'trade': trade = m.trade; if (trade) { tradeInvite = null; if (sheetOpen !== 'trade') openSheet('trade'); else refreshSheet(); } else { if (sheetOpen === 'trade') closeSheet(); if (m.text) toast((m.done ? '🤝 ' : '') + m.text); } break;
+      case 'trade-invite': tradeInvite = { from: m.from, name: m.name }; openSheet('trade-invite'); break;
     }
   }
   function enterZone(m) {
@@ -650,6 +734,7 @@
     for (const e of m.ents) addEnt(e);
     buildDeco();
     eventInfo = m.event ? { ...m.event } : null; renderBanner();
+    structs = Object.fromEntries((m.structs || []).map((x) => [x.id, x])); townDamagedUntil = m.townDamagedUntil || 0; stalls = m.stalls || stalls; lands = (m.land || lands).map((l) => ({ ...l, mineFlag: !!me && l.ownerName === me.name })); syncStalls(); syncLand();
     $('hud-zone').textContent = `${m.zone === 'town' ? '🏘️' : '🌲'} ${m.name} · ${m.inst.split('#')[1] ? 'Ch.' + m.inst.split('#')[1] : ''}`;
     show('hud'); $('loading').classList.add('gone'); show('dead', false);
     // zone title card
@@ -662,12 +747,12 @@
     for (const [id, x, y, hp, dir, fl] of m.p) {
       const e = ents.get(id); if (!e) continue;
       e.buf.push({ t, x, y }); if (e.buf.length > 12) e.buf.shift();
-      e.hp = hp; e.guard = !!(fl & 1); e.petOn = !!(fl & 2);
+      e.hp = hp; e.guard = !!(fl & 1); e.petOn = !!(fl & 2); const jl = !!(fl & 8); if (jl !== !!e.jailed) { e.jailed = jl; setLabel(e); }
       const dead = !!(fl & 4); if (e.dead && !dead && id === myId) { show('dead', false); }
       e.dead = dead; e.c.alpha = dead ? 0.35 : e.c.alpha < 1 && !e.born ? 1 : e.c.alpha;
       if (id === myId && me) { if (me.hp !== hp) { me.hp = hp; renderHudBars(); } }
     }
-    for (const [id, x, y, hp] of m.m) { const e = ents.get(id); if (!e) continue; e.buf.push({ t, x, y }); if (e.buf.length > 12) e.buf.shift(); e.hp = hp; }
+    for (const [id, x, y, hp, ag] of m.m) { const e = ents.get(id); if (!e) continue; e.buf.push({ t, x, y }); if (e.buf.length > 12) e.buf.shift(); e.hp = hp; e.aggro = !!ag; }
   }
   // ---------- FX ----------
   const SKC = (k) => (G.SKILLS[k]?.color ?? 0xffffff);
@@ -692,6 +777,7 @@
     }, () => g.destroy());
   }
   function fx(m) {
+    if (m.fx === 'witness') { for (const id of m.ids || []) { const w = ents.get(id); if (w) { dmgText(w.rx, w.ry - 0.9, '❗', '#ff4d6d', 20); hitFlash(w, 0xff4d6d); } } emit(m.x, m.y - 0.4, 14, { color: [0xff4d6d, 0xffd36b], speed: 60, size: 6, life: 0.5 }); return; }
     const e = ents.get(m.id); const ex = e ? e.rx : m.x, ey = e ? e.ry : m.y;
     if (m.fx === 'skill') {
       const color = m.skill === 'basic' ? 0xffe6b0 : m.unique ? m.color : SKC(m.copied && m.copied !== 'mimic' ? m.copied : m.skill);
@@ -779,7 +865,13 @@
     const left = Math.max(0, Math.round((e.until - clockSkew - Date.now()) / 1000));
     b.textContent = `${e.icon} ${e.name} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; show('event-banner');
   }
-  setInterval(() => { if (personalInfo && personalInfo.until - clockSkew < Date.now()) personalInfo = null; renderBanner(); }, 1000);
+  setInterval(() => { if (personalInfo && personalInfo.until - clockSkew < Date.now()) personalInfo = null; renderBanner();
+    if (me?.standing?.jailUntil) { const left = Math.ceil((me.standing.jailUntil - clockSkew - Date.now()) / 1000); show('jail', left > 0); $('jail-t').textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : ''; } }, 1000);
+  function repToast(m) {
+    const names = { karma: 'Karma', townsfolk: 'Townsfolk', guards: 'Guards', merchants: 'Merchants', bandits: 'Bandits' };
+    const parts = Object.entries(m.d).filter(([, v]) => v).map(([k, v]) => `${v > 0 ? '+' : ''}${v} ${names[k]}`);
+    if (!parts.length) return; const e = myEnt(); if (e) dmgText(e.rx, e.ry - 1.4, parts.slice(0, 2).join(' · '), m.d.karma < 0 ? '#ff9c9c' : '#9effc9', 11);
+  }
 
   // ================= HUD =================
   function renderHud() {
@@ -789,6 +881,7 @@
     const rk = $('hud-rank'); rk.textContent = me.rank; rk.style.background = G.RANKS.find((r) => r.id === me.rank).css; rk.style.color = '#071020';
     $('hud-gold').textContent = me.gold.toLocaleString();
     $('hud-tok').textContent = me.tokensToday ? `✦ ${me.tokensToday}/15` : '';
+    if (me.standing) { const sd = me.standing; const law = $('hud-law'); law.innerHTML = `<span style="color:${sd.titleColor}">${esc(sd.titleName)}</span>${sd.wanted ? ` <b class="wanted">${'★'.repeat(sd.wanted)}</b>` : ''}${townDamagedUntil > Date.now() + clockSkew ? ' <span class="dmg">🔥</span>' : ''}`; show('jail', sd.jailUntil > Date.now() + clockSkew); }
     renderHudBars();
     me.skills.forEach((s, i) => { const b = $('sk-' + (i + 1)); const S = G.SKILLS[s.id]; b.querySelector('.ic').textContent = S.icon; b.querySelector('.tier').textContent = ['I', 'II', 'III'][s.tier - 1]; b.setAttribute('aria-label', `${S.tiers[s.tier - 1]} (${s.uses} uses)`); b.title = `${S.tiers[s.tier - 1]} · ${S.desc}`; });
     const u = $('sk-4'); u.classList.toggle('locked', !!me.unique.hidden); u.querySelector('.ic').textContent = me.unique.hidden ? '？' : me.unique.icon; u.title = me.unique.hidden ? 'Hidden Unique Skill' : me.unique.name;
@@ -808,14 +901,27 @@
 
   // ================= SHEETS (panels) =================
   let sheetOpen = null, sheetArg = null, inviteFrom = null, lastPanel = null;
-  function openSheet(kind, arg) { sheetOpen = kind; sheetArg = arg; show('sheet'); refreshSheet(); }
-  function closeSheet() { sheetOpen = null; show('sheet', false); }
+  let sheetTab = null;
+  function openSheet(kind, arg) { if (kind !== sheetOpen) sheetTab = null; sheetOpen = kind; sheetArg = arg; show('sheet'); refreshSheet(); }
+  function closeSheet() { keptFor = null; sheetOpen = null; show('sheet', false); }
   $('sheet-x').addEventListener('click', closeSheet);
   $('sheet').addEventListener('pointerdown', (e) => { if (e.target.id === 'sheet') closeSheet(); });
-  document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.open === 'property') net({ t: 'plot', op: 'list' }); openSheet(b.dataset.open); }));
-  function panel(m) { lastPanel = m; openSheet(m.panel === 'shop' ? 'shop' : m.panel, m); }
+  document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.open; if (k === 'property') net({ t: 'plot', op: 'list' }); if (k === 'market') net({ t: 'shop', op: 'list' }); if (k === 'land') net({ t: 'land', op: 'list' }); openSheet(k); }));
+  function panel(m) { lastPanel = m; if (m.panel === 'bounty') bountyData = m; openSheet(m.panel === 'shop' ? 'shop' : m.panel, m); }
   const icon = (k) => G.ITEMS[k]?.icon || '❔';
+  // Re-rendering a panel keeps whatever the player was typing (prices, amounts) instead of resetting it.
+  const fieldKey = (el) => el.id || [...el.attributes].filter((x) => x.name.startsWith('data-') && x.name !== 'data-dirty').map((x) => x.name + '=' + x.value).join('&');
+  $('sheet-body').addEventListener('input', (e) => { if (e.target.matches('input,select')) e.target.dataset.dirty = '1'; });
+  $('sheet-body').addEventListener('change', (e) => { if (e.target.matches('input,select')) e.target.dataset.dirty = '1'; });
+  let keptFor = null;
   function refreshSheet() {
+    const body = $('sheet-body'); const keep = {};
+    if (keptFor === sheetOpen) body.querySelectorAll('input[data-dirty],select[data-dirty]').forEach((el) => { keep[fieldKey(el)] = el.value; });
+    refreshSheetInner();
+    keptFor = sheetOpen;
+    body.querySelectorAll('input,select').forEach((el) => { const k = fieldKey(el); if (k in keep && !el.disabled) { el.value = keep[k]; el.dataset.dirty = '1'; } });
+  }
+  function refreshSheetInner() {
     const body = $('sheet-body'), title = $('sheet-title');
     if (!me) return;
     const k = sheetOpen;
@@ -845,7 +951,7 @@
     } else if (k === 'shop') {
       const m = sheetArg || lastPanel || {}; title.textContent = m.caravan ? '🐫 Merchant Caravan' : '🪙 Merchant Bram';
       const sellList = Object.entries(me.bag).filter(([it]) => !G.ITEMS[it].key && G.ITEMS[it].sell).map(([it, n]) => ({ id: it, n, price: Math.round(G.ITEMS[it].sell * (me.origin === 'merchant' ? 1.1 : 1)) }));
-      body.innerHTML = `<div class="tabs"><button class="on" data-tab="buy">Buy</button><button data-tab="sell">Sell</button></div><div data-pane="buy">${(m.items || []).map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b><small>${x.price} gold each</small></div><button class="btn ghost sm" data-buy="${x.id}" data-n="1">Buy 1</button><button class="btn primary sm" data-buy="${x.id}" data-n="5">×5</button></div>`).join('')}</div>
+      body.innerHTML = (m.greet ? `<p class="npc-greet">“${esc(m.greet)}” — Bram</p>` : '') + (me.standing && me.standing.priceMult !== 1 ? `<p class="note">${me.standing.priceMult > 1 ? '⬆' : '⬇'} Prices ×${me.standing.priceMult} (${townDamagedUntil > Date.now() + clockSkew ? 'town damaged / ' : ''}your standing with merchants)</p>` : '') + `<div class="tabs"><button class="on" data-tab="buy">Buy</button><button data-tab="sell">Sell</button></div><div data-pane="buy">${(m.items || []).map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b><small>${x.price} gold each</small></div><button class="btn ghost sm" data-buy="${x.id}" data-n="1">Buy 1</button><button class="btn primary sm" data-buy="${x.id}" data-n="5">×5</button></div>`).join('')}</div>
         <div data-pane="sell" class="hidden">${sellList.map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b> ×${x.n}<small>${x.price} gold each</small></div><button class="btn ghost sm" data-sell="${x.id}" data-n="1">Sell 1</button><button class="btn primary sm" data-sell="${x.id}" data-n="${x.n}">All</button></div>`).join('') || '<p class="note">Nothing to sell.</p>'}</div><p class="note">🪙 ${me.gold} gold${me.origin === 'merchant' ? ' · Haggler: 15% off' : ''}</p>`;
       body.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { body.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b)); body.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab)); }));
       body.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => net({ t: 'buy', item: b.dataset.buy, n: +b.dataset.n, caravan: !!m.caravan })));
@@ -875,19 +981,165 @@
       body.innerHTML = inv + (me.party.length ? me.party.map((p) => `<div class="it"><span class="ic">${p.id === myId ? '⭐' : '🙂'}</span><div class="tx"><b>${esc(p.name)}</b><small>Lv ${p.lvl}</small></div></div>`).join('') + '<button class="btn ghost sm" data-leave>Leave party</button>' : '<p class="note">You are adventuring solo. Tap another player in the world to invite them (parties of up to 4 share XP and count for party quests). Type /p in chat to talk to your party.</p>');
       body.querySelector('[data-acc]')?.addEventListener('click', () => { net({ t: 'party-accept', from: inviteFrom.id }); inviteFrom = null; closeSheet(); });
       body.querySelector('[data-leave]')?.addEventListener('click', () => { net({ t: 'party-leave' }); closeSheet(); });
+    } else if (['market', 'stall', 'land', 'trade', 'trade-invite', 'bounty', 'bank', 'law', 'refused'].includes(k)) {
+      sheet2(k, body, title);
     } else if (k === 'more') {
       title.textContent = '⋯ Menu';
       body.innerHTML = `<div class="it"><span class="ic">ℹ️</span><div class="tx"><b>${esc(me.name)}</b><small>${esc(G.ORIGINS[me.origin].name)} · ${esc(G.ORIGINS[me.origin].perk)}: ${esc(G.ORIGINS[me.origin].perkText)}</small><small>HP ${me.stats.hp} · ATK ${me.stats.atk} · DEF ${me.stats.def} · LUCK ${me.stats.luck} · SPD ${me.stats.spd}</small><small>Skills: ${me.skills.map((s) => `${G.SKILLS[s.id].tiers[s.tier - 1]} (${s.uses})`).join(' · ')}</small><small>Unique: ${me.unique.hidden ? (me.unique.exists ? '??? (a hidden condition exists)' : 'none for this combination') : esc(me.unique.name)}</small></div></div>
+        <button class="btn ghost" data-go="law">⚖️ Reputation &amp; law</button><button class="btn ghost" data-go="market">📋 Market board</button><button class="btn ghost" data-go="land">🌲 Land parcels</button>
         <a class="btn ghost" href="/game/credits">Credits</a><a class="btn ghost" href="/">Back to Pass or Cash</a>`;
+      body.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { const k2 = b.dataset.go; if (k2 === 'market') net({ t: 'shop', op: 'list' }); if (k2 === 'land') net({ t: 'land', op: 'list' }); openSheet(k2); }));
     }
+  }
+  // ---------- update 2 sheets ----------
+  const itemName = (k) => `${icon(k)} ${esc(G.ITEMS[k]?.name || k)}`;
+  const ago = (iso) => { const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + 'm ago' : Math.round(s / 3600) + 'h ago'; };
+  const hrsLeft = (ms) => { const h = (ms - Date.now() - clockSkew) / 3600000; return h <= 0 ? 'overdue' : h < 1 ? Math.round(h * 60) + ' min' : h.toFixed(1) + ' h'; };
+  function sheet2(k, body, title) {
+    const on = (sel, ev, fn) => body.querySelectorAll(sel).forEach((b) => b.addEventListener(ev, () => fn(b)));
+    if (k === 'refused') { const m = sheetArg || {}; title.textContent = `🚫 ${m.npc || 'Closed'}`; body.innerHTML = `<p class="npc-greet">“${esc(m.greet || 'Leave.')}”</p><p class="note">Your reputation is too low or you are wanted. Pay your fine to Guard Captain Rhea, do good deeds (defend the town, help travelers, finish quests) to win people back.</p>`; return; }
+    if (k === 'law') {
+      const sd = me.standing; title.textContent = '⚖️ Reputation & Law';
+      const bar = (v) => `<div class="repbar"><i style="left:${50 + Math.min(0, v) / 20}%;width:${Math.abs(v) / 20}%;background:${v >= 0 ? '#6dffb0' : '#ff6b81'}"></i></div>`;
+      body.innerHTML = `<div class="it"><span class="ic">${sd.karma >= 60 ? '😇' : sd.karma <= -200 ? '😈' : '🙂'}</span><div class="tx"><b style="color:${sd.titleColor}">${esc(sd.titleName)}</b><small>Karma ${sd.karma}</small>${bar(sd.karma)}</div></div>` +
+        Object.entries(G.FACTIONS).map(([f, nm]) => `<div class="it sm"><span class="ic">${{ townsfolk: '🏘️', guards: '🛡️', merchants: '🪙', bandits: '☠️' }[f]}</span><div class="tx"><b>${nm}</b> <small>${sd.rep[f]}</small>${bar(sd.rep[f])}</div></div>`).join('') +
+        `<div class="it ${sd.wanted ? 'danger' : ''}"><span class="ic">${sd.wanted ? '🚨' : '✅'}</span><div class="tx"><b>${sd.wanted ? `WANTED ${'★'.repeat(sd.wanted)}` : 'No bounty'}</b><small>${sd.wanted ? `Bounty ${sd.bounty} gold. Guards attack on sight. Lie low and it fades, pay it to Captain Rhea, or get caught (fine from carried gold, the rest in jail).` : 'Crimes only count when someone sees them.'}</small></div></div>
+        <div class="it"><span class="ic">🏦</span><div class="tx"><b>Bank: ${sd.bank} gold</b><small>Banked gold can't be stolen, fined or dropped. Banker Lys, next to the guild.</small></div></div>
+        <p class="note">Good deeds: defend raids, help lost travelers, quests, hunt bounties. Crimes: killing innocents or guards, killing players outside the Lawless Wilds, stealing, trespassing on land. NPC prices, greetings and service follow your standing; bandits leave outlaws alone.</p>`;
+      return;
+    }
+    if (k === 'bank') {
+      title.textContent = '🏦 Banker Lys'; const sd = me.standing; const m = sheetArg || {};
+      body.innerHTML = (m.greet ? `<p class="npc-greet">“${esc(m.greet)}”</p>` : '') + `<div class="it"><span class="ic">🪙</span><div class="tx"><b>Carried: ${me.gold}</b><small>Can be stolen (5%), fined, or dropped in the Lawless Wilds.</small></div></div><div class="it"><span class="ic">🏦</span><div class="tx"><b>Banked: ${sd.bank}</b><small>Safe from thieves and fines.</small></div></div>
+        <div class="row"><input id="bank-n" type="number" min="1" value="${Math.max(1, Math.floor(me.gold / 2))}" class="num"><button class="btn primary sm" data-dep>Deposit</button><button class="btn ghost sm" data-wd>Withdraw</button></div>`;
+      on('[data-dep]', 'click', () => net({ t: 'bank', op: 'deposit', n: +$('bank-n').value })); on('[data-wd]', 'click', () => net({ t: 'bank', op: 'withdraw', n: +$('bank-n').value }));
+      return;
+    }
+    if (k === 'bounty') {
+      title.textContent = '⚖️ Bounty Board'; const m = bountyData || sheetArg || {}; const sd = me.standing;
+      body.innerHTML = (m.greet ? `<p class="npc-greet">“${esc(m.greet)}” — Captain Rhea</p>` : '') + (sd.bounty ? `<div class="it danger"><span class="ic">🚨</span><div class="tx"><b>Your bounty: ${sd.bounty} gold</b><small>Pay it now and your record is clean.</small></div><button class="btn primary sm" data-fine ${me.gold >= sd.bounty ? '' : 'disabled'}>Pay ${sd.bounty}g</button></div>` : '') +
+        ((m.list || []).filter((x) => !x.me).map((x) => `<div class="it"><span class="ic">🪧</span><div class="tx"><b>${esc(x.name)}</b> <b class="wanted">${'★'.repeat(x.wanted)}</b><small>Lv ${x.level} · ${x.bounty} gold · ${x.online ? (x.zone === 'forest' ? 'seen in the forest' : 'seen in town') : 'in hiding (offline)'}</small></div></div>`).join('') || '<p class="note">No wanted outlaws right now. Lumina is safe… for now.</p>') +
+        '<p class="note">Defeat a wanted player anywhere to bring them in: you get the fine they pay plus a guard bonus (one claim per outlaw per day). Hunting bounties is never a crime.</p>';
+      on('[data-fine]', 'click', () => net({ t: 'fine' }));
+      return;
+    }
+    if (k === 'trade-invite') {
+      title.textContent = '🤝 Trade request'; const ti = tradeInvite;
+      body.innerHTML = ti ? `<div class="it ready"><span class="ic">🤝</span><div class="tx"><b>${esc(ti.name)}</b> wants to trade with you.</div></div><div class="row"><button class="btn primary" data-acc>Accept</button><button class="btn ghost" data-dec>Decline</button></div>` : '<p class="note">The request expired.</p>';
+      on('[data-acc]', 'click', () => { net({ t: 'trade', op: 'accept', from: ti.from }); tradeInvite = null; });
+      on('[data-dec]', 'click', () => { net({ t: 'trade', op: 'decline', from: ti.from }); tradeInvite = null; closeSheet(); });
+      return;
+    }
+    if (k === 'trade') {
+      const tr = trade; if (!tr) { body.innerHTML = '<p class="note">No trade open.</p>'; return; }
+      title.textContent = `🤝 Trade with ${tr.with}`;
+      const list = (o) => Object.entries(o.items || {}).map(([it, n]) => `<span class="chip">${itemName(it)} ×${n}</span>`).join('') + (o.gold ? `<span class="chip gold">🪙 ${o.gold}</span>` : '') || '<span class="muted">nothing yet</span>';
+      const frozen = tr.stage === 'confirm';
+      const mine = tr.mine || { items: {}, gold: 0 };
+      const bagRows = Object.entries(me.bag).filter(([it, n]) => n > 0 && !G.ITEMS[it].key).map(([it, n]) => `<div class="it sm"><span class="ic">${icon(it)}</span><div class="tx"><b>${esc(G.ITEMS[it].name)}</b> <small>you have ${n} · offering ${mine.items[it] || 0}</small></div><button class="btn ghost sm" data-tadd="${it}" data-n="1" ${frozen ? 'disabled' : ''}>+1</button><button class="btn ghost sm" data-tadd="${it}" data-n="${n}" ${frozen ? 'disabled' : ''}>All</button>${mine.items[it] ? `<button class="btn ghost sm" data-trem="${it}" ${frozen ? 'disabled' : ''}>✕</button>` : ''}</div>`).join('');
+      body.innerHTML = `<div class="trade-grid"><div class="tside ${tr.locked.me ? 'locked' : ''}"><h4>You offer ${tr.locked.me ? '🔒' : ''}${tr.confirmed.me ? ' ✅' : ''}</h4><div class="chips">${list(mine)}</div></div><div class="tside ${tr.locked.them ? 'locked' : ''}"><h4>${esc(tr.with)} offers ${tr.locked.them ? '🔒' : ''}${tr.confirmed.them ? ' ✅' : ''}</h4><div class="chips">${list(tr.theirs || {})}</div></div></div>
+        <div class="row"><span>🪙 Gold</span><input id="tr-gold" type="number" min="0" max="${me.gold}" value="${mine.gold || 0}" class="num" ${frozen ? 'disabled' : ''}><button class="btn ghost sm" data-tgold ${frozen ? 'disabled' : ''}>Set</button></div>
+        <div class="row">${frozen ? `<button class="btn primary" data-tconf ${tr.confirmed.me ? 'disabled' : ''}>✅ Confirm trade</button>` : `<button class="btn primary" data-tlock ${tr.locked.me ? 'disabled' : ''}>🔒 Lock offer</button>`}${tr.locked.me && !frozen ? '<button class="btn ghost sm" data-tunlock>Unlock</button>' : ''}<button class="btn ghost danger" data-tcancel>Cancel</button></div>
+        <p class="note">${frozen ? 'Both offers are locked. Check them, then both confirm. Nothing changes hands until both confirm.' : 'Add items and gold, then lock. Any change unlocks both sides.'} In-game items and gold only.</p>${frozen ? '' : '<h4>Your bag</h4>' + bagRows}`;
+      const send2 = (items, gold) => net({ t: 'trade', op: 'offer', offer: { items, gold } });
+      on('[data-tadd]', 'click', (b) => { const items = { ...mine.items }; items[b.dataset.tadd] = Math.min(me.bag[b.dataset.tadd] || 0, (items[b.dataset.tadd] || 0) + +b.dataset.n); if (b.dataset.n !== '1') items[b.dataset.tadd] = +b.dataset.n; send2(items, mine.gold); });
+      on('[data-trem]', 'click', (b) => { const items = { ...mine.items }; delete items[b.dataset.trem]; send2(items, mine.gold); });
+      on('[data-tgold]', 'click', () => send2(mine.items, Math.max(0, Math.floor(+$('tr-gold').value || 0))));
+      on('[data-tlock]', 'click', () => net({ t: 'trade', op: 'lock' })); on('[data-tunlock]', 'click', () => net({ t: 'trade', op: 'unlock' }));
+      on('[data-tconf]', 'click', () => net({ t: 'trade', op: 'confirm' })); on('[data-tcancel]', 'click', () => net({ t: 'trade', op: 'cancel' }));
+      return;
+    }
+    if (k === 'land') {
+      title.textContent = '🌲 Outskirts Land'; const only = typeof sheetArg === 'string' ? sheetArg : null;
+      const ownsOne = lands.some((l) => l.mineFlag);
+      body.innerHTML = `<p class="note">Parcels in the Whispering Forest outskirts (south-west, down the trail). In-game gold only. Tax ${G.LAND.tax} gold per in-game day (1 real hour), prepay up to ${G.LAND.maxPrepayDays}; unpaid ${G.LAND.seizeDays} days and the town seizes it. One parcel each.</p>` + lands.filter((l) => !only || l.id === only).map((l) => {
+        const pc = G.maps().forest.parcels.find((x) => x.id === l.id); let act = '';
+        if (!l.ownerId) act = ownsOne ? '' : `<button class="btn primary sm" data-lbuy="${l.id}">Buy ${l.price + G.LAND.tax}g</button>`;
+        else if (l.mineFlag) {
+          act = `<div class="row"><select data-ld="${l.id}" class="num">${[1, 2, 3, 5, 7].map((d) => `<option value="${d}">${d} day${d > 1 ? 's' : ''} (${d * G.LAND.tax}g)</option>`).join('')}</select><button class="btn ghost sm" data-ltax="${l.id}">Pay tax</button></div>`;
+          if (!l.building) act += Object.entries(G.LAND.buildings).map(([bk, B]) => `<button class="btn primary sm" data-lbuild="${l.id}" data-kind="${bk}" title="${esc(B.text)}">${B.icon} ${B.name} · ${B.gold}g + ${Object.entries(B.mats).map(([mm, n]) => n + icon(mm)).join(' ')}</button>`).join('');
+          if (l.building === 'farm') act += `<button class="btn primary sm" data-lharv="${l.id}" ${l.harvestAt > Date.now() + clockSkew ? 'disabled' : ''}>🌾 Harvest${l.harvestAt > Date.now() + clockSkew ? ' in ' + hrsLeft(l.harvestAt) : ''}</button>`;
+        }
+        const status = !l.ownerId ? `For sale · ${l.price} gold` : l.mineFlag ? `Yours${l.building ? ` · ${G.LAND.buildings[l.building].icon} ${G.LAND.buildings[l.building].name}` : ' · empty'} · tax paid ${hrsLeft(l.taxUntil)}${l.taxStatus === 'overdue' ? ` · ⚠ ${l.overdueDays + 1} day(s) overdue` : ''}` : `${esc(l.ownerName)}'s${l.building ? ' ' + G.LAND.buildings[l.building].name : ' land'} (private: don't trespass)`;
+        return `<div class="it ${l.mineFlag ? 'ready' : ''}"><span class="ic">${l.building ? G.LAND.buildings[l.building].icon : l.ownerId ? '🚧' : '🪧'}</span><div class="tx"><b>${esc(pc?.name || l.name)}</b><small>${status}</small><div class="acts">${act}</div></div></div>`;
+      }).join('') + (only ? '<button class="btn ghost sm" data-lall>See all parcels</button>' : '') + `<p class="note">🪙 ${me.gold} gold · Cabin: ${esc(G.LAND.buildings.cabin.text)} Farm: ${esc(G.LAND.buildings.farm.text)} Workshop: ${esc(G.LAND.buildings.workshop.text)}</p>`;
+      on('[data-lbuy]', 'click', (b) => net({ t: 'land', op: 'buy', id: b.dataset.lbuy }));
+      on('[data-ltax]', 'click', (b) => net({ t: 'land', op: 'tax', id: b.dataset.ltax, days: +body.querySelector(`[data-ld="${b.dataset.ltax}"]`).value }));
+      on('[data-lbuild]', 'click', (b) => net({ t: 'land', op: 'build', id: b.dataset.lbuild, kind: b.dataset.kind }));
+      on('[data-lharv]', 'click', (b) => net({ t: 'land', op: 'harvest', id: b.dataset.lharv }));
+      on('[data-lall]', 'click', () => { sheetArg = null; refreshSheet(); });
+      return;
+    }
+    // market board / one stall
+    const sd = shopsData; const shops = sd?.shops || [];
+    const stallId = k === 'stall' ? sheetArg : null;
+    if (k === 'stall') { const s0 = shops.find((x) => x.id === stallId); title.textContent = `🏪 ${s0?.title || MAPS.town.stalls.find((x) => x.id === stallId)?.name || 'Stall'}`; }
+    else title.textContent = '📋 Lumina Market Board';
+    if (!sd) { body.innerHTML = '<p class="note">Loading…</p>'; return; }
+    const tab = sheetTab || (k === 'stall' && shops.find((x) => x.id === stallId)?.mine ? 'mine' : 'browse');
+    const mineShop = shops.find((x) => x.mine);
+    const damaged = townDamagedUntil > Date.now() + clockSkew;
+    const listRows = (s) => s.listings.map((x) => `<div class="it sm"><span class="ic">${icon(x.item)}</span><div class="tx"><b>${esc(G.ITEMS[x.item]?.name)}</b> ×${x.qty}<small>${x.price} gold each${k === 'market' ? ` · ${esc(s.title || s.name)}` : ''}</small></div>${s.mine ? '' : `<button class="btn ghost sm" data-sbuy="${s.id}" data-item="${x.item}" data-n="1" ${s.open && me.gold >= x.price ? '' : 'disabled'}>Buy 1</button>${x.qty > 1 ? `<button class="btn primary sm" data-sbuy="${s.id}" data-item="${x.item}" data-n="${Math.min(x.qty, 5)}" ${s.open && me.gold >= x.price * Math.min(x.qty, 5) ? '' : 'disabled'}>×${Math.min(x.qty, 5)}</button>` : ''}`}</div>`).join('');
+    let html = `<div class="tabs"><button data-stab="browse" class="${tab === 'browse' ? 'on' : ''}">${k === 'stall' ? 'Goods' : 'All listings'}</button><button data-stab="mine" class="${tab === 'mine' ? 'on' : ''}">My shop</button>${sd.claims.length ? `<button data-stab="claims" class="${tab === 'claims' ? 'on' : ''}">Claims (${sd.claims.length})</button>` : ''}</div>`;
+    if (damaged) html += `<p class="note warn">🔥 The town was damaged in a raid: player shops are closed until repairs finish.</p>`;
+    if (tab === 'browse') {
+      const list = k === 'stall' ? shops.filter((x) => x.id === stallId) : shops.filter((x) => x.owned);
+      if (k === 'stall') { const s0 = list[0]; if (s0 && !s0.owned) html += `<div class="it ready"><span class="ic">🪧</span><div class="tx"><b>${esc(s0.name)} is for sale</b><small>${s0.price} gold + ${G.SHOPS.upkeep}g first day's upkeep. Stock it from your bag; an NPC clerk sells while you're offline.</small></div><button class="btn primary sm" data-sbuystall="${s0.id}" ${mineShop ? 'disabled' : ''}>Buy</button></div>`; }
+      html += list.map((s) => `<div class="shop-h"><b>${esc(s.title || s.name)}</b> <small>${esc(s.ownerName || '')} · ${s.open ? '<span class="ok">Open</span>' : `<span class="no">${esc(s.why || 'Closed')}</span>`}</small></div>` + (listRows(s) || '<p class="note">Empty shelves.</p>')).join('') || '<p class="note">No player shops yet. Buy a stall on Market Row (north-east of the plaza)!</p>';
+      if (k === 'market') html += `<p class="note">Stalls for sale: ${shops.filter((x) => !x.owned).map((x) => `${esc(x.name)} (${x.price}g)`).join(', ') || 'none'}.</p>`;
+    } else if (tab === 'mine') {
+      if (!mineShop) html += `<p class="note">You don't own a shop. Stalls for sale: ${shops.filter((x) => !x.owned).map((x) => `<button class="btn ghost sm" data-sbuystall="${x.id}">${esc(x.name)} · ${x.price}g</button>`).join(' ') || 'none'}</p>`;
+      else {
+        const s = mineShop;
+        html += `<div class="it ready"><span class="ic">🏪</span><div class="tx"><b>${esc(s.title)}</b><small>${esc(s.name)} · ${s.open ? 'Open' : esc(s.why || 'Closed')} · upkeep paid ${hrsLeft(s.upkeepUntil)}${s.overdueDays ? ' · ⚠ overdue' : ''}</small></div></div>
+          <div class="row"><input id="sh-title" maxlength="24" value="${esc(s.title)}" class="txt"><button class="btn ghost sm" data-sren>Rename</button></div>
+          <div class="row"><b>Till: ${s.till} gold</b><button class="btn primary sm" data-scol ${s.till ? '' : 'disabled'}>Collect</button><select id="sh-days" class="num">${[1, 2, 3, 5, 7].map((d) => `<option value="${d}">${d}d (${d * G.SHOPS.upkeep}g)</option>`).join('')}</select><button class="btn ghost sm" data-supk>Pay upkeep</button></div>
+          <h4>On the shelves (${s.listings.length}/${G.SHOPS.maxListings})</h4>` + (s.listings.map((x) => `<div class="it sm"><span class="ic">${icon(x.item)}</span><div class="tx"><b>${esc(G.ITEMS[x.item].name)}</b> ×${x.qty}<small>${x.price}g each</small></div><input class="num sm" type="number" min="1" value="${x.price}" data-rp="${x.item}"><button class="btn ghost sm" data-srep="${x.item}">Price</button><button class="btn ghost sm" data-sun="${x.item}">Take back</button></div>`).join('') || '<p class="note">Nothing on the shelves.</p>') +
+          `<h4>Stock from your bag</h4>` + (Object.entries(me.bag).filter(([it, n]) => n > 0 && !G.ITEMS[it].key).map(([it, n]) => `<div class="it sm"><span class="ic">${icon(it)}</span><div class="tx"><b>${esc(G.ITEMS[it].name)}</b> <small>×${n} · NPC buys at ${G.ITEMS[it].sell || 0}g</small></div><input class="num sm" type="number" min="1" max="${n}" value="${n}" data-sq="${it}"><input class="num sm" type="number" min="1" value="${Math.max(1, Math.round((G.ITEMS[it].sell || 2) * 1.6))}" data-sp="${it}"><button class="btn primary sm" data-sstock="${it}">Stock</button></div>`).join('') || '<p class="note">Your bag is empty.</p>') +
+          `<h4>Sales log</h4>` + ((sd.sales || []).map((x) => `<div class="log">${ago(x.at)} · <b>${esc(x.buyer)}</b> bought ${x.qty} ${itemName(x.item)} · +${x.total}g</div>`).join('') || '<p class="note">No sales yet.</p>');
+      }
+    } else if (tab === 'claims') {
+      html += sd.claims.map((c) => `<div class="it sm"><span class="ic">${c.item ? icon(c.item) : '🪙'}</span><div class="tx"><b>${c.item ? `${esc(G.ITEMS[c.item]?.name)} ×${c.qty}` : `${c.gold} gold`}</b><small>${esc(c.reason)}</small></div>${c.item || c.gold ? `<button class="btn primary sm" data-sclaim="${c.id}">Collect</button>` : ''}</div>`).join('');
+    }
+    html += `<p class="note">🪙 ${me.gold} gold · Shops: ${G.SHOPS.upkeep}g upkeep per in-game day, unpaid ${G.SHOPS.seizeDays} days → repossessed (stock waits here as a claim). Visit the stall or this board to buy.</p>`;
+    body.innerHTML = html;
+    on('[data-stab]', 'click', (b) => { sheetTab = b.dataset.stab; refreshSheet(); });
+    const id = mineShop?.id;
+    on('[data-sbuy]', 'click', (b) => net({ t: 'shop', op: 'buy', id: b.dataset.sbuy, item: b.dataset.item, n: +b.dataset.n }));
+    on('[data-sbuystall]', 'click', (b) => net({ t: 'shop', op: 'buy-stall', id: b.dataset.sbuystall }));
+    on('[data-sren]', 'click', () => net({ t: 'shop', op: 'rename', id, title: $('sh-title').value }));
+    on('[data-scol]', 'click', () => net({ t: 'shop', op: 'collect', id }));
+    on('[data-supk]', 'click', () => net({ t: 'shop', op: 'upkeep', id, days: +$('sh-days').value }));
+    on('[data-srep]', 'click', (b) => net({ t: 'shop', op: 'reprice', id, item: b.dataset.srep, price: +body.querySelector(`[data-rp="${b.dataset.srep}"]`).value }));
+    on('[data-sun]', 'click', (b) => net({ t: 'shop', op: 'unstock', id, item: b.dataset.sun }));
+    on('[data-sstock]', 'click', (b) => net({ t: 'shop', op: 'stock', id, item: b.dataset.sstock, n: +body.querySelector(`[data-sq="${b.dataset.sstock}"]`).value, price: +body.querySelector(`[data-sp="${b.dataset.sstock}"]`).value }));
+    on('[data-sclaim]', 'click', (b) => net({ t: 'shop', op: 'claim', claim: +b.dataset.sclaim }));
   }
   function playerMenu(e) {
     openSheet('player'); $('sheet-title').textContent = `${e.name}`;
-    $('sheet-body').innerHTML = `<div class="it"><span class="ic">🙂</span><div class="tx"><b>${esc(e.name)}</b><small>Lv ${e.lvl} · Rank ${esc(e.rank)}</small></div></div><button class="btn primary" data-inv>Invite to party</button>`;
-    $('sheet-body').querySelector('[data-inv]').addEventListener('click', () => { net({ t: 'party-invite', id: e.id }); closeSheet(); });
+    const t = TITLE[e.title]; const lawless = map && G.PVP_ZONES.some((z) => z.zone === map.id && e.rx >= z.x0 && e.rx < z.x1);
+    $('sheet-body').innerHTML = `<div class="it"><span class="ic">🙂</span><div class="tx"><b>${esc(e.name)}</b><small>Lv ${e.lvl} · Rank ${esc(e.rank)}${t ? ` · <span style="color:${t.color}">${esc(t.name)}</span>` : ''}${e.wanted ? ` · <b class="wanted">${'★'.repeat(e.wanted)} WANTED</b>` : ''}</small></div></div>
+      <button class="btn primary" data-inv>👥 Invite to party</button><button class="btn primary" data-trade>🤝 Trade</button>
+      <button class="btn ghost" data-pick>🫳 Pickpocket</button><button class="btn ghost danger" data-atk>⚔️ Attack</button>
+      <p class="note">${e.wanted ? 'Wanted: bring them in for the bounty — no crime.' : lawless ? 'Lawless Wilds: fighting here is not a crime.' : 'Attacking or robbing an innocent player is a crime if anyone sees it.'} Pickpocketing takes a little carried gold, never banked gold.</p>`;
+    const b = $('sheet-body');
+    b.querySelector('[data-inv]').addEventListener('click', () => { net({ t: 'party-invite', id: e.id }); closeSheet(); });
+    b.querySelector('[data-trade]').addEventListener('click', () => { net({ t: 'trade', op: 'request', id: e.id }); closeSheet(); });
+    b.querySelector('[data-pick]').addEventListener('click', () => { closeSheet(); walkThen(e.rx, e.ry, 1.2, () => net({ t: 'steal', id: e.id })); });
+    b.querySelector('[data-atk]').addEventListener('click', () => { target = e.id; closeSheet(); cast(0); });
+  }
+  function npcMenu(e) {
+    openSheet('npc'); $('sheet-title').textContent = e.guard ? '🛡 Town Guard' : `🙂 ${e.name}`;
+    const lines = e.guard ? ['Keep the peace, citizen.', 'Move along.', 'Crime doesn\'t pay in Lumina.'] : ['Lovely weather today!', 'Did you hear about the bandits on the road?', 'Mind your purse near the market…', 'The guild has work if you want it.'];
+    const sd = me?.standing; const scared = sd && (sd.wanted >= 2 || sd.karma <= -200); const hero = sd && sd.karma >= 200;
+    const say = scared ? (e.guard ? 'I know your face from the posters…' : 'P-please, don\'t hurt me!') : hero ? (e.guard ? 'An honor, hero.' : 'It\'s the hero! Thank you for protecting us!') : lines[Math.floor(Math.random() * lines.length)];
+    $('sheet-body').innerHTML = `<p class="npc-greet">“${esc(say)}”</p>${e.guard ? '' : '<button class="btn ghost" data-pick>🫳 Pickpocket</button>'}<button class="btn ghost danger" data-atk>⚔️ Attack (crime)</button><p class="note">Crimes seen by anyone (townsfolk, guards or players with a clear view) put a bounty on you and the guards will hunt you. Unseen crimes still cost a little karma.</p>`;
+    const b = $('sheet-body');
+    b.querySelector('[data-pick]')?.addEventListener('click', () => { closeSheet(); walkThen(e.rx, e.ry, 1.1, () => net({ t: 'steal', id: e.id })); });
+    b.querySelector('[data-atk]').addEventListener('click', () => { target = e.id; closeSheet(); cast(0); });
   }
 
   // expose a little for tests
-  window.__isekai = { dayPhase: undefined, get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; } };
+  window.__isekai = { dayPhase: undefined, get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; }, playerMenu, npcMenu };
   boot();
 })();

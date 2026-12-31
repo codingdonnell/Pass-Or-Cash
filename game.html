@@ -77,6 +77,7 @@
       <div class="bar hp"><i id="hud-hp"></i><span id="hud-hp-t"></span></div>
       <div class="bar xp"><i id="hud-xp"></i><span id="hud-xp-t"></span></div>
       <div class="gold">🪙 <span id="hud-gold">0</span> <span id="hud-tok" class="tok" title="Reward tokens earned today (max 15)"></span></div>
+      <div id="hud-law" class="law"></div>
     </div>
   </div>
   <div id="hud-zone" class="zone-pill glass"></div>
@@ -86,6 +87,9 @@
     <button data-open="craft" class="hb glass" aria-label="Crafting">🛠️</button>
     <button data-open="party" class="hb glass" aria-label="Party">👥</button>
     <button data-open="property" class="hb glass" aria-label="Property">🏠</button>
+    <button data-open="market" class="hb glass" aria-label="Market">📋</button>
+    <button data-open="land" class="hb glass" aria-label="Land">🌲</button>
+    <button data-open="law" class="hb glass" aria-label="Reputation">⚖️</button>
     <button data-open="more" class="hb glass" aria-label="Menu">⋯</button>
   </div>
   <canvas id="minimap" width="120" height="90" class="glass" aria-label="Minimap"></canvas>
@@ -103,6 +107,7 @@
     <button id="sk-act" class="sk act hidden" aria-label="Interact"><span class="ic">✋</span><em></em></button>
   </div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="jail" class="jail hidden"><div class="bars-v"></div><b>⛓ In jail</b><span id="jail-t"></span><small>Unpaid fine → jail time. You'll be released at the cell door.</small></div>
   <div id="dead" class="dead hidden"><h2>You have fallen…</h2><p id="dead-t"></p></div>
 </section>
 
