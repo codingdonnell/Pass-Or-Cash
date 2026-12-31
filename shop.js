@@ -13,11 +13,14 @@ const now = () => new Date(clock.now());
 
 // ---------- Rules (owner decisions 2026-12-30) ----------
 const CATEGORIES = ['Electronics', 'Fashion', 'Shoes', 'Accessories', 'Home', 'Beauty', 'Collectibles', 'Art', 'Gaming', 'Sports',
-  'Toys', 'Books', 'Music', 'Auto', 'Tools', 'Handmade', 'Other', 'Adult'];
+  'Toys', 'Books', 'Music', 'Auto', 'Tools', 'Handmade', 'Other'];
+// The Adult category was removed 2026-12-31 (adult products moved to a separate company). ADULT is kept only so old
+// rows can be recognised: they are hidden at boot (hideAdultListings) and excluded by VISIBLE_SQL.
 const ADULT = 'Adult';
+// Category names that can never be used or proposed (adult products are prohibited on Pass or Cash).
+const BANNED_CATEGORY = /\b(adult|adults|xxx|sex|sexual|erotic|fetish|kink|18\+)\b/i;
 const CONDITIONS = ['New', 'Like new', 'Good', 'Fair', 'For parts'];
 const FEE_BPS = 500; // 5% of the item price (owner decision 2026-12-31; was 10%)
-const ADULT_FEE_BPS = 1500; // 15% for the Adult category
 const PRICE_MIN = 100, PRICE_MAX = 500000; // $1 – $5,000
 const SHIP_MAX = 50000; // $500 flat shipping per order, at most
 const QTY_MAX = 999, BUY_QTY_MAX = 10;
@@ -34,18 +37,18 @@ const FAST_SHIP_DAYS = 2, FAST_SHIP_MIN_ORDERS = 3;
 const AUTO_SUSPEND_BUYERS = 3, AUTO_SUSPEND_DAYS = 30;
 const SELLER_REPORT_DETAILS_MAX = 500;
 const MESSAGE_MAX = 1000;
-// Countries a non-Adult listing can ship to when the seller allows international shipping. Adult items ship US only.
+// Countries a listing can ship to when the seller allows international shipping.
 const INTL_COUNTRIES = ['US', 'CA', 'GB', 'AU', 'NZ', 'IE', 'DE', 'FR', 'NL', 'BE', 'ES', 'IT', 'PT', 'AT', 'CH', 'SE', 'NO', 'DK', 'FI', 'JP', 'MX', 'PR'];
 const SELLER_REPORT_REASONS = {
   scam: 'Scam / never shipped', counterfeit: 'Fake or counterfeit item', not_as_described: 'Item not as described',
   prohibited: 'Prohibited item', harassment: 'Harassment', other: 'Other'
 };
 const CARRIERS = ['USPS', 'UPS', 'FedEx', 'DHL', 'Other'];
-// Shown on the sell form and in the terms (Stripe's restricted/prohibited businesses list, plus our own rules).
+// Shown on the sell form and in the terms (card-network / payment-processor restricted lists, plus our own rules).
 const PROHIBITED = [
   'Pornography or any adult media or content: videos, photos, DVDs, magazines, digital downloads or links',
   'Adult services of any kind (escorting, cam shows, companionship, "meetups")',
-  'Sexually explicit listing photos (Adult items must be shown without nudity)',
+  'Adult products of any kind (sex toys, adult novelties, sexual-wellness devices, fetish items, lingerie sold as adult items) and any sexually suggestive listing photos',
   'Drugs, drug paraphernalia, prescription medicine, steroids',
   'Weapons, firearms, ammunition, parts and accessories, explosives, fireworks',
   'Counterfeit, replica or unauthorized goods',
@@ -58,7 +61,7 @@ const PROHIBITED = [
   'Digital goods, accounts, services or anything that is not a physical item you ship'
 ];
 // A light keyword screen (humans still review reports). Matches whole words only.
-const BLOCKED_TERMS = /\b(porn|porno|xxx\s*(video|dvd|movie)s?|sex\s*tape|onlyfans|escort(ing|s)?|vape|vapes|e-?cig(arette)?s?|cbd|thc|delta[- ]?8|kratom|cannabis|marijuana|weed\s*(pen|cart)|gift\s*cards?|prepaid\s*cards?|bitcoin|crypto(currency)?|nft|firearms?|handguns?|rifles?|ammo|ammunition|replica|counterfeit)\b/i;
+const BLOCKED_TERMS = /\b(porn|porno|sex\s*toys?|dildos?|vibrators?|fetish|bdsm|bondage|adult\s*(toys?|novelt(y|ies)|products?)|xxx\s*(video|dvd|movie)s?|sex\s*tape|onlyfans|escort(ing|s)?|vape|vapes|e-?cig(arette)?s?|cbd|thc|delta[- ]?8|kratom|cannabis|marijuana|weed\s*(pen|cart)|gift\s*cards?|prepaid\s*cards?|bitcoin|crypto(currency)?|nft|firearms?|handguns?|rifles?|ammo|ammunition|replica|counterfeit)\b/i;
 
 // ---------- Small helpers ----------
 const fail = (msg, status = 400) => { const e = new Error(msg); e.status = status; return e; };
@@ -71,7 +74,7 @@ async function tx(fn) {
     return r;
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
 }
-const feeBpsFor = (category) => (category === ADULT ? ADULT_FEE_BPS : FEE_BPS);
+const feeBpsFor = () => FEE_BPS; // one fee for every category (the 15% Adult fee went with the Adult category)
 // Every amount in cents. Fee is on the item price only (not shipping). Seller gets item total + shipping − fee.
 function computeAmounts(unitCents, quantity, shippingCents, category) {
   const subtotal = unitCents * quantity;
@@ -101,8 +104,8 @@ async function approvedCategories() {
 }
 async function allCategories() {
   const extra = (await approvedCategories()).filter((n) => !CATEGORIES.some((c) => c.toLowerCase() === n.toLowerCase()));
-  // Keep "Other" and "Adult" at the end of the list.
-  return [...CATEGORIES.filter((c) => c !== 'Other' && c !== ADULT), ...extra, 'Other', ADULT];
+  // Keep "Other" at the end of the list. Adult-sounding categories are never offered, even if approved earlier.
+  return [...CATEGORIES.filter((c) => c !== 'Other'), ...extra.filter((c) => !BANNED_CATEGORY.test(c)), 'Other'];
 }
 
 // ---------- Listing validation ----------
@@ -129,9 +132,11 @@ async function validateListing(input) {
   const newCat = cleanLine(i.newCategory, 31);
   if (newCat) {
     if (newCat.length < 2 || newCat.length > 30 || !/^[\p{L}\p{N} &'-]+$/u.test(newCat)) throw fail('New category names are 2-30 letters, numbers, spaces, & or -.');
+    if (BANNED_CATEGORY.test(newCat)) throw fail('Adult products are not allowed on Pass or Cash (see the prohibited list).');
     const existing = cats.find((c) => c.toLowerCase() === newCat.toLowerCase());
     if (existing) category = existing; else { proposed = newCat; category = 'Other'; }
   } else {
+    if (BANNED_CATEGORY.test(String(i.category || ''))) throw fail('Adult products are not allowed on Pass or Cash (see the prohibited list).');
     category = cats.find((c) => c.toLowerCase() === String(i.category || '').toLowerCase());
     if (!category) throw fail('Pick a category, or suggest a new one.');
   }
@@ -143,7 +148,7 @@ async function validateListing(input) {
   if (BLOCKED_TERMS.test(title) || BLOCKED_TERMS.test(description) || tags.some((t) => BLOCKED_TERMS.test(t))) {
     throw fail("This looks like a prohibited item (see the list on this page). If it isn't, reword the listing or contact us.");
   }
-  const shipsIntl = category === ADULT ? false : i.shipsIntl === true;
+  const shipsIntl = i.shipsIntl === true;
   return { title, description, priceCents, shippingCents, quantity, condition, category, proposed, tags, shipsIntl };
 }
 
@@ -173,7 +178,7 @@ async function updateConnectAccount(acct) {
 }
 
 // ---------- Visibility ----------
-const VISIBLE_SQL = `l.status = 'active' AND NOT l.report_hidden AND NOT l.admin_hidden AND NOT u.is_banned AND NOT u.shop_suspended`;
+const VISIBLE_SQL = `l.status = 'active' AND NOT l.report_hidden AND NOT l.admin_hidden AND NOT u.is_banned AND NOT u.shop_suspended AND l.category <> '${ADULT}'`;
 const LISTING_COLS = `l.*, u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo, u.shop_trusted, u.shop_suspended, u.is_banned`;
 
 async function mediaFor(listingIds) {
@@ -187,7 +192,7 @@ function shapeListing(l, mediaList, extra = {}) {
   const m = mediaList || [];
   return {
     id: l.id, title: l.title, description: l.description, priceCents: l.price_cents, shippingCents: l.shipping_cents,
-    quantity: l.quantity, soldOut: l.quantity <= 0, condition: l.condition, category: l.category, adult: l.category === ADULT,
+    quantity: l.quantity, soldOut: l.quantity <= 0, condition: l.condition, category: l.category,
     proposedCategory: extra.owner ? l.proposed_category : undefined, tags: safeJson(l.tags, []), shipsIntl: l.ships_intl,
     photos: m.filter((x) => x.kind === 'photo'), video: m.find((x) => x.kind === 'video') || null,
     seller: { ...avatarOf(l), trusted: !!l.shop_trusted },
@@ -312,7 +317,7 @@ async function myListings(userId) {
 async function getListingRow(id) {
   return (await pool().query(`SELECT ${LISTING_COLS} FROM shop_listings l JOIN users u ON u.id = l.seller_id WHERE l.id = $1`, [id])).rows[0] || null;
 }
-const isVisibleRow = (l) => l && l.status === 'active' && !l.report_hidden && !l.admin_hidden && !l.is_banned && !l.shop_suspended;
+const isVisibleRow = (l) => l && l.status === 'active' && !l.report_hidden && !l.admin_hidden && !l.is_banned && !l.shop_suspended && l.category !== ADULT;
 async function getListing(id, viewer, { isAdmin = false } = {}) {
   const l = await getListingRow(id);
   const owner = !!viewer && l && l.seller_id === viewer.id;
@@ -325,13 +330,11 @@ const SORTS = {
   newest: 'l.id DESC', price_low: 'l.price_cents ASC, l.id DESC', price_high: 'l.price_cents DESC, l.id DESC', popular: 'l.views DESC, l.id DESC'
 };
 const PAGE = 24;
-async function browse({ q, category, sort, adult, page } = {}) {
+async function browse({ q, category, sort, page } = {}) {
   const where = [VISIBLE_SQL, 'l.quantity > 0'];
   const args = [];
   const cat = category ? (await allCategories()).find((c) => c.toLowerCase() === String(category).toLowerCase()) : null;
   if (cat) { args.push(cat); where.push(`l.category = $${args.length}`); }
-  // Adult listings only show when the viewer opts in, or picks the Adult category.
-  if (cat !== ADULT && !adult) where.push(`l.category <> '${ADULT}'`);
   const query = cleanLine(q, 60).toLowerCase();
   if (query) {
     args.push(`%${query.replace(/[%_\\]/g, (c) => '\\' + c)}%`);
@@ -430,7 +433,7 @@ async function getThemeImage(username, which) {
 
 // ---------- Badges ----------
 async function topItemIds() {
-  const b = await boardItems({ adult: true, limit: TOP_BADGE_N });
+  const b = await boardItems({ limit: TOP_BADGE_N });
   return new Set(b.map((x) => x.listingId));
 }
 async function fastShipper(sellerId) {
@@ -444,7 +447,7 @@ async function sellerBadges(sellerId) {
   const out = [];
   const u = (await pool().query('SELECT shop_trusted FROM users WHERE id = $1', [sellerId])).rows[0];
   if (u && u.shop_trusted) out.push({ key: 'trusted', label: 'Trusted seller ✓' });
-  const items = await boardItems({ adult: true, limit: TOP_BADGE_N });
+  const items = await boardItems({ limit: TOP_BADGE_N });
   if (items.some((x) => x.sellerId === sellerId)) out.push({ key: 'top', label: '🏆 Top Seller' });
   if (await fastShipper(sellerId)) out.push({ key: 'fast', label: '⚡ Fast Shipper' });
   return out;
@@ -459,9 +462,20 @@ async function recordView(kind, targetId, sellerId, viewerId) {
   return r.rowCount > 0;
 }
 
+// ---------- Adult category removal (2026-12-31) ----------
+// Boot-time, idempotent: every listing still in the Adult category is hidden by admin (admin_hidden = TRUE). Rows are
+// never deleted, so orders and history stay intact. Returns the number of listings hidden this run (0 on later boots).
+async function hideAdultListings() {
+  if (!db.enabled) return 0;
+  const r = await pool().query(`UPDATE shop_listings SET admin_hidden = TRUE WHERE category = $1 AND NOT admin_hidden`, [ADULT]);
+  const total = (await pool().query('SELECT count(*)::int AS n FROM shop_listings WHERE category = $1', [ADULT])).rows[0].n;
+  console.log(JSON.stringify({ event: 'adult-listings-hidden', hiddenNow: r.rowCount || 0, adultListingsTotal: total }));
+  return r.rowCount || 0;
+}
+
 // ---------- Board + weekly awards ----------
 const PURCHASED = "('paid','shipped','delivered')";
-async function boardItems({ adult = false, limit = BOARD_SIZE, from, to } = {}) {
+async function boardItems({ limit = BOARD_SIZE, from, to } = {}) {
   const since = from || new Date(clock.now() - BOARD_DAYS * 24 * 3600 * 1000);
   const until = to || new Date(clock.now() + 60 * 1000);
   const r = await pool().query(
@@ -471,7 +485,7 @@ async function boardItems({ adult = false, limit = BOARD_SIZE, from, to } = {}) 
   const ids = r.rows.map((x) => x.listing_id);
   const ls = await pool().query(`SELECT ${LISTING_COLS} FROM shop_listings l JOIN users u ON u.id = l.seller_id WHERE l.id IN (${inList(ids)}) AND ${VISIBLE_SQL}`, ids);
   const byId = new Map(ls.rows.map((l) => [l.id, l]));
-  return r.rows.filter((x) => byId.has(x.listing_id) && (adult || byId.get(x.listing_id).category !== ADULT))
+  return r.rows.filter((x) => byId.has(x.listing_id))
     .sort((a, b) => b.n - a.n || a.first_id - b.first_id)
     .slice(0, limit)
     .map((x, i) => ({ rank: i + 1, listingId: x.listing_id, purchases: x.n, sellerId: byId.get(x.listing_id).seller_id, row: byId.get(x.listing_id) }));
@@ -486,13 +500,13 @@ async function boardSellers({ limit = BOARD_SIZE, from, to } = {}) {
   return r.rows.filter((x) => byId.has(x.seller_id)).sort((a, b) => b.n - a.n || new Date(a.first_at) - new Date(b.first_at) || a.seller_id - b.seller_id)
     .slice(0, limit).map((x, i) => ({ rank: i + 1, sellerId: x.seller_id, views: x.n, user: byId.get(x.seller_id) }));
 }
-async function board({ adult = false } = {}) {
-  const items = await boardItems({ adult });
+async function board() {
+  const items = await boardItems();
   const m = await mediaFor(items.map((x) => x.listingId));
   const sellers = await boardSellers();
   const awards = (await pool().query('SELECT a.week, a.kind, a.score, u.username FROM shop_awards a LEFT JOIN users u ON u.id = a.user_id WHERE a.user_id IS NOT NULL ORDER BY a.week DESC, a.kind LIMIT 6')).rows;
   return {
-    days: BOARD_DAYS, adultShown: !!adult, awardTokens: AWARD_TOKENS,
+    days: BOARD_DAYS, awardTokens: AWARD_TOKENS,
     items: items.map((x) => ({ rank: x.rank, purchases: x.purchases, topSeller: x.rank <= TOP_BADGE_N, listing: shapeListing(x.row, m[x.listingId]) })),
     sellers: sellers.map((x) => ({ rank: x.rank, views: x.views, seller: { ...avatarOf(x.user), trusted: !!x.user.shop_trusted } })),
     recentAwards: awards.map((a) => ({ week: a.week, kind: a.kind, username: a.username, score: a.score }))
@@ -511,7 +525,7 @@ function awardWeek(at = now()) {
 async function runWeeklyAwards(at = now()) {
   const w = awardWeek(at);
   const paid = [];
-  const topItem = (await boardItems({ adult: true, limit: 1, from: w.from, to: w.to }))[0];
+  const topItem = (await boardItems({ limit: 1, from: w.from, to: w.to }))[0];
   const topViewed = (await boardSellers({ limit: 1, from: w.from, to: w.to }))[0];
   for (const [kind, winner] of [['top_item', topItem ? { userId: topItem.sellerId, listingId: topItem.listingId, score: topItem.purchases } : null],
     ['top_viewed', topViewed ? { userId: topViewed.sellerId, listingId: null, score: topViewed.views } : null]]) {
@@ -748,7 +762,7 @@ async function buyerCancel(buyerId, orderId) {
 async function sellerRefund(sellerId, orderId) {
   const o = await loadOrderFor(sellerId, orderId, 'seller');
   if (o.status === 'refunded') throw fail('This order was already refunded.');
-  if (o.status === 'disputed') throw fail('This order is in a dispute. Respond in your email from Stripe/us instead.');
+  if (o.status === 'disputed') throw fail('This order is in a dispute. Respond to the email from us or our payment processor instead.');
   return refundOrder(o, { by: sellerId, reason: 'seller_refund' });
 }
 // Full refund from the platform. If the seller was already paid, reverse that transfer first.
@@ -818,7 +832,7 @@ function shapeOrder(o, role, extra = {}) {
   const createdMs = new Date(o.created_at).getTime();
   const cancelAt = new Date(createdMs + CANCEL_AFTER_DAYS * 24 * 3600 * 1000);
   return {
-    id: o.id, ref: o.order_ref, role, listingId: o.listing_id, title: o.title, category: o.category, adult: o.category === ADULT,
+    id: o.id, ref: o.order_ref, role, listingId: o.listing_id, title: o.title, category: o.category,
     quantity: o.quantity, unitCents: o.unit_cents, subtotalCents: o.subtotal_cents, shippingCents: o.shipping_cents, totalCents: o.total_cents,
     feeCents: role === 'seller' ? o.fee_cents : undefined, feePercent: role === 'seller' ? o.fee_bps / 100 : undefined,
     payoutCents: role === 'seller' ? o.payout_cents : undefined,
@@ -909,7 +923,7 @@ async function sweepDraftMedia() {
 }
 
 module.exports = {
-  clock, payments, CATEGORIES, ADULT, CONDITIONS, FEE_BPS, ADULT_FEE_BPS, PRICE_MIN, PRICE_MAX, SHIP_MAX, QTY_MAX, BUY_QTY_MAX, MAX_PHOTOS, MAX_VIDEOS,
+  clock, payments, CATEGORIES, ADULT, BANNED_CATEGORY, hideAdultListings, CONDITIONS, FEE_BPS, PRICE_MIN, PRICE_MAX, SHIP_MAX, QTY_MAX, BUY_QTY_MAX, MAX_PHOTOS, MAX_VIDEOS,
   TITLE_MAX, DESC_MAX, MAX_TAGS, TAG_MAX, LISTINGS_PER_DAY, REPORTS_TO_HIDE, CANCEL_AFTER_DAYS, BOARD_DAYS, TOP_BADGE_N, AWARD_TOKENS, INTL_COUNTRIES,
   SELLER_REPORT_REASONS, SELLER_REPORT_DETAILS_MAX, CARRIERS, PROHIBITED, AUTO_SUSPEND_BUYERS, AUTO_SUSPEND_DAYS, FAST_SHIP_DAYS, MESSAGE_MAX,
   feeBpsFor, computeAmounts, validateListing, allCategories, sellerRow, payoutsReady, setConnectId, updateConnectAccount,

@@ -162,7 +162,8 @@ POC.Filters = (() => {
   const ICON = { none: '🚫', noir: '🖤', warm: '🌅', neon: '💡', vapor: '🌴', glitch: '📺', comic: '💥', shades: '🕶️', crown: '👑', hearts: '❤️', devil: '😈' };
 
   async function load() {
-    try { list = await (await fetch('/api/filters')).json(); } catch { list = []; }
+    // A locked account (strike lock) gets 423 { error, locked } here, not an array: show only "None".
+    try { const r = await fetch('/api/filters'); const d = await r.json().catch(() => null); list = Array.isArray(d) ? d : []; } catch { list = []; }
     render();
   }
   function render() {

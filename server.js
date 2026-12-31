@@ -31,6 +31,11 @@ const schedule = require('./schedule');
 const twofa = require('./twofa'); // wave 3
 const moderation = require('./moderation'); // wave 3
 const paymentsPause = require('./payments-pause'); // admin switch: card payments paused (no Stripe Checkout)
+const consent = require('./consent'); // compliance 2026-12-31: required checkbox + consent log at every paid button
+const membership = require('./membership'); // compliance: in-site cancel, renewal dates, membership emails
+const strikes = require('./strikes'); // compliance: free strikes + appeals (no report fees)
+const gifts = require('./gifts'); // compliance: gift a token pack by card (no balance transfers)
+const ageCheck = require('./age-check'); // compliance: date-of-birth screen at signup
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -48,11 +53,13 @@ require('./advertise').mountEarly(app);
 app.use(express.json());
 // Payments paused (admin toggle on /admin, PAYMENTS_PAUSED env fallback): paid checkout routes answer 503 before any Stripe call.
 app.use(paymentsPause.guard());
+// 7-day account lock (2nd strike): only the allow-list in strikes.js works; everything else under /api answers 423.
+app.use(strikes.guard((req) => viewer(req)));
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
-for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
+for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'child-safety', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js', '/stories-ui.js', '/wave2-ui.js', '/explore-ui.js', '/duet-ui.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js', '/stories-ui.js', '/wave2-ui.js', '/explore-ui.js', '/duet-ui.js', '/compliance-ui.js']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
@@ -156,13 +163,20 @@ app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
 }));
 
 app.get('/api/config', async (req, res) => res.json({ accounts: db.enabled, paymentsPaused: await paymentsPause.isPaused(), paymentsPausedMessage: paymentsPause.MESSAGE, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled(),
-  freeTier: true, paidOnly: tiers.PAID_ONLY }));
+  freeTier: true, paidOnly: tiers.PAID_ONLY, consent: consent.texts(), monthlyUsd: membership.MONTHLY_CENTS / 100,
+  giftCaps: { daily: gifts.DAILY_CAP, monthly: gifts.MONTHLY_CAP } }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
-  if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
+  if (!req.body.adult) throw new Error('Please agree to the Terms to create an account.');
+  // Date-of-birth screen: under 18 is refused, and this browser/IP can't retry with another date for 24 hours.
+  let age;
+  try { age = ageCheck.check(req.body.dob, clientIp(req)); } catch (e) {
+    if (e.underage) return res.status(403).json({ error: e.message, underage: true });
+    throw e;
+  }
   const username = String(req.body.username || '').trim();
   // Optional "Who referred you?": checked before the account is made, so a typo never creates a half-referred account.
   const referredBy = await referrals.resolveReferrer(req.body.referrer, username);
-  const r = await db.signupFull(username, String(req.body.password || ''), req.body.email, referredBy);
+  const r = await db.signupFull(username, String(req.body.password || ''), req.body.email, referredBy, { birthYear: age.birthYear });
   setSession(res, r.token);
   await geo.refreshUserGeo(r.userId, clientIp(req), true).catch((e) => console.error('geo refresh failed:', e.message));
   let referral = null;
@@ -181,8 +195,9 @@ app.post('/api/login', needDb, wrap(async (req, res) => {
     if (!e.banned) throw e;
     // Banned (right password): no session. Unless permanent, hand out a 30-minute signed token for the $40 reinstatement checkout.
     const canPay = !e.permanent && stripePay.enabled;
+    // appealToken: every banned account can send a free appeal (strikes.js), whatever the ban and whether payments are on.
     return res.status(403).json({ error: e.message, banned: true, permanent: e.permanent, reinstateUsd: bans.REINSTATE_CENTS / 100,
-      reinstateToken: canPay ? bans.issueReinstateToken(e.userId) : null, paymentsOpen: stripePay.enabled });
+      reinstateToken: canPay ? bans.issueReinstateToken(e.userId) : null, appealToken: bans.issueReinstateToken(e.userId), paymentsOpen: stripePay.enabled });
   }
   // Wave 3: two-factor login. Right password + 2FA on → no session yet, a 10-minute challenge for the code step.
   const u0 = await db.userFromToken(token).catch(() => null);
@@ -211,6 +226,8 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
     referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id),
     notifUnread: await notifications.unreadCount(id), privateAccount: !!req.user.private_account, followRequests: (await social.followRequests(id)).length,
+    membership: await membership.state(id), lockedUntil: strikes.isLocked(req.user) ? req.user.locked_until : null,
+    activeStrikes: (await strikes.activeStrikes(id)).length,
     ...(await require('./wave3-routes').meExtras(req.user)) }); // private: only ever sent to the account owner
 }));
 // Sends and tips between players are off (2026-12-31): tokens are only for site purchases. Old ledger rows are kept.
@@ -1008,12 +1025,23 @@ if (db.enabled) {
 }
 
 stripePay.mountCheckout(app, { db, requireUser });
+// ---------- Compliance (2026-12-31): membership cancel + emails, strikes/appeals, Adult removal ----------
+membership.configure({ stripe: () => stripePay.config() });
+membership.mount(app, { requireUser, needDb });
+strikes.configure({ dropUser: (id) => dropUser(id), endLive: (id, why) => live.endForHost(id, why), stripe: () => stripePay.config() });
+strikes.mount(app, { requireUser, requireAdmin, needDb, limited, clientIp });
+if (db.enabled) {
+  const membershipJobs = () => membership.runJobs().then((r) => { if (r.ended || r.reminders || r.annual) console.log(JSON.stringify({ event: 'membership-jobs', ...r })); })
+    .catch((e) => console.error('membership jobs failed:', e.message));
+  setTimeout(membershipJobs, 30 * 1000).unref();
+  setInterval(membershipJobs, 60 * 60 * 1000).unref();
+}
 
 app.get('/healthz', (req, res) => res.json({ ok: true, online: activeCount(), waiting: queue.length, rooms: roomLive.size }));
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
-require('./game-server').attach(server, { userFromReq: (req) => (db.enabled ? db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null),
+require('./game-server').attach(server, { userFromReq: (req) => (db.enabled ? db.userFromToken(cookies(req)[SESSION_COOKIE]).then((u) => (strikes.isLocked(u) ? null : u)).catch(() => null) : null), // locked accounts can't play
   notify: (userId, text) => notifications.notify(userId, 'challenge', { text, link: '/game' }) });
 
 const clients = new Map(); // id -> { ws, partner, cash, room, passive }
@@ -1265,6 +1293,12 @@ wss.on('connection', async (ws, req) => {
   }
   // ?notify=1: a notice-only socket opened by every page (room invites); it can't match or join rooms.
   const passive = /[?&]notify=1(&|$)/.test(req.url || '');
+  // Locked account (2nd strike): notices only, no matching or rooms.
+  if (!passive && strikes.isLocked(user)) {
+    ws.send(JSON.stringify({ type: 'account-locked', lockedUntil: user.locked_until }));
+    ws.close();
+    return;
+  }
   clients.set(id, { id, ws, user, partner: null, cash: false, last: null, blocked: new Set(), reports: 0, room: null, passive });
   send(id, { type: 'hello', online: activeCount() });
 
@@ -1333,7 +1367,10 @@ wss.on('connection', async (ws, req) => {
 setInterval(() => wss.clients.forEach((ws) => ws.readyState === 1 && ws.ping()), 25000);
 
 db.init().catch((e) => console.error('DB init failed:', e.message))
-  .then(() => push.init()).catch((e) => console.error('Web Push setup failed:', e.message));
+  .then(() => push.init()).catch((e) => console.error('Web Push setup failed:', e.message))
+  // Boot-time, idempotent: hide every listing left in the removed Adult category (logs the count); load account locks.
+  .then(() => (db.enabled ? shop.hideAdultListings() : 0)).catch((e) => console.error('adult listing migration failed:', e.message))
+  .then(() => strikes.loadLocks()).catch((e) => console.error('strike locks load failed:', e.message));
 server.listen(port, () => {
   console.log(`Server running at http://localhost:${port}`);
   // Load the offline geo database in the background so the first login doesn't pause for it.

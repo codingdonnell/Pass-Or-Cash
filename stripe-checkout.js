@@ -58,6 +58,32 @@ window.POC = window.POC || {};
   }
   POC.toast = toast;
 
+  // ---------- Required consent checkbox (compliance 2026-12-31) ----------
+  // The text comes from /api/config (consent.js) so what is shown is exactly what the server stores.
+  const consentText = (product) => cfg.consent?.texts?.[product] || '';
+  const merchantLine = () => cfg.consent?.merchant || 'Merchant: Ancient Intelligenz LLC · Danville, Virginia, United States';
+  const linkify = (t) => esc(t).replace('Terms and Refund Policy', '<a href="/terms" target="_blank" class="underline">Terms</a> and <a href="/refunds" target="_blank" class="underline">Refund Policy</a>');
+  POC.consentBoxHtml = (product, id) => `<label class="flex gap-2 text-left text-xs text-slate-300 items-start"><input type="checkbox" id="${id}" data-consent="${esc(product)}" class="mt-0.5 shrink-0"> <span>${linkify(consentText(product))}</span></label><p class="text-xs text-slate-400 text-left" data-merchant>${esc(merchantLine())}</p>`;
+  POC.consentBody = () => ({ consent: true, consentVersion: cfg.consent?.version });
+  // A small sheet: what you're buying, the price, the unticked box, and "Continue to checkout" (disabled until ticked).
+  // Resolves true when the box was ticked and Continue pressed.
+  POC.askConsent = (product, { title, lines = [] } = {}) => new Promise((resolve) => {
+    let m = $('consent-modal');
+    if (!m) { m = document.createElement('div'); m.id = 'consent-modal'; m.className = 'fixed inset-0 z-[97] bg-dark-900/90 backdrop-blur flex items-center justify-center p-6'; document.body.appendChild(m); }
+    m.innerHTML = `<div class="max-w-sm w-full bg-dark-800 border border-indigo-500/60 rounded-2xl p-6 shadow-2xl space-y-3" role="dialog" aria-modal="true" aria-label="${esc(title || 'Checkout')}">
+      <h2 class="text-lg font-bold">${esc(title || 'Checkout')}</h2>
+      ${lines.map((l) => `<p class="text-sm text-slate-200">${esc(l)}</p>`).join('')}
+      ${POC.consentBoxHtml(product, 'consent-modal-agree')}
+      <button id="consent-modal-go" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed" disabled>Continue to checkout</button>
+      <button id="consent-modal-x" class="block w-full text-sm text-slate-400 underline">Cancel</button></div>`;
+    m.classList.remove('hidden');
+    const box = $('consent-modal-agree'), go = $('consent-modal-go');
+    box.addEventListener('change', () => { go.disabled = !box.checked; });
+    const done = (v) => { m.classList.add('hidden'); resolve(v); };
+    go.addEventListener('click', () => done(box.checked));
+    $('consent-modal-x').addEventListener('click', () => done(false));
+  });
+
   async function startCheckout(path, body, btn) {
     if (!cfg.stripeEnabled) return;
     if (cfg.paymentsPaused && path !== '/api/checkout/portal') { toast(pausedMsg(), false); return; }
@@ -69,14 +95,28 @@ window.POC = window.POC || {};
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.url) { location.href = data.url; return; }
       if (data.paymentsPaused) { cfg.paymentsPaused = true; decoratePaused(); }
+      if (data.emailRequired) { POC.showJoin?.(); $('join-modal-email-row')?.classList.remove('hidden'); }
       toast(data.error || 'Could not start checkout.', false);
       if (res.status === 409) await POC.refresh?.();
     } catch { toast('Could not start checkout.', false); }
     if (btn) { btn.disabled = false; btn.textContent = label; }
     render();
   }
-  POC.join = (btn) => startCheckout('/api/checkout/join', {}, btn);
-  POC.buyTokens = (pack, btn) => startCheckout('/api/checkout/tokens', { pack }, btn);
+  POC.startCheckout = startCheckout;
+  // Join: always through the join sheet, which carries the renewal terms and the required checkbox.
+  POC.join = (btn) => {
+    const agreed = $('join-modal-agree');
+    if (!$('join-modal') || $('join-modal').classList.contains('hidden') || !agreed?.checked) { POC.showJoin(); return; }
+    return startCheckout('/api/checkout/join', POC.consentBody(), btn);
+  };
+  POC.buyTokens = async (pack, btn) => {
+    if (!cfg.stripeEnabled) return;
+    if (cfg.paymentsPaused) { toast(pausedMsg(), false); return; }
+    if (!POC.me) { POC.openAuth?.('signup'); return; }
+    const price = pack === '15' ? '$3' : '$10';
+    if (!(await POC.askConsent('tokens', { title: `Buy ${pack} tokens – ${price}`, lines: [`${pack} tokens for ${price}, one-time purchase (not a subscription).`] }))) return;
+    return startCheckout('/api/checkout/tokens', { pack, ...POC.consentBody() }, btn);
+  };
 
   // Join free: free tier (0 tokens, no join tokens). Signs the visitor up first if needed.
   POC.joinFree = async (btn) => {
@@ -111,7 +151,10 @@ window.POC = window.POC || {};
         <h2 id="join-modal-title" class="text-xl font-bold">Join Pass or Cash</h2>
         <p id="join-modal-text" class="text-sm text-slate-300"></p>
         <ul id="join-modal-perks" class="text-left text-sm text-slate-300 space-y-1"></ul>
-        <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl">Join for $10</button>
+        <div id="join-modal-email-row" class="hidden text-left space-y-1"><label for="join-modal-email" class="text-xs text-slate-300">Email for your membership confirmation, renewal reminders and receipts (required)</label>
+        <div class="flex gap-2"><input id="join-modal-email" type="email" autocomplete="email" class="flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm" placeholder="you@example.com"><button id="join-modal-email-save" type="button" class="px-3 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Save</button></div><p id="join-modal-email-msg" class="text-xs"></p></div>
+        <div id="join-modal-consent" class="space-y-1">${POC.consentBoxHtml('join', 'join-modal-agree')}</div>
+        <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed" disabled>Join – $10 today, then $1.99/mo</button>
         <button id="join-modal-free" class="w-full bg-dark-700 hover:bg-dark-600 text-white font-semibold py-3 rounded-xl">Join free</button>
         <button id="join-modal-promo" class="block w-full text-sm text-amber-300 underline">Have a promo code?</button>
         <div id="join-modal-promo-box" class="hidden space-y-2"><input id="join-modal-code" maxlength="40" autocomplete="off" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-center uppercase" placeholder="Enter code">
@@ -119,7 +162,14 @@ window.POC = window.POC || {};
         <button id="join-modal-close" class="text-sm text-slate-400 underline">Not now</button></div>`;
       document.body.appendChild(m);
       $('join-modal-close').addEventListener('click', () => m.classList.add('hidden'));
-      $('join-modal-btn').addEventListener('click', (e) => POC.join(e.currentTarget));
+      $('join-modal-btn').addEventListener('click', (e) => { if ($('join-modal-agree')?.checked) startCheckout('/api/checkout/join', POC.consentBody(), e.currentTarget); });
+      $('join-modal-email-save').addEventListener('click', async () => {
+        const msg = $('join-modal-email-msg');
+        const r = await fetch('/api/account/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('join-modal-email').value.trim() }) });
+        const d = await r.json().catch(() => ({}));
+        msg.className = 'text-xs ' + (r.ok ? 'text-emerald-300' : 'text-rose-300'); msg.textContent = r.ok ? 'Saved.' : (d.error || 'Could not save.');
+        if (r.ok) { await POC.refresh?.(); setTimeout(() => $('join-modal-email-row').classList.add('hidden'), 800); }
+      });
       $('join-modal-free').addEventListener('click', (e) => POC.joinFree(e.currentTarget));
       $('join-modal-promo').addEventListener('click', () => { $('join-modal-promo-box').classList.remove('hidden'); $('join-modal-code').focus(); });
       $('join-modal-redeem').addEventListener('click', async () => {
@@ -136,16 +186,23 @@ window.POC = window.POC || {};
     const upgrade = !!feature;
     $('join-modal-title').textContent = upgrade ? 'Upgrade to unlock' : 'Join Pass or Cash';
     $('join-modal-text').innerHTML = upgrade
-      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. $10 one time grants access to the full site (plus 50 tokens) until your monthly bill is due; then $1.99/month for maintenance of the site and shops. Cancel anytime.`
-      : 'Join free to match, chat, post, message friends, join rooms, watch live and play games. Or pay $10 one time for access to the full site (plus 50 tokens) until your monthly bill is due; then $1.99/month for maintenance of the site and shops.';
+      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. Membership is $10 today for your first 30 days (plus 50 tokens), then $1.99/month, charged automatically until you cancel. Cancel anytime in Account settings.`
+      : 'Join free to match, chat, post, message friends, join rooms, watch live and play games. Or become a member: $10 today for your first 30 days (plus 50 tokens), then $1.99/month, charged automatically until you cancel. Cancel anytime in Account settings.';
     $('join-modal-perks').innerHTML = Object.values(paidOnly).length
       ? `<li class="text-xs uppercase tracking-wider text-indigo-300 font-semibold">${upgrade ? 'Paid members also get' : 'Paid unlocks'}</li>` + Object.values(paidOnly).map((t) => `<li>✓ ${esc(t)}</li>`).join('')
       : '';
-    $('join-modal-btn').textContent = upgrade ? 'Upgrade for $10' : 'Join for $10';
+    $('join-modal-btn').textContent = upgrade ? 'Upgrade – $10 today, then $1.99/mo' : 'Join – $10 today, then $1.99/mo';
+    // Fresh, unticked box every time (text from /api/config, the same text the server stores).
+    $('join-modal-consent').innerHTML = POC.consentBoxHtml('join', 'join-modal-agree');
+    $('join-modal-agree').addEventListener('change', () => { $('join-modal-btn').disabled = !$('join-modal-agree').checked; });
+    $('join-modal-btn').disabled = true;
+    // Paid membership needs an email (confirmation, renewal reminder, receipts).
+    $('join-modal-email-row').classList.toggle('hidden', !(POC.me && !POC.me.email));
     $('join-modal-free').classList.toggle('hidden', upgrade || POC.me?.tier === 'free' || POC.me?.tier === 'paid');
     // Payments paused: no $10 button; the banner explains, and Join free stays.
     const paused = !!cfg.paymentsPaused;
     $('join-modal-btn').classList.toggle('hidden', paused);
+    $('join-modal-consent').classList.toggle('hidden', paused);
     let pb = $('join-modal-paused');
     if (paused && !pb) { $('join-modal-text').insertAdjacentHTML('beforebegin', `<div id="join-modal-paused">${POC.pausedBanner(true)}</div>`); pb = $('join-modal-paused'); }
     if (pb) pb.classList.toggle('hidden', !paused);
@@ -172,7 +229,7 @@ window.POC = window.POC || {};
     if (join) {
       const member = !!POC.me?.member;
       const free = POC.me?.tier === 'free';
-      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : paused ? 'Paid membership paused' : free ? 'Upgrade for $10' : POC.me ? 'Join for $10' : 'Sign up & join for $10';
+      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : paused ? 'Paid membership paused' : free ? 'Upgrade – $10 today, then $1.99/mo' : POC.me ? 'Join – $10 today, then $1.99/mo' : 'Sign up & join – $10 today, then $1.99/mo';
       style(join, on && !member && !paused);
     }
     const jf = $('join-free-btn');
@@ -184,15 +241,18 @@ window.POC = window.POC || {};
     const left = POC.me?.pack15Left;
     if (p15) {
       const usedUp = on && POC.me && left === 0;
-      p15.textContent = !on ? 'Coming soon' : paused ? 'Paused for now' : usedUp ? '15 for $3 · limit reached' : 'Buy 15 for $3';
+      p15.textContent = !on ? 'Coming soon' : paused ? 'Paused for now' : usedUp ? '15 for $3 · limit reached' : 'Buy 15 tokens – $3';
       style(p15, on && !usedUp && !paused);
     }
     if (lim) {
       lim.textContent = on && POC.me && typeof left === 'number' ? `Limit ${cfg.pack15DailyLimit} per day · ${left} left today` : `Limit ${cfg.pack15DailyLimit} per day`;
     }
     const bill = $('billing-btn');
-    if (bill) bill.classList.toggle('hidden', !(on && POC.me?.billing));
-    if (p100) { p100.textContent = !on ? 'Coming soon' : paused ? 'Paused for now' : 'Buy 100 for $10'; style(p100, on && !paused); }
+    if (bill) bill.classList.toggle('hidden', !(on && (POC.me?.billing || POC.me?.membership?.billing)));
+    if (p100) { p100.textContent = !on ? 'Coming soon' : paused ? 'Paused for now' : 'Buy 100 tokens – $10'; style(p100, on && !paused); }
+    // Merchant country next to the checkout buttons (Visa §5.8.4.1).
+    const pricingEl = $('pricing');
+    if (pricingEl && !$('pricing-merchant')) { const g = pricingEl.querySelector(':scope > .grid'); g?.insertAdjacentHTML('afterend', `<p id="pricing-merchant" class="mt-4 text-center text-sm text-slate-300">${esc(merchantLine())}</p>`); }
     // Banner on the pricing / join section (join + token packs) and next to the wallet's "Buy tokens".
     const pricing = $('pricing');
     if (pricing) {
@@ -209,7 +269,8 @@ window.POC = window.POC || {};
   const origRefresh = POC.refresh;
   if (origRefresh) POC.refresh = async (...a) => { await origRefresh(...a); render(); };
 
-  $('billing-btn')?.addEventListener('click', (e) => startCheckout('/api/checkout/portal', {}, e.currentTarget));
+  // "Manage membership": the in-site membership screen (cancel works there without the provider's portal).
+  $('billing-btn')?.addEventListener('click', () => { $('wallet-modal')?.classList.add('hidden'); POC.openMembership?.(); });
   $('join-btn')?.addEventListener('click', (e) => POC.join(e.currentTarget));
   $('join-free-btn')?.addEventListener('click', (e) => POC.joinFree(e.currentTarget));
   // Promo code entry next to the main Join button.
@@ -238,6 +299,7 @@ window.POC = window.POC || {};
       history.replaceState(null, '', location.pathname + location.hash);
       if (paid === 'join') toast("Welcome! You're a member. Your 50 tokens are on the way.");
       else if (paid === 'tokens') toast('Payment received. Your tokens are on the way.');
+      else if (paid === 'gift') toast('Payment received. Your gift pack is on its way to your friend.');
       else if (paid === 'reinstate') { toast('Payment received. Your account is being reinstated. Log in in a moment; you start from 0 tokens.'); setTimeout(() => POC.openAuth?.('login'), 2500); }
       else toast('Checkout canceled. You were not charged.', false);
       if (paid) {

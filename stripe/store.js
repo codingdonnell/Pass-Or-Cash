@@ -7,15 +7,15 @@ const ALLOWED_STATUS = new Set(['active', 'past_due', 'unpaid', 'canceled', 'non
 
 // Record a completed Checkout Session exactly once and credit its tokens.
 // Returns { credited: false } when this session was already processed.
-async function recordPayment({ sessionId, userId, kind, amountCents, tokens, customerId, subscriptionId }) {
+async function recordPayment({ sessionId, userId, kind, amountCents, tokens, customerId, subscriptionId, paymentRef }) {
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
     // Unique stripe_session_id makes this idempotent: a replayed event hits 23505 and credits nothing.
     // (A concurrent duplicate blocks on the unique index until the first commits, then fails the same way.)
     await client.query(
-      'INSERT INTO payments (stripe_session_id, user_id, kind, amount_cents, tokens) VALUES ($1, $2, $3, $4, $5)',
-      [sessionId, userId, kind, amountCents || 0, tokens || 0]);
+      'INSERT INTO payments (stripe_session_id, user_id, kind, amount_cents, tokens, payment_ref) VALUES ($1, $2, $3, $4, $5, $6)',
+      [sessionId, userId, kind, amountCents || 0, tokens || 0, paymentRef || null]);
     // Purchased and join tokens are spendable; `earned` (tokens received from other players) is untouched.
     if (tokens > 0) {
       await client.query('UPDATE users SET tokens = tokens + $1::int WHERE id = $2', [tokens, userId]);

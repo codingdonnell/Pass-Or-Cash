@@ -5,7 +5,7 @@ const tiers = require('./tiers');
 //      Listing boosts put an item in the "Sponsored" row at the top of /shop (max SHOP_TOP_SLOTS, rotated fairly) and a
 //      sponsored spot at the top of /shop/board. A shop spotlight puts the seller in the "Featured shops" strip on /shop.
 //      Hidden (time keeps running, no automatic refund) while the listing is removed / sold out / hidden, or the seller is
-//      suspended or banned. Adult-category boosts only show to viewers who opted into Adult items.
+//      suspended or banned. (The Adult category was removed 2026-12-31; shop.VISIBLE_SQL excludes old Adult rows.)
 //   2. Sponsor banners: direct-sold ads the owner uploads at /admin (payment handled offline). Shown labeled "Sponsored",
 //      linked through /api/sponsors/:id/click (rel="sponsored noopener nofollow", new tab). Impressions and clicks are
 //      counted once per viewer per New York day.
@@ -49,9 +49,9 @@ function rotate(items, slots, at = shop.clock.now()) {
 }
 
 // ---------- Boost eligibility ----------
-async function visibleListingCount(sellerId, { adult = true } = {}) {
+async function visibleListingCount(sellerId) {
   const r = await pool().query(`SELECT count(*)::int AS n FROM shop_listings l JOIN users u ON u.id = l.seller_id
-    WHERE l.seller_id = $1 AND ${shop.VISIBLE_SQL} AND l.quantity > 0${adult ? '' : ` AND l.category <> '${shop.ADULT}'`}`, [sellerId]);
+    WHERE l.seller_id = $1 AND ${shop.VISIBLE_SQL} AND l.quantity > 0`, [sellerId]);
   return r.rows[0].n;
 }
 async function checkEligible(user, productId, listingId) {
@@ -71,8 +71,9 @@ async function checkEligible(user, productId, listingId) {
   return { p, listing: null };
 }
 
-async function createCheckout(user, { product, listingId }, { client, PUBLIC_URL }) {
+async function createCheckout(user, { product, listingId }, { client, PUBLIC_URL }, beforeSession = null) {
   const { p, listing } = await checkEligible(user, product, listingId);
+  if (beforeSession) await beforeSession(p, listing); // required checkbox (consent.js), recorded before any payment session
   const md = { kind: 'boost', userId: String(user.id), product, ...(listing ? { listingId: String(listing.id) } : {}), days: String(p.days), cents: String(p.cents) };
   const back = listing ? `${PUBLIC_URL}/shop/item/${listing.id}` : `${PUBLIC_URL}/shop/sell`;
   const session = await client.checkout.sessions.create({
@@ -146,11 +147,10 @@ async function handleEvent(event, { notifyUser } = {}) {
 }
 
 // ---------- What viewers see ----------
-async function activeListingBoosts({ adult = false, category = null } = {}) {
+async function activeListingBoosts({ category = null } = {}) {
   const args = [now()];
   let extra = '';
   if (category) { args.push(category); extra += ` AND l.category = $${args.length}`; }
-  if (!adult) extra += ` AND l.category <> '${shop.ADULT}'`;
   const r = await pool().query(
     `SELECT b.id AS boost_id, b.ends_at AS boost_ends_at, ${shop.LISTING_COLS} FROM ad_boosts b
      JOIN shop_listings l ON l.id = b.listing_id JOIN users u ON u.id = l.seller_id
@@ -163,7 +163,7 @@ async function shapeSponsored(rows) {
   const m = await shop.mediaFor(rows.map((x) => x.id));
   return rows.map((l) => shop.shapeListing(l, m[l.id], { fields: { sponsored: true } }));
 }
-async function featuredShops({ adult = false } = {}) {
+async function featuredShops() {
   const r = await pool().query(
     `SELECT b.id AS boost_id, u.id, u.username, u.avatar, u.avatar_ver, (u.avatar_photo IS NOT NULL) AS has_photo, u.headline, u.shop_trusted
      FROM ad_boosts b JOIN users u ON u.id = b.user_id
@@ -173,20 +173,19 @@ async function featuredShops({ adult = false } = {}) {
   if (!rows.length) return [];
   const ids = rows.map((x) => x.id);
   const c = await pool().query(`SELECT l.seller_id, count(*)::int AS n FROM shop_listings l JOIN users u ON u.id = l.seller_id
-    WHERE l.seller_id IN (${inList(ids)}) AND ${shop.VISIBLE_SQL} AND l.quantity > 0${adult ? '' : ` AND l.category <> '${shop.ADULT}'`} GROUP BY l.seller_id`, ids);
+    WHERE l.seller_id IN (${inList(ids)}) AND ${shop.VISIBLE_SQL} AND l.quantity > 0 GROUP BY l.seller_id`, ids);
   const counts = new Map(c.rows.map((x) => [x.seller_id, x.n]));
   const live = rows.filter((x) => counts.get(x.id) > 0);
   return rotate(live, FEATURED_SHOPS_MAX).map((x) => ({ ...shop.avatarOf(x), headline: x.headline || '', trusted: !!x.shop_trusted, items: counts.get(x.id), sponsored: true }));
 }
-async function sponsoredForShop({ adult = false, category = null } = {}) {
+async function sponsoredForShop({ category = null } = {}) {
   const cats = await shop.allCategories();
   const cat = category ? cats.find((x) => x.toLowerCase() === String(category).toLowerCase()) || null : null;
-  const showAdult = adult || cat === shop.ADULT;
-  const listings = await shapeSponsored(rotate(await activeListingBoosts({ adult: showAdult, category: cat }), SHOP_TOP_SLOTS));
-  return { listings, shops: cat ? [] : await featuredShops({ adult }) };
+  const listings = await shapeSponsored(rotate(await activeListingBoosts({ category: cat }), SHOP_TOP_SLOTS));
+  return { listings, shops: cat ? [] : await featuredShops() };
 }
-async function boardSponsored({ adult = false } = {}) {
-  return shapeSponsored(rotate(await activeListingBoosts({ adult }), BOARD_SLOTS));
+async function boardSponsored() {
+  return shapeSponsored(rotate(await activeListingBoosts(), BOARD_SLOTS));
 }
 
 // ---------- Seller's own boosts ----------
@@ -378,13 +377,14 @@ function mount(app, { db: database, requireUser, requireAdmin, viewer, limited, 
     if (!enabled()) throw fail('Boosts coming soon.', 503);
     if (tiers.locked(req.user, 'boosts')) throw Object.assign(fail(tiers.upgradeError('boosts').error, 403), { extra: { upgradeRequired: true, feature: 'boosts' } });
     if (limited('ad-checkout:' + req.user.id, 20, 60 * 60 * 1000)) throw fail('Slow down a little. Try again soon.', 429);
-    const session = await createCheckout(req.user, { product: String(req.body?.product || ''), listingId: req.body?.listingId }, stripePay.config());
+    const session = await createCheckout(req.user, { product: String(req.body?.product || ''), listingId: req.body?.listingId }, stripePay.config(),
+      (p) => require('./consent').requireConsent(req, 'boost', { userId: req.user.id, email: req.user.email, detail: `${p.name} ($${(p.cents / 100).toFixed(2)})` }));
     res.json({ url: session.url });
   }));
   // Viewers: sponsored items + featured shops for /shop.
   app.get('/api/shop/sponsored', needDb, wrap(async (req, res) => {
     noStore(res);
-    res.json(await sponsoredForShop({ adult: req.query.adult === '1', category: req.query.category || null }));
+    res.json(await sponsoredForShop({ category: req.query.category || null }));
   }));
 
   // Sponsor banners.

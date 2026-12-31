@@ -185,16 +185,17 @@ justify-between">
 </div>
 <label class="flex items-start gap-2 text-sm"><input id="adv-agree" type="checkbox" class="mt-1"> <span>My ad follows the ad rules above and the <a href="/terms#advertising" class="underline">advertising terms</a>, and I have the right to use this image and link.</span></label>
 <div class="rounded-xl bg-dark-900/60 border border-dark-700 p-3 text-sm"><div class="flex justify-between gap-2"><span id="adv-sum-label" class="text-slate-300">—</span><b id="adv-sum-price">—</b></div><p id="adv-sum-dates" class="text-xs text-slate-400 mt-1"></p></div>
+<div id="adv-consent" class="space-y-1"></div>
 <p id="adv-err" class="hidden text-sm text-rose-400" role="alert"></p>
 <button id="adv-submit" type="submit" class="w-full font-extrabold py-3 rounded-xl text-[#241438] disabled:opacity-50" style="background:linear-gradient(100deg,#ff6fb5,#ffb84d)">Continue to payment</button>
-<p class="text-xs text-slate-500 text-center">Secure card payment by Stripe. After paying, your ad goes to <b>Pending review</b> and we email you a private status link.</p>
+<p class="text-xs text-slate-500 text-center">Secure card payment through our payment processor. Merchant: Ancient Intelligenz LLC, Danville, Virginia, United States. After paying, your ad goes to <b>Pending review</b> and we email you a private status link.</p>
 </form>
 </main>
 <!-- Footer -->
 <footer class="border-t border-dark-700 bg-dark-800/80 mt-auto">
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row
 items-center justify-between text-sm text-slate-400">
-<p><img src="/ai-logo.webp" alt="Ancient Intelligenz logo" width="18" height="28" style="display:inline-block;vertical-align:middle;margin-right:6px">&copy; 2026 Ancient Intelligenz LLC. 18+ only. <a href="/terms" class="underline hover:text-white">Terms</a> · <a href="/privacy" class="underline hover:text-white">Privacy</a> · <a href="/refunds" class="underline hover:text-white">Refunds</a> · <a href="/guidelines" class="underline hover:text-white">Community Guidelines</a> · <a href="/advertise" class="underline hover:text-white">Advertise</a> · <a href="mailto:codingdonnell@gmail.com" class="underline hover:text-white">Contact</a></p>
+<p><img src="/ai-logo.webp" alt="Ancient Intelligenz logo" width="18" height="28" style="display:inline-block;vertical-align:middle;margin-right:6px">&copy; 2026 Ancient Intelligenz LLC. 18+ only. <a href="/terms" class="underline hover:text-white">Terms</a> · <a href="/privacy" class="underline hover:text-white">Privacy</a> · <a href="/refunds" class="underline hover:text-white">Refunds</a> · <a href="/guidelines" class="underline hover:text-white">Community Guidelines</a> · <a href="/child-safety" class="underline hover:text-white">Child Safety</a> · <a href="/advertise" class="underline hover:text-white">Advertise</a> · <a href="mailto:codingdonnell@gmail.com" class="underline hover:text-white">Contact</a></p>
 <p class="mt-2 sm:mt-0 font-medium text-slate-300">Ancient Intelligenz</p>
 </div>
 </footer>
@@ -205,7 +206,7 @@ items-center justify-between text-sm text-slate-400">
 <video src="/explainer.mp4" poster="/explainer-poster.jpg" autoplay muted loop playsinline controls preload="metadata" class="w-full rounded-xl mb-4 border border-dark-700" aria-label="How Pass or Cash works (40-second video with voiceover)"></video>
 <p class="text-xs text-slate-400 -mt-2 mb-3">🔊 Tap the video for sound</p>
 <h2 class="text-2xl font-bold mb-2">You must be 18 or older</h2>
-<p class="text-sm text-slate-400 mb-4">Pass or Cash is a live video chat service for adults. Live video with strangers can include unexpected content. By entering, you confirm you are at least 18 years old and agree to our <a href="/terms" class="underline">Terms</a>, <a href="/privacy" class="underline">Privacy Policy</a> and <a href="/guidelines" class="underline">Community Guidelines</a>.</p>
+<p class="text-sm text-slate-400 mb-4">Pass or Cash is a social video chat community for people 18 and older. Live video with people you don't know can include unexpected content, so please report anything that breaks our rules. By entering, you confirm you are at least 18 years old and agree to our <a href="/terms" class="underline">Terms</a>, <a href="/privacy" class="underline">Privacy Policy</a> and <a href="/guidelines" class="underline">Community Guidelines</a>.</p>
 <label class="flex items-start gap-2 text-left text-sm mb-4"><input id="age-check" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the Terms and Community Guidelines.</span></label>
 <div class="flex gap-3 justify-center">
 <button id="age-yes" class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-medium px-5 py-2 rounded-xl" disabled>Enter</button>
@@ -220,13 +221,13 @@ items-center justify-between text-sm text-slate-400">
 <div class="flex justify-between items-center"><h2 id="auth-title" class="text-xl font-bold">Sign up</h2><button type="button" data-close="auth-modal" class="text-slate-400 hover:text-white text-xl">×</button></div>
 <input id="auth-user" autocomplete="username" placeholder="Username" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
 <input id="auth-pass" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
-<input id="auth-email" type="email" autocomplete="email" placeholder="Email (optional, for password resets)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
-<label id="auth-adult-row" class="flex items-start gap-2 text-sm"><input id="auth-adult" type="checkbox" class="mt-1"> <span>I am 18 or older and agree to the <a href="/terms" class="underline">Terms</a>.</span></label>
+<input id="auth-email" type="email" autocomplete="email" placeholder="Email (needed for paid membership and password resets)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">
+<label id="auth-adult-row" class="flex items-start gap-2 text-sm"><input id="auth-adult" type="checkbox" class="mt-1"> <span>I agree to the <a href="/terms" class="underline">Terms</a> and <a href="/privacy" class="underline">Privacy Policy</a>.</span></label>
 <p id="auth-error" class="text-rose-400 text-sm hidden"></p>
 <button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
 <p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
 <p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
-<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or pay $10 one time for full site access (plus 50 tokens) until your monthly bill is due, then $1.99/month for site and shop maintenance.</p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Paid membership is $10 for your first 30 days (plus 50 tokens), then $1.99/month, charged automatically until you cancel.</p>
 </form>
 </div>
 <!-- Wallet modal -->
@@ -248,6 +249,7 @@ items-center justify-between text-sm text-slate-400">
 </div>
 <script src="/wallet.js"></script>
 <script src="/stripe-checkout.js"></script>
+<script src="/compliance-ui.js"></script>
 <script src="/account.js"></script>
 <script src="/challenges-ui.js"></script>
 <script src="/notify.js"></script>
@@ -354,11 +356,12 @@ items-center justify-between text-sm text-slate-400">
     if (business.length < 2) return err('Enter your business name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err('Enter a valid contact email.');
     if (!$('adv-agree').checked) return err('Please confirm your ad follows the ad rules.');
+    if (!$('adv-consent-box')?.checked) return err('Please tick the box to agree to the Terms and Refund Policy.');
     saveDraft();
     const btn = $('adv-submit'); btn.disabled = true; btn.textContent = 'Opening secure checkout…';
     try {
       const res = await fetch('/api/advertise/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ placement: sel.placement, package: sel.package, startDate: $('adv-start').value, headline, url, business, email, agree: true, image: imageData }) });
+        body: JSON.stringify({ placement: sel.placement, package: sel.package, startDate: $('adv-start').value, headline, url, business, email, agree: true, image: imageData, ...POC.consentBody() }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.url) throw new Error(d.error || 'Something went wrong. Please try again.');
       location.href = d.url;
@@ -367,6 +370,8 @@ items-center justify-between text-sm text-slate-400">
       if (/full/i.test(x.message)) { try { I = await (await fetch('/api/advertise/info', { cache: 'no-store' })).json(); summary(); } catch {} }
     }
   });
+  // Required consent checkbox (text from /api/config, stored server-side with the request).
+  (POC.paymentsPausedReady || Promise.resolve()).then(() => { if ($('adv-consent') && POC.consentBoxHtml) $('adv-consent').innerHTML = POC.consentBoxHtml('ad', 'adv-consent-box'); });
   load();
 })();
 </script>

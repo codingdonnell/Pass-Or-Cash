@@ -907,6 +907,82 @@ async function init() {
       email_sent_at TIMESTAMPTZ,
       emails INTEGER NOT NULL DEFAULT 0
     );
+    -- Compliance (2026-12-31): age screen, membership billing state, checkout consents, membership emails,
+    -- gift packs, strikes, appeals.
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS over18 BOOLEAN;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_year INTEGER;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_started_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_renews_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS membership_ends_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS canceled_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS lock_reason TEXT;
+    ALTER TABLE payments ADD COLUMN IF NOT EXISTS payment_ref TEXT;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open';
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS reviewed_by INTEGER;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+    -- Proof of consent at every paid button. Kept at least 3 years (California ARL); nothing in the app deletes rows.
+    CREATE TABLE IF NOT EXISTS checkout_consents (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER,
+      email TEXT,
+      product TEXT NOT NULL,
+      detail TEXT,
+      text_version TEXT NOT NULL,
+      consent_text TEXT NOT NULL,
+      ip TEXT,
+      user_agent TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    -- One row per membership email actually queued (unique per user/kind/ref makes every job idempotent).
+    CREATE TABLE IF NOT EXISTS membership_emails (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      ref TEXT NOT NULL,
+      sent BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (user_id, kind, ref)
+    );
+    CREATE TABLE IF NOT EXISTS token_gifts (
+      id SERIAL PRIMARY KEY,
+      session_id TEXT UNIQUE NOT NULL,
+      sender_id INTEGER NOT NULL,
+      recipient_id INTEGER NOT NULL,
+      tokens INTEGER NOT NULL,
+      amount_cents INTEGER NOT NULL DEFAULT 0,
+      payment_intent TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      reversed_at TIMESTAMPTZ,
+      reversed_tokens INTEGER NOT NULL DEFAULT 0,
+      reversed_reason TEXT
+    );
+    CREATE TABLE IF NOT EXISTS strikes (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      report_id INTEGER,
+      reason TEXT,
+      level INTEGER NOT NULL,
+      action TEXT NOT NULL,
+      issued_by INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      removed_at TIMESTAMPTZ,
+      removed_reason TEXT
+    );
+    CREATE TABLE IF NOT EXISTS appeals (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      strike_id INTEGER,
+      kind TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      decided_at TIMESTAMPTZ,
+      decided_by INTEGER,
+      note TEXT
+    );
   `);
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
@@ -968,7 +1044,9 @@ const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 async function signup(username, password, email, referredBy) {
   return (await signupFull(username, password, email, referredBy)).token;
 }
-async function signupFull(username, password, email, referredBy) {
+// age: { birthYear } from the signup date-of-birth screen (server.js checks 18+). Only the over-18 flag and the
+// birth year are stored, never the full date of birth.
+async function signupFull(username, password, email, referredBy, age = {}) {
   if (!USERNAME_RE.test(username || '')) throw new Error('Username must be 3-20 letters, numbers or _.');
   checkNewPassword(password);
   email = normalizeEmail(email);
@@ -976,8 +1054,8 @@ async function signupFull(username, password, email, referredBy) {
   try {
     await client.query('BEGIN');
     const r = await client.query(
-      'INSERT INTO users (username, password_hash, tokens, email, referred_by) VALUES ($1, $2, 0, $3, $4) RETURNING id',
-      [username, hashPassword(password), email, referredBy || null]
+      'INSERT INTO users (username, password_hash, tokens, email, referred_by, over18, birth_year) VALUES ($1, $2, 0, $3, $4, TRUE, $5) RETURNING id',
+      [username, hashPassword(password), email, referredBy || null, Number.isInteger(age.birthYear) ? age.birthYear : null]
     );
     const id = r.rows[0].id;
     await client.query('COMMIT');
@@ -1011,7 +1089,7 @@ async function logout(token) { if (token) await pool.query('DELETE FROM sessions
 async function userFromToken(token) {
   if (!enabled || !token) return null;
   const r = await pool.query(
-    `SELECT u.id, u.username, u.tokens, u.earned, u.reward_halves, u.is_banned, u.avatar, u.member_status, u.stripe_customer_id, u.email, u.private_account,
+    `SELECT u.id, u.username, u.tokens, u.earned, u.reward_halves, u.is_banned, u.avatar, u.member_status, u.stripe_customer_id, u.email, u.private_account, u.locked_until,
             (u.last_daily IS NULL OR u.last_daily < now() - interval '24 hours') AS daily_ready,
             u.last_daily + interval '24 hours' AS daily_next FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.created_at > now() - interval '30 days'`, [token]);

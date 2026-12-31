@@ -43,7 +43,7 @@ const lockedList = (u) => Object.keys(PAID_ONLY).filter((f) => locked(u, f));
 
 // The 403 body for a locked feature. The client shows "Upgrade to unlock" with the $10 join.
 function upgradeError(feature) {
-  return { error: `Upgrade to unlock: ${PAID_ONLY[feature] || 'this feature'}. Join for $10: full site access (plus 50 tokens) until your monthly bill is due, then $1.99/month for site and shop maintenance.`, upgradeRequired: true, feature };
+  return { error: `Upgrade to unlock: ${PAID_ONLY[feature] || 'this feature'}. Join for $10 today (your first 30 days, plus 50 tokens), then $1.99/month, charged automatically until you cancel.`, upgradeRequired: true, feature };
 }
 function joinError(what) {
   return { error: `Join to ${what} — it's free.`, joinRequired: true };

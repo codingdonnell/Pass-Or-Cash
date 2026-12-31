@@ -2,7 +2,7 @@ const tiers = require('../tiers');
 const crypto = require('crypto');
 // Shop payments with Stripe Connect, "separate charges and transfers" (owner rule 2026-12-30):
 //   1. Checkout charges the buyer on the PLATFORM account (transfer_group = the order reference). The money is held.
-//   2. The seller's share (item total + shipping − 5% fee, 15% for Adult) is transferred to their Express account only when
+//   2. The seller's share (item total + shipping − 5% fee) is transferred to their Express account only when
 //      they add a valid tracking number, the buyer taps "Received — release payment", or a trusted hand-off is agreed
 //      (owner-trusted seller AND the buyer tapped "I trust this seller"). source_transaction = the charge, so the transfer
 //      draws on that payment's funds even before they are available.
@@ -168,13 +168,12 @@ function mount(app, { db, requireUser, stripe, limited, isMember, notifyUser }) 
     if (!shop.payoutsReady(seller)) throw Object.assign(new Error("This seller can't take orders right now."), { status: 409 });
     const a = shop.computeAmounts(l.price_cents, qty, l.shipping_cents, l.category);
     const orderRef = shop.ORDER_REF();
-    const adult = l.category === shop.ADULT;
     const md = { kind: 'shop', orderRef, listingId: String(l.id), buyerId: String(req.user.id), sellerId: String(l.seller_id), quantity: String(qty),
       unitCents: String(a.unitCents), shippingCents: String(a.shippingCents), feeCents: String(a.feeCents), feeBps: String(a.feeBps), category: l.category };
     const session = await client.checkout.sessions.create({
       mode: 'payment',
       line_items: [{ quantity: qty, price_data: { currency: 'usd', unit_amount: l.price_cents, product_data: { name: l.title.slice(0, 120), metadata: { listingId: String(l.id) } } } }],
-      shipping_address_collection: { allowed_countries: adult || !l.ships_intl ? ['US'] : shop.INTL_COUNTRIES },
+      shipping_address_collection: { allowed_countries: !l.ships_intl ? ['US'] : shop.INTL_COUNTRIES },
       shipping_options: [{ shipping_rate_data: { type: 'fixed_amount', display_name: l.shipping_cents ? 'Shipping (sent by the seller)' : 'Free shipping', fixed_amount: { amount: l.shipping_cents, currency: 'usd' } } }],
       payment_intent_data: { transfer_group: orderRef, description: `Pass or Cash order ${orderRef}`, metadata: md },
       client_reference_id: String(req.user.id),

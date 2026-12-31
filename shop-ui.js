@@ -18,23 +18,8 @@ window.POC = window.POC || {};
   const avatar = (u, size = 'w-8 h-8 text-base') => (u.avatarUrl
     ? `<img src="${esc(u.avatarUrl)}" alt="" class="${size} rounded-full object-cover border border-dark-700">`
     : `<span class="${size} rounded-full bg-dark-700 grid place-items-center">${esc(u.avatar || '🙂')}</span>`);
-  const revealed = new Set(JSON.parse(sessionStorage.getItem('poc_adult_ok') || '[]'));
-  const reveal = (id) => { revealed.add(id); sessionStorage.setItem('poc_adult_ok', JSON.stringify([...revealed])); };
-  // Media with the "Adult" blur cover the viewer taps to reveal (per listing, remembered for this browser session).
-  function mediaBox(l, inner, cls = '') {
-    if (!l.adult) return `<div class="${cls}">${inner}</div>`;
-    const cov = !revealed.has(l.id);
-    return `<div class="adult-wrap ${cov ? 'covered' : ''} ${cls}" data-adult="${l.id}">${inner}
-      <button type="button" class="adult-cover" data-reveal="${l.id}" aria-label="Adult item, tap to reveal"><span><span class="block text-2xl">🔞</span>Adult<span class="block text-xs font-semibold opacity-80">Tap to reveal</span></span></button></div>`;
-  }
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-reveal]');
-    if (!b) return;
-    e.preventDefault(); e.stopPropagation();
-    const id = parseInt(b.dataset.reveal, 10);
-    reveal(id);
-    document.querySelectorAll(`[data-adult="${id}"]`).forEach((w) => w.classList.remove('covered'));
-  }, true);
+  // Listing media. (The Adult category and its blur cover were removed 2026-12-31.)
+  const mediaBox = (l, inner, cls = '') => `<div class="${cls}">${inner}</div>`;
 
   let cfg = null;
   async function loadConfig() { cfg = await api('GET', '/api/shop/config'); return cfg; }
@@ -74,9 +59,10 @@ window.POC = window.POC || {};
     if (!b || !adsCache) return;
     const p = adsCache.products.find((x) => x.id === b.dataset.boost);
     if (!p) return;
-    if (!confirm(`${p.name} for ${money(p.cents)}? Your ${p.kind === 'shop' ? 'shop shows in “Featured shops”' : 'item shows in the Sponsored row at the top of the Shop and on the View Board'}, labeled “Sponsored”, for ${p.days} days. Paid by card through Stripe; not refundable once it starts.`)) return;
+    const lines = [`${p.name}: ${money(p.cents)}, one-time payment by card.`, `Your ${p.kind === 'shop' ? 'shop shows in “Featured shops”' : 'item shows in the Sponsored row at the top of the Shop and on the View Board'}, labeled “Sponsored”, for ${p.days} days. Not refundable once it starts.`];
+    if (!(await POC.askConsent('boost', { title: `${p.name} – ${money(p.cents)}`, lines }))) return;
     b.disabled = true;
-    try { location.href = (await api('POST', '/api/ads/boost/checkout', { product: p.id, listingId: b.dataset.lid ? +b.dataset.lid : undefined })).url; }
+    try { location.href = (await api('POST', '/api/ads/boost/checkout', { product: p.id, listingId: b.dataset.lid ? +b.dataset.lid : undefined, ...POC.consentBody() })).url; }
     catch (err) { b.disabled = false; if (POC.handleGate?.(err.data)) return; toast(err.message, false); }
   });
   (() => {
@@ -116,7 +102,7 @@ window.POC = window.POC || {};
   // ---------------- Browse ----------------
   async function pageBrowse() {
     const q = new URLSearchParams(location.search);
-    const state = { q: q.get('q') || '', category: q.get('category') || '', sort: q.get('sort') || 'newest', adult: localStorage.getItem('poc_shop_adult') === '1', page: 0 };
+    const state = { q: q.get('q') || '', category: q.get('category') || '', sort: q.get('sort') || 'newest', page: 0 };
     root().innerHTML = `
       ${cfg.explainer ? `<div id="shop-explainer" class="relative mb-5 rounded-2xl overflow-hidden border border-dark-700 bg-black max-w-3xl">
         <video id="shop-explainer-video" src="/shop-explainer.mp4" ${cfg.explainerPoster ? 'poster="/shop-explainer-poster.jpg"' : ''} autoplay muted loop playsinline preload="metadata" class="w-full max-h-[60vh] object-contain" aria-label="How the Shop works"></video>
@@ -130,7 +116,6 @@ window.POC = window.POC || {};
         <select id="sh-sort" aria-label="Sort" class="bg-dark-900 border border-dark-700 rounded-lg px-2 py-2 text-sm">
           ${[['newest', 'Newest'], ['price_low', 'Price: low'], ['price_high', 'Price: high'], ['popular', 'Most viewed']].map(([v, t]) => `<option value="${v}" ${state.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></form>
       <div id="sh-cats" class="flex gap-2 scroll-x mb-3"></div>
-      <label class="inline-flex items-center gap-2 text-sm text-slate-300 mb-4"><input id="sh-adult" type="checkbox" ${state.adult ? 'checked' : ''}> Show Adult items (18+, blurred until you tap)</label>
       <section id="sh-featured" class="hidden mb-4"></section>
       <section id="sh-sponsored" class="hidden mb-5"></section>
       <div id="sh-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"></div>
@@ -146,7 +131,6 @@ window.POC = window.POC || {};
     drawCats();
     async function load(append) {
       const p = new URLSearchParams({ q: state.q, category: state.category, sort: state.sort, page: String(state.page) });
-      if (state.adult) p.set('adult', '1');
       const r = await api('GET', '/api/shop/listings?' + p);
       const g = $('sh-grid');
       const html = r.listings.map(card).join('');
@@ -160,7 +144,6 @@ window.POC = window.POC || {};
       const fs = $('sh-featured'), sp = $('sh-sponsored');
       if (state.q || state.page) { fs.classList.add('hidden'); sp.classList.add('hidden'); return; }
       const p = new URLSearchParams({ category: state.category });
-      if (state.adult) p.set('adult', '1');
       const d = await api('GET', '/api/shop/sponsored?' + p);
       fs.innerHTML = d.shops.length ? `<div class="flex items-center gap-2 mb-2"><h2 class="font-bold">Featured shops</h2><span class="badge-soft">Sponsored</span></div>
         <div class="flex gap-2 scroll-x pb-1">${d.shops.map((x) => `<a href="/shop/${encodeURIComponent(x.username)}" data-featured-shop="${esc(x.username)}" class="shrink-0 flex items-center gap-2 rounded-2xl bg-dark-800 border border-amber-200/40 px-3 py-2 hover:border-amber-200/80 max-w-[15rem]">
@@ -173,7 +156,6 @@ window.POC = window.POC || {};
     $('sh-cats').onclick = (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; state.category = b.dataset.cat; state.page = 0; drawCats(); load(); };
     $('sh-search').onsubmit = (e) => { e.preventDefault(); state.q = $('sh-q').value.trim(); state.page = 0; load(); };
     $('sh-sort').onchange = () => { state.sort = $('sh-sort').value; state.page = 0; load(); };
-    $('sh-adult').onchange = () => { state.adult = $('sh-adult').checked; localStorage.setItem('poc_shop_adult', state.adult ? '1' : '0'); state.page = 0; load(); };
     $('sh-more').onclick = () => { state.page += 1; load(true); };
     await load();
   }
@@ -196,7 +178,7 @@ window.POC = window.POC || {};
           ${l.video ? mediaBox(l, `<video src="${esc(l.video.url)}" controls playsinline muted preload="metadata" class="w-full rounded-2xl bg-black max-h-[60vh]"></video>`, 'rounded-2xl') : ''}
         </div>
         <div class="space-y-4 min-w-0">
-          <div><div class="flex flex-wrap gap-1 mb-2">${l.topItem ? '<span class="badge-top">🏆 Top Seller</span>' : ''}${l.adult ? '<span class="badge-soft">🔞 Adult · 18+</span>' : ''}<span class="badge-soft">${esc(l.category)}</span><span class="badge-soft">${esc(l.condition)}</span></div>
+          <div><div class="flex flex-wrap gap-1 mb-2">${l.topItem ? '<span class="badge-top">🏆 Top Seller</span>' : ''}<span class="badge-soft">${esc(l.category)}</span><span class="badge-soft">${esc(l.condition)}</span></div>
             <h1 id="it-title" class="text-2xl sm:text-3xl font-extrabold leading-tight"></h1>
             <p class="text-3xl font-extrabold text-amber-200 mt-2">${money(l.priceCents)}</p>
             <p class="text-sm text-slate-300">${l.shippingCents ? money(l.shippingCents) + ' shipping' : 'Free shipping'} · ${l.shipsIntl ? 'Ships to the US and select countries' : 'Ships within the US'} · ${l.soldOut ? '<b class="text-rose-300">Sold out</b>' : `${l.quantity} available`}</p></div>
@@ -209,7 +191,7 @@ window.POC = window.POC || {};
                 <select id="it-qty" class="bg-dark-900 border border-dark-700 rounded-lg px-2 py-1.5">${Array.from({ length: Math.max(1, Math.min(l.quantity, cfg.buyQtyMax)) }, (_, i) => `<option>${i + 1}</option>`).join('')}</select>
                 <span id="it-total" class="ml-auto text-sm text-slate-300"></span></div>
               <button id="it-buy" class="match-btn w-full py-3 rounded-xl font-extrabold text-lg disabled:opacity-40" ${r.canBuy && !paused ? '' : 'disabled'}>${l.soldOut ? 'Sold out' : paused ? 'Checkout paused' : 'Buy now'}</button>
-              ${paused ? POC.pausedBanner(true) : `<p id="it-buy-note" class="text-xs text-slate-400">${!cfg.stripeEnabled ? 'Payments are coming soon.' : !r.loggedIn ? 'Log in to buy.' : 'Secure checkout by Stripe. You enter your shipping address at checkout. The seller is paid only after they ship with tracking (or you confirm you got it). Not shipped in ' + cfg.cancelAfterDays + ' days? Cancel for a full refund.'}</p>`}
+              ${paused ? POC.pausedBanner(true) : `<p id="it-buy-note" class="text-xs text-slate-400">${!cfg.stripeEnabled ? 'Payments are coming soon.' : !r.loggedIn ? 'Log in to buy.' : 'Secure checkout through our payment processor. You enter your shipping address at checkout. The seller is paid only after they ship with tracking (or you confirm you got it). Not shipped in ' + cfg.cancelAfterDays + ' days? Cancel for a full refund.'}</p>`}
             </div>`}
           <a href="/shop/${encodeURIComponent(l.seller.username)}" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-dark-700 p-3 hover:border-amber-200/60">${avatar(l.seller, 'w-11 h-11 text-xl')}
             <div class="min-w-0"><p class="font-bold truncate">$${esc(l.seller.username)}</p><div class="flex flex-wrap gap-1 mt-0.5">${(l.badges || []).map((b) => `<span class="badge-soft">${esc(b.label)}</span>`).join('')}</div></div><span class="ml-auto text-sm text-slate-400">Visit shop ›</span></a>
@@ -332,18 +314,15 @@ window.POC = window.POC || {};
 
   // ---------------- Board ----------------
   async function pageBoard() {
-    const adult = localStorage.getItem('poc_board_adult') === '1';
-    const b = await api('GET', '/api/shop/board' + (adult ? '?adult=1' : ''));
+    const b = await api('GET', '/api/shop/board');
     root().innerHTML = `<h1 class="text-3xl font-extrabold tracking-tight mb-1">🏆 View Board</h1>
       <p class="text-slate-400 text-sm mb-4">Top items and most-viewed shops over the last ${b.days} days. Every Monday the #1 item's seller and the #1 most-viewed seller each win ${b.awardTokens} reward tokens.</p>
       ${subnav('/shop/board')}
-      <label class="inline-flex items-center gap-2 text-sm text-slate-300 mb-4"><input id="bd-adult" type="checkbox" ${adult ? 'checked' : ''}> Include Adult items</label>
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section class="lg:col-span-2 min-w-0"><h2 class="text-xl font-bold mb-3">Top items (by purchases)</h2><ol id="bd-items" class="space-y-2"></ol></section>
         <section class="min-w-0"><h2 class="text-xl font-bold mb-3">Most-viewed shops</h2><ol id="bd-sellers" class="space-y-2"></ol>
           <h2 class="text-lg font-bold mt-6 mb-2">Recent winners</h2><ul id="bd-awards" class="space-y-1 text-sm text-slate-300"></ul></section>
       </div>`;
-    $('bd-adult').onchange = () => { localStorage.setItem('poc_board_adult', $('bd-adult').checked ? '1' : '0'); pageBoard(); };
     const spon = (b.sponsored || []).map((l) => `<li><a href="/shop/item/${l.id}" data-sponsored="1" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-amber-200/50 p-2 hover:border-amber-200/80">
       <span class="sponsored-tag shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-black/60 text-amber-100">Sponsored</span>
       ${mediaBox(l, photoOf(l) ? `<img src="${esc(photoOf(l))}" alt="" class="w-full h-full object-cover">` : '📦', 'w-14 h-14 rounded-lg overflow-hidden bg-dark-900 shrink-0')}
@@ -482,7 +461,7 @@ window.POC = window.POC || {};
       $('s-upgrade')?.addEventListener('click', () => POC.showUpgrade?.('sell'));
     }
     else if (!s.ready) {
-      st.innerHTML = notice(`<p class="font-semibold mb-1">Get paid for what you sell</p><p class="text-slate-300 mb-3">Set up payouts with Stripe (our payment partner). It takes a few minutes: your name, date of birth, last 4 of SSN and a bank account. ${s.connected ? 'You started already. Finish where you left off.' : ''}</p>
+      st.innerHTML = notice(`<p class="font-semibold mb-1">Get paid for what you sell</p><p class="text-slate-300 mb-3">Set up payouts with our payment provider. It takes a few minutes: your name, date of birth, last 4 of SSN and a bank account. ${s.connected ? 'You started already. Finish where you left off.' : ''}</p>
         <button id="s-onboard" class="match-btn px-5 py-2 rounded-lg font-bold">${s.connected ? 'Continue seller setup' : 'Start selling'}</button>`);
       $('s-onboard').onclick = async () => {
         $('s-onboard').disabled = true;
@@ -491,7 +470,7 @@ window.POC = window.POC || {};
       };
     } else {
       st.innerHTML = `<div class="flex flex-wrap items-center gap-2 mb-4 text-sm"><span class="badge-soft">✅ Payouts set up</span>${s.trusted ? '<span class="badge-soft">Trusted seller ✓</span>' : ''}
-        <button id="s-dash" class="underline text-slate-300">Payouts & bank (Stripe)</button><a class="underline text-slate-300" href="/shop/${encodeURIComponent(cfg.username)}">View my shop</a></div>`;
+        <button id="s-dash" class="underline text-slate-300">Payouts & bank</button><a class="underline text-slate-300" href="/shop/${encodeURIComponent(cfg.username)}">View my shop</a></div>`;
       $('s-dash').onclick = async () => { try { location.href = (await api('POST', '/api/shop/seller/dashboard', {})).url; } catch (e) { toast(e.message, false); } };
     }
     if (s.warned && !s.suspended) st.insertAdjacentHTML('beforeend', notice('⚠ The Pass or Cash team sent your shop a warning. Please review the marketplace rules in the <a class="underline" href="/terms#marketplace">Terms</a>.', 'warn'));
@@ -506,7 +485,7 @@ window.POC = window.POC || {};
   function prohibitedHtml() {
     return `<details class="rounded-xl border border-rose-300/30 bg-rose-950/20 p-3 text-sm"><summary class="cursor-pointer font-semibold text-rose-200">Prohibited items (read before listing)</summary>
       <ul class="list-disc ml-5 mt-2 space-y-0.5 text-slate-300">${cfg.prohibited.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-      <p class="mt-2 text-slate-400">Adult category: adult toys, novelties and lingerie are allowed (18+, US shipping only; fees are on the <a href="/#pricing" class="underline">Pricing</a> fine print). Photos must not be sexually explicit. No adult media or services of any kind.</p></details>`;
+      <p class="mt-2 text-slate-400">No adult products, media or services of any kind. Seller fee: ${cfg.feePercent}% of the item price (see <a href="/#pricing" class="underline">Pricing</a>).</p></details>`;
   }
   async function listingsTab(canSell, editId) {
     const box = $('sell-tab');
@@ -583,11 +562,10 @@ window.POC = window.POC || {};
     if (f.proposedCategory) { $('lf-cat').value = '__new'; $('lf-newcat').value = f.proposedCategory; }
     const toCents = (v) => Math.round(parseFloat(String(v).replace(/[^0-9.]/g, '')) * 100);
     const fee = () => {
-      const p = toCents($('lf-price').value), sh = toCents($('lf-ship').value) || 0, adult = $('lf-cat').value === 'Adult';
+      const p = toCents($('lf-price').value), sh = toCents($('lf-ship').value) || 0;
       $('lf-newcat-row').classList.toggle('hidden', $('lf-cat').value !== '__new');
-      $('lf-intl-row').classList.toggle('opacity-40', adult); $('lf-intl').disabled = adult; if (adult) $('lf-intl').checked = false;
-      if (!(p > 0)) { $('lf-fee').textContent = `Fee: ${cfg.feePercent}% of the item price (${cfg.adultFeePercent}% for Adult). Shipping is yours.`; return; }
-      const pct = adult ? cfg.adultFeePercent : cfg.feePercent, feeC = Math.round(p * pct / 100);
+      if (!(p > 0)) { $('lf-fee').textContent = `Fee: ${cfg.feePercent}% of the item price. Shipping is yours.`; return; }
+      const pct = cfg.feePercent, feeC = Math.round(p * pct / 100);
       $('lf-fee').textContent = `Per item sold: ${money(p)} + ${money(sh)} shipping − ${pct}% fee ${money(feeC)} = you get ${money(p + sh - feeC)}, paid when you add tracking.`;
     };
     ['lf-price', 'lf-ship', 'lf-cat'].forEach((i) => $(i).addEventListener('input', fee)); $('lf-cat').addEventListener('change', fee); fee();

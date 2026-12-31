@@ -58,7 +58,7 @@ function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, 
     noStore(res);
     res.json({
       categories: await shop.allCategories(), conditions: shop.CONDITIONS, prohibited: shop.PROHIBITED, carriers: shop.CARRIERS,
-      feePercent: shop.FEE_BPS / 100, adultFeePercent: shop.ADULT_FEE_BPS / 100, priceMinCents: shop.PRICE_MIN, priceMaxCents: shop.PRICE_MAX, shipMaxCents: shop.SHIP_MAX,
+      feePercent: shop.FEE_BPS / 100, priceMinCents: shop.PRICE_MIN, priceMaxCents: shop.PRICE_MAX, shipMaxCents: shop.SHIP_MAX,
       maxPhotos: shop.MAX_PHOTOS, maxTags: shop.MAX_TAGS, titleMax: shop.TITLE_MAX, descMax: shop.DESC_MAX, listingsPerDay: shop.LISTINGS_PER_DAY,
       cancelAfterDays: shop.CANCEL_AFTER_DAYS, buyQtyMax: shop.BUY_QTY_MAX, sellerReportReasons: shop.SELLER_REPORT_REASONS, reportDetailsMax: shop.SELLER_REPORT_DETAILS_MAX,
       stripeEnabled: stripePay.enabled, sellingOpen: stripePay.sellingOpen(), membersOnly: stripePay.enabled,
@@ -71,7 +71,7 @@ function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, 
 
   // ---------- Browse + item ----------
   app.get('/api/shop/listings', needDb, wrap(async (req, res) => {
-    res.json(await shop.browse({ q: req.query.q, category: req.query.category, sort: req.query.sort, adult: req.query.adult === '1', page: req.query.page }));
+    res.json(await shop.browse({ q: req.query.q, category: req.query.category, sort: req.query.sort, page: req.query.page }));
   }));
   app.get('/api/shop/listings/:id(\\d+)', needDb, wrap(async (req, res) => {
     const me = await viewer(req);
@@ -166,8 +166,7 @@ function mount(app, { db, requireUser, requireAdmin, viewer, limited, isMember, 
 
   // ---------- Board ----------
   app.get('/api/shop/board', needDb, wrap(async (req, res) => {
-    const adult = req.query.adult === '1';
-    res.json({ ...(await shop.board({ adult })), sponsored: await require('./ads').boardSponsored({ adult }) });
+    res.json({ ...(await shop.board()), sponsored: await require('./ads').boardSponsored() });
   }));
 
   // ---------- Orders ----------

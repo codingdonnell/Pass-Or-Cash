@@ -130,11 +130,13 @@ function validateRequest(input) {
 }
 
 // ---------- Checkout ----------
-async function createCheckout(input, { client, PUBLIC_URL }, { userId = null } = {}) {
+async function createCheckout(input, { client, PUBLIC_URL }, { userId = null, beforeSession = null } = {}) {
   const v = validateRequest(input || {});
   const img = decodeImage(input.image);
   const full = await fullDays(v.placement, v.startDay, v.endDay);
   if (full.length) throw fail(`${ads.SPONSOR_PLACEMENTS[v.placement]} is full on ${full.slice(0, 5).map(prettyDay).join(', ')}${full.length > 5 ? '…' : ''}. Pick another start date or placement.`, 409);
+  // Required checkbox (consent.js), checked after validation and recorded before any payment session exists.
+  if (beforeSession) await beforeSession(v);
   // Unpaid requests older than 2 days can't be paid any more (the Checkout Session expired): drop them and their images.
   await pool().query("DELETE FROM ad_requests WHERE status = 'awaiting_payment' AND created_at < $1", [new Date(now().getTime() - 2 * DAY_MS)]);
   const token = crypto.randomBytes(24).toString('base64url');
@@ -376,7 +378,7 @@ function mount(app, { db: database, requireAdmin, viewer, limited, stripePay, cl
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       if (!e.status) console.error('advertise error:', req.method, req.path, e.type || '', e.message);
-      res.status(e.status || 502).json({ error: e.status ? e.message : 'Something went wrong. Please try again.' });
+      res.status(e.status || 502).json({ error: e.status ? e.message : 'Something went wrong. Please try again.', ...(e.status && e.extra ? e.extra : {}) });
     }
   };
   const noStore = (res) => res.setHeader('Cache-Control', 'private, no-store');
@@ -396,7 +398,8 @@ function mount(app, { db: database, requireAdmin, viewer, limited, stripePay, cl
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (email && limited('adv-email:' + email, PER_EMAIL_PER_HOUR, 60 * 60 * 1000)) throw fail('Too many ad submissions for this email. Try again in an hour.', 429);
     const user = await viewer(req);
-    const r = await createCheckout(req.body || {}, cfg(), { userId: user ? user.id : null });
+    const r = await createCheckout(req.body || {}, cfg(), { userId: user ? user.id : null,
+      beforeSession: (v) => require('./consent').requireConsent(req, 'ad', { userId: user ? user.id : null, email: v.email, detail: `${v.placement} ${v.pkgId}` }) });
     res.json({ url: r.url });
   }));
   app.get('/api/advertise/status/:token', needDb, wrap(async (req, res) => {

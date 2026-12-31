@@ -88,7 +88,7 @@ window.POC = window.POC || {};
         <p class="text-sm text-slate-400">Fans pay a monthly price in tokens to see your Subscribers-only posts, reels and stories. You get ${100 - st.feePercent}% (${st.feePercent}% platform fee) as in-app tokens.</p></div>
         <span class="text-xs font-bold px-3 py-1 rounded-full ${st.on ? 'bg-emerald-500/20 text-emerald-200' : 'bg-dark-700 text-slate-300'}">${st.on ? 'On' : 'Off'}</span></div>
       <div class="w3-tiles !grid-cols-2 mt-3"><div class="w3-tile"><span>Subscribers</span><b data-subn>${st.subscribers}</b></div><div class="w3-tile"><span>This month</span><b>${fmt(st.monthlyEarnings)}</b><small>${fmt(st.monthlyEarnedCash)} from regular tokens</small></div></div>
-      ${locked ? `<p class="mt-3 text-sm text-amber-200">Offering subscriptions is for paid members. <button type="button" id="sb-up" class="underline">Upgrade for $10</button>. Anyone who has joined can subscribe to others.</p>` : `
+      ${locked ? `<p class="mt-3 text-sm text-amber-200">Offering subscriptions is for paid members. <button type="button" id="sb-up" class="underline">Upgrade – $10 today, then $1.99/mo</button>. Anyone who has joined can subscribe to others.</p>` : `
       <form id="sb-form" class="mt-3 grid gap-2">
         <label class="text-sm font-semibold">Monthly price <span class="text-slate-400 font-normal">(${st.min}-${st.max} tokens)</span>
           <input id="sb-price" type="number" min="${st.min}" max="${st.max}" step="1" required value="${st.price || 100}" class="mt-1 w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2"></label>

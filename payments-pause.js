@@ -12,7 +12,7 @@ const KEY = 'payments_paused';
 const MESSAGE = 'Card payments are briefly paused while we finish a routine payment-provider review. You can still join free and use the app; paid memberships and token packs will be back soon.';
 // Every route that starts a card payment (Stripe Checkout).
 const PAID_PATHS = new Set([
-  '/api/checkout/join', '/api/checkout/tokens', '/api/checkout/reinstate',
+  '/api/checkout/join', '/api/checkout/tokens', '/api/checkout/reinstate', '/api/checkout/gift',
   '/api/shop/checkout', '/api/ads/boost/checkout', '/api/advertise/checkout'
 ]);
 const CACHE_MS = 5000;

@@ -6,6 +6,8 @@ const referrals = require('../referrals');
 const shopPay = require('./shop');
 const ads = require('../ads');
 const advertise = require('../advertise');
+const membership = require('../membership');
+const gifts = require('../gifts');
 
 // Tell the referrer their friend joined (only when they actually got the bonus).
 function notifyReferral(ref, notifyUser) {
@@ -27,6 +29,9 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
   if (adResult !== null) return adResult;
   const shopResult = await shopPay.handleEvent(event, { stripe, notifyUser });
   if (shopResult !== null) return shopResult;
+  // Gift packs (metadata.kind 'gift'; refunds and chargebacks of a gift take the gifted tokens back).
+  const giftResult = await gifts.handleEvent(event, { stripe, notifyUser });
+  if (giftResult !== null) return giftResult;
   switch (event.type) {
     case 'checkout.session.completed': {
       const paid = obj.payment_status === 'paid' || (obj.mode === 'subscription' && obj.status === 'complete');
@@ -43,27 +48,38 @@ async function handleEvent(event, { db, notifyUser, stripe }) {
       } else return 'ignored: unknown kind';
       const idOf = (v) => (v && typeof v === 'object' ? v.id : v) || null;
       const r = await store.recordPayment({ sessionId: obj.id, userId, kind, amountCents: obj.amount_total || 0, tokens,
-        customerId: idOf(obj.customer), subscriptionId: idOf(obj.subscription) });
+        customerId: idOf(obj.customer), subscriptionId: idOf(obj.subscription), paymentRef: idOf(obj.payment_intent) || idOf(obj.invoice) });
       if (r.credited) notifyUser?.(userId, { type: 'tokens-received' });
       if (r.credited && kind === 'reinstate') {
         console.log(JSON.stringify({ event: 'reinstate', userId, ...r.reinstate }));
         if (!r.reinstate?.reinstated) console.error(JSON.stringify({ event: 'reinstate-not-applied-refund-by-hand', userId, session: obj.id, reason: r.reinstate?.reason }));
         if (r.reinstate?.reinstated) {
-          db.pool.query('SELECT username, email FROM users WHERE id = $1', [userId])
-            .then(({ rows }) => (rows[0]?.email && mailer.enabled && mailer.sendWelcomeBack ? mailer.sendWelcomeBack(rows[0].email, rows[0].username) : null))
-            .catch((e) => console.error('welcome-back email failed:', e.message));
+          // Confirmation with the membership terms (renewal date, $1.99/month, cancel link). Never fails the webhook.
+          await membership.onMembershipPaid(userId, { kind: 'reinstate', ref: obj.id, amountCents: obj.amount_total || 0 })
+            .catch((e) => console.error('reinstate confirmation failed:', e.message));
         }
       }
       if (r.credited && r.referral) notifyReferral(r.referral, notifyUser);
       if (r.credited && kind === 'join') {
-        // Welcome email for every new member; never blocks or fails the webhook.
+        // Welcome + confirmation of the membership terms (price, renewal date, cancel link); never fails the webhook.
         const referralTokens = r.referral ? referrals.REFERRAL_BONUS : 0;
-        db.pool.query('SELECT username, email FROM users WHERE id = $1', [userId])
-          .then(({ rows }) => rows[0]?.email ? mailer.sendWelcome(rows[0].email, rows[0].username, { referralTokens }) : null)
-          .then((m) => console.log(JSON.stringify({ event: 'welcome-email', userId, sent: !!m?.sent })))
-          .catch((e) => console.error('welcome email failed:', e.message));
+        await membership.onMembershipPaid(userId, { kind: 'join', ref: obj.id, amountCents: obj.amount_total || 0, referralTokens })
+          .catch((e) => console.error('membership confirmation failed:', e.message));
+      }
+      if (r.credited && kind === 'tokens') {
+        membership.sendPurchaseReceipt(userId, { ref: obj.id, amountCents: obj.amount_total || 0, description: `${tokens} Pass or Cash tokens` })
+          .catch((e) => console.error('token receipt failed:', e.message));
       }
       return r.credited ? (kind === 'reinstate' && !r.reinstate?.reinstated ? `reinstate not applied: ${r.reinstate?.reason}` : `credited ${kind}`) : 'duplicate';
+    }
+    // Every recurring $1.99 charge: record it, move the next charge date, email the receipt (with the cancel link).
+    case 'invoice.paid':
+    case 'invoice.payment_succeeded': {
+      if (obj.billing_reason === 'subscription_create') return 'ignored: first invoice (confirmation sent at checkout)';
+      const idOf = (v) => (v && typeof v === 'object' ? v.id : v) || null;
+      const line = obj.lines?.data?.[0];
+      return membership.onRenewalPaid({ invoiceId: obj.id, subscriptionId: idOf(obj.subscription), customerId: idOf(obj.customer),
+        amountCents: obj.amount_paid || 0, periodEnd: line?.period?.end ? line.period.end * 1000 : null });
     }
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted': {

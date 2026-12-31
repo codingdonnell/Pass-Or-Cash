@@ -63,8 +63,19 @@ window.POC = window.POC || {};
   const hide = (id) => $(id).classList.add('hidden');
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => hide(b.dataset.close)));
 
+  // Date-of-birth screen (compliance 2026-12-31): added to every page's sign-up form here. Neutral: no hint of the cut-off.
+  function dobRow() {
+    let row = $('auth-dob-row');
+    if (!row && $('auth-adult-row')) {
+      row = document.createElement('div'); row.id = 'auth-dob-row'; row.className = 'space-y-1 text-left';
+      row.innerHTML = '<label for="auth-dob" class="block text-sm text-slate-300">Date of birth</label><input id="auth-dob" type="date" autocomplete="bday" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2">';
+      $('auth-adult-row').insertAdjacentElement('beforebegin', row);
+    }
+    return row;
+  }
   function setMode(m) {
     mode = m;
+    dobRow()?.classList.toggle('hidden', m !== 'signup');
     $('auth-title').textContent = m === 'signup' ? 'Sign up' : 'Log in';
     $('auth-submit').textContent = m === 'signup' ? 'Create account' : 'Log in';
     $('auth-switch').textContent = m === 'signup' ? 'Have an account? Log in' : 'New here? Sign up';
@@ -129,7 +140,7 @@ window.POC = window.POC || {};
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 10 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', live_tip: 'Live tip', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund', fan_sub: 'Fan subscription', account_deleted: 'Forfeited (account deleted)' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', live_tip: 'Live tip', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund', fan_sub: 'Fan subscription', account_deleted: 'Forfeited (account deleted)', gift_received: 'Gift pack from a friend', gift_reversed: 'Gift pack refunded (removed)' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.kind === 'referral_bonus' ? (h.ref ? `· $${h.ref} joined` : '')
@@ -279,7 +290,7 @@ window.POC = window.POC || {};
       const password = $('auth-pass').value, email = ($('auth-email')?.value || '').trim();
       const lr = await api(mode === 'signup' ? '/api/signup' : '/api/login', {
         username: $('auth-user').value, password, adult: $('auth-adult').checked,
-        ...(mode === 'signup' ? { email, referrer: ($('auth-ref')?.value || '').trim() } : {})
+        ...(mode === 'signup' ? { email, dob: $('auth-dob')?.value || '', referrer: ($('auth-ref')?.value || '').trim() } : {})
       });
       // Wave 3: two-factor login. The password was right; ask for the code before there's a session.
       if (lr && lr.twoFactor) { hide('auth-modal'); $('auth-pass').value = ''; await POC.twoFactorStep(lr); return; }
@@ -293,6 +304,8 @@ window.POC = window.POC || {};
     } catch (err) {
       const el = $('auth-error');
       el.textContent = err.message; show('auth-error');
+      // Under-18 date of birth: no retry from this browser.
+      if (err.data?.underage) { try { localStorage.removeItem('poc_age_ok'); } catch {} $('auth-submit').disabled = true; }
       // Banned account (right password): offer the $40 reinstatement checkout unless the ban is permanent.
       if (err.data?.banned && !err.data.permanent) {
         if (err.data.reinstateToken) {
@@ -302,18 +315,28 @@ window.POC = window.POC || {};
           b.textContent = `Reinstate my account for $${err.data.reinstateUsd}`;
           const note = document.createElement('span');
           note.className = 'block mt-1 text-xs text-slate-400';
-          note.textContent = 'Includes your first month, then $1.99/month. You start from 0 tokens; old balances are forfeited.';
+          note.textContent = 'One-time $40, including your first 30 days of membership, then $1.99/month until you cancel. You start from 0 tokens; old balances are forfeited.';
+          // Required checkbox (consent.js) next to the button; the button stays off until it's ticked.
+          const box = document.createElement('div'); box.className = 'mt-2 space-y-1';
+          box.innerHTML = (POC.consentBoxHtml ? POC.consentBoxHtml('reinstate', 'reinstate-agree') : '') + '<input id="reinstate-email" type="email" autocomplete="email" placeholder="Email for receipts and reminders (if you have none on file)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-white">';
+          b.disabled = true; b.classList.add('opacity-60');
           if (POC.isPaymentsPaused?.()) { b.disabled = true; b.classList.add('opacity-60', 'cursor-not-allowed'); note.textContent = POC.pausedMessage?.() || 'Card payments are briefly paused. Reinstatement will be back soon.'; }
           b.addEventListener('click', async () => {
+            if (!$('reinstate-agree')?.checked) { note.textContent = 'Tick the box to agree to the one-time fee and the renewal terms first.'; return; }
             b.disabled = true; b.textContent = 'Opening checkout...';
-            try { const r = await api('/api/checkout/reinstate', { token: err.data.reinstateToken }); location.href = r.url; }
+            try { const r = await api('/api/checkout/reinstate', { token: err.data.reinstateToken, email: ($('reinstate-email')?.value || '').trim() || undefined, ...(POC.consentBody ? POC.consentBody() : { consent: true }) }); location.href = r.url; }
             catch (e2) { b.disabled = false; b.textContent = `Reinstate my account for $${err.data.reinstateUsd}`; note.textContent = e2.message; }
           });
+          if (!POC.isPaymentsPaused?.()) el.appendChild(box);
           el.appendChild(b); el.appendChild(note);
+          const agree = $('reinstate-agree');
+          if (agree && !POC.isPaymentsPaused?.()) agree.addEventListener('change', () => { b.disabled = !agree.checked; b.classList.toggle('opacity-60', !agree.checked); });
         } else if (!err.data.paymentsOpen) {
           el.textContent = err.message + ' Reinstatement opens when payments do; contact us in the meantime.';
         }
       }
+      // Banned account: a free appeal is always offered (strikes.js), whatever the ban and whether payments are on.
+      if (err.data?.banned && err.data.appealToken && POC.appealBan) POC.appealBan(el, err.data.appealToken);
     }
   });
   // Sending tokens to other players was removed 2026-12-31: tokens are only for site purchases.

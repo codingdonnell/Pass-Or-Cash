@@ -54,10 +54,10 @@
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="#payments-pause">Card payments</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="#payments-pause">Card payments</a> · <a href="#strikes">Reports &amp; strikes</a> · <a href="/">Home</a></p>
   <div id="payments-pause" class="card">
     <h2>⏸ Card payments</h2>
-    <p class="muted">Pause every card checkout (the $10 join, upgrades, token packs, reinstatement, Shop “Buy now”, boosts and self-serve ads) while Stripe reviews the account. Players see a friendly banner; free join, existing members, daily challenges and token features keep working. Existing $1.99 renewals and webhooks are not touched. Takes effect within a few seconds, no deploy.</p>
+    <p class="muted">Pause every card checkout (the $10 join, upgrades, token packs, reinstatement, Shop “Buy now”, boosts and self-serve ads) while the payment provider reviews the account. Players see a friendly banner; free join, existing members, daily challenges and token features keep working. Existing $1.99 renewals and webhooks are not touched. Takes effect within a few seconds, no deploy.</p>
     <label class="row" style="justify-content:space-between;margin-top:14px">
       <span><b id="pp-state">Loading…</b><br><span id="pp-source" class="muted"></span></span>
       <span class="switch"><input id="pp-toggle" type="checkbox" role="switch" aria-label="Card payments paused" disabled><span class="slider"></span></span>
@@ -86,6 +86,12 @@
     <div id="links-reports" class="status muted"></div>
     <p id="links-msg" class="status"></p>
   </div>
+
+  <h1 id="strikes" style="margin-top:40px">Reports, strikes &amp; appeals</h1>
+  <p class="muted">Free strike system (no fees). A strike is issued only when you <b>uphold</b> a report here. 1st strike: warning (bell + email). 2nd within 90 days: 7-day lock (log in, read rules, appeal, Shop orders only). 3rd within 90 days: ban (reinstatable for $40; appeals free). Strikes expire after 90 days. Upholding an appeal removes the strike, lifts the lock/ban and refunds a reinstatement fee for an overturned ban (while payments are paused the refund is noted as owed). Automatic safety steps after reports (disconnect, rematch block, room removal, stream end) are unchanged and aren't strikes.</p>
+  <div class="card"><h2>Open reports</h2><div id="rp-list" class="status">Loading…</div></div>
+  <div class="card"><h2>Open appeals</h2><div id="ap-list" class="status">Loading…</div></div>
+  <p id="rp-msg" class="status"></p>
 
   <h1 id="shop" style="margin-top:40px">Shop</h1>
   <p class="muted">Approve new categories, review reported listings and sellers. Trusted sellers can hand off orders without tracking when the buyer also trusts them. Suspending selling hides all their listings, blocks new ones and holds their payouts.</p>
@@ -402,6 +408,38 @@
   });
   resetForm();
   loadAds().then(loadRequests);
+  // ---------- Reports → strikes, appeals (strikes.js) ----------
+  const rpMsg = (t, ok) => { $('rp-msg').textContent = t; $('rp-msg').className = 'status ' + (ok ? 'ok' : 'err'); };
+  async function loadStrikes() {
+    try {
+      const { reports } = await api('GET', '/api/admin/reports');
+      $('rp-list').innerHTML = reports.map((r) => `<div class="item" data-rp="${r.id}"><b>$${esc(r.reported || '?')}</b> <span class="muted">reported by $${esc(r.reporter || '?')} · ${esc(new Date(r.at).toLocaleString())} · ${r.activeStrikes} active strike${r.activeStrikes === 1 ? '' : 's'}${r.reportedBanned ? ' · banned' : ''}</span>
+        <div class="clip">${esc(r.reason || '')}</div>
+        <div class="row"><button class="ban small" data-rpa="uphold" data-id="${r.id}">Uphold (strike)</button><button class="plain small" data-rpa="dismiss" data-id="${r.id}">Dismiss</button></div></div>`).join('') || '<span class="muted">No open reports.</span>';
+      const { appeals } = await api('GET', '/api/admin/appeals');
+      $('ap-list').innerHTML = appeals.map((a) => `<div class="item"><b>$${esc(a.username)}</b> <span class="muted">${esc(a.kind === 'ban' ? 'ban appeal' : 'strike appeal')}${a.strike ? ` · strike ${a.strike.level} (${esc(a.strike.action)})${a.strike.reason ? ': ' + esc(a.strike.reason) : ''}` : ''} · ${esc(new Date(a.createdAt).toLocaleString())}</span>
+        <div class="clip">${esc(a.message)}</div>
+        <div class="row"><button class="go small" data-apa="uphold" data-id="${a.id}">Uphold appeal (remove strike)</button><button class="plain small" data-apa="deny" data-id="${a.id}">Deny</button></div></div>`).join('') || '<span class="muted">No open appeals.</span>';
+    } catch (e) { $('rp-list').textContent = e.message; }
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-rpa],[data-apa]');
+    if (!b) return;
+    try {
+      if (b.dataset.rpa === 'uphold') {
+        const why = prompt('Reason shown to the member (kept with the strike):', ''); if (why === null) return;
+        const r = await api('POST', `/api/admin/reports/${b.dataset.id}/uphold`, { reason: why });
+        rpMsg(`Strike ${r.level} issued: ${r.action}.`, true);
+      } else if (b.dataset.rpa === 'dismiss') { await api('POST', `/api/admin/reports/${b.dataset.id}/dismiss`); rpMsg('Report dismissed.', true); }
+      else {
+        const note = prompt(b.dataset.apa === 'uphold' ? 'Note to the member (optional):' : 'Why the decision stands (sent to the member):', ''); if (note === null) return;
+        const r = await api('POST', `/api/admin/appeals/${b.dataset.id}/${b.dataset.apa}`, { note });
+        rpMsg(`Appeal ${r.status}.${r.note ? ' ' + r.note : ''}`, true);
+      }
+      loadStrikes();
+    } catch (err) { rpMsg(err.message, false); }
+  });
+  loadStrikes();
 })();
 </script>
 <script src="/admin-w3.js"></script>

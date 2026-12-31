@@ -13,10 +13,10 @@ const client = Stripe && SECRET_KEY ? new Stripe(SECRET_KEY) : null;
 const enabled = !!client;
 
 const PRICES = {
-  joinCents: 1000, // one-time join fee: first month + 50 tokens
-  reinstateCents: 4000, // banned account comeback: double the join fee, first month, starts at 0 tokens
-  monthlyCents: 199, // recurring membership after the 30-day trial
-  trialDays: 30,
+  joinCents: 1000, // charged today: first 30 days + 50 tokens
+  reinstateCents: 4000, // banned account comeback, charged today: first 30 days, starts at 0 tokens
+  monthlyCents: 199, // recurring membership, first charged on day 30 (billing cycle anchored 30 days out; not a trial)
+  firstPeriodDays: 30,
   packs: { 15: { cents: 300, tokens: 15 }, 100: { cents: 1000, tokens: 100 } },
   pack15DailyLimit: 2 // the $3 / 15-token pack: at most 2 per user per rolling 24 hours
 };
@@ -30,6 +30,7 @@ function mount(app, deps) {
 // Checkout routes need express.json() and the session helpers; mount after the JSON parser.
 function mountCheckout(app, deps) {
   require('./checkout').mount(app, { ...deps, stripe: config() });
+  require('../gifts').mount(app, { ...deps, stripe: config() });
 }
 // Marketplace payments (Connect onboarding, Buy now). Needs express.json(); deps add limited + isMember.
 function mountShop(app, deps) {
