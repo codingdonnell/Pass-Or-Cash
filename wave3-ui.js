@@ -232,6 +232,13 @@ window.POC = window.POC || {};
 
   // Preload the model while someone is choosing a file / recording, so the check is quick when they tap Post.
   document.addEventListener('change', (e) => { if (e.target.matches?.('input[type="file"]')) POC.preloadNsfw(); }, true);
+  // Also start loading it once when a composer opens (new post, mode tabs, camera, reel camera, story add buttons)
+  // or when the page opens straight into a composer (?compose= / ?new=). Idempotent: the model loads at most once.
+  let composerPreloaded = false;
+  const preloadOnce = () => { if (composerPreloaded) return; composerPreloaded = true; POC.preloadNsfw(); };
+  const COMPOSER_OPENERS = '#c-new, [id^="c-mode-"], #c-cam, #c-reel-cam, [data-story-new], .w2-story-add, [data-ring-add]';
+  document.addEventListener('click', (e) => { if (e.target.closest?.(COMPOSER_OPENERS)) preloadOnce(); }, true);
+  try { const q = new URLSearchParams(location.search); if (q.has('compose') || q.has('new')) setTimeout(preloadOnce, 1500); } catch (e) {}
 
   function boot() {
     loadVerified();
