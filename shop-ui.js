@@ -105,7 +105,7 @@ window.POC = window.POC || {};
     const state = { q: q.get('q') || '', category: q.get('category') || '', sort: q.get('sort') || 'newest', page: 0 };
     root().innerHTML = `
       ${cfg.explainer ? `<div id="shop-explainer" class="relative mb-5 rounded-2xl overflow-hidden border border-dark-700 bg-black max-w-3xl">
-        <video id="shop-explainer-video" src="/shop-explainer.mp4" ${cfg.explainerPoster ? 'poster="/shop-explainer-poster.jpg"' : ''} autoplay muted loop playsinline preload="metadata" class="w-full max-h-[60vh] object-contain" aria-label="How the Shop works"></video>
+        <video id="shop-explainer-video" src="/shop-explainer.mp4" ${cfg.explainerPoster ? 'poster="/shop-explainer-poster.jpg"' : ''} autoplay muted loop playsinline preload="metadata" class="w-full max-h-[60vh] object-contain" aria-label="How the Pass or Cash Shop works (53-second video with voiceover and on-screen captions)"></video>
         <button id="shop-explainer-sound" type="button" class="absolute bottom-2 right-2 text-xs font-semibold bg-black/70 hover:bg-black/90 rounded-lg px-3 py-1.5">🔊 Tap for sound</button></div>` : ''}
       <div class="flex flex-wrap items-end justify-between gap-3 mb-4"><div><h1 class="text-3xl font-extrabold tracking-tight">Shop</h1>
         <p class="text-slate-400 text-sm">Real items from members, shipped by the seller. Pay securely on Pass or Cash; sellers are paid after they ship with tracking.</p></div></div>

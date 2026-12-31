@@ -176,7 +176,7 @@ items-center justify-between text-sm text-slate-400">
 <!-- 18+ Age Gate -->
 <div id="age-gate" class="fixed inset-0 z-[100] bg-dark-900/95 backdrop-blur flex items-center justify-center p-6 hidden">
 <div class="max-w-lg w-full max-h-[92vh] overflow-y-auto bg-dark-800 border border-dark-700 rounded-2xl p-5 text-center shadow-2xl">
-<video src="/explainer.mp4" poster="/explainer-poster.jpg" autoplay muted loop playsinline controls preload="metadata" class="w-full rounded-xl mb-4 border border-dark-700" aria-label="How Pass or Cash works (40-second video with voiceover)"></video>
+<video id="age-video" data-src="/shop-explainer.mp4" poster="/shop-explainer-poster.jpg" autoplay muted loop playsinline controls preload="metadata" class="w-full rounded-xl mb-4 border border-dark-700" aria-label="How the Pass or Cash Shop works (53-second video with voiceover and on-screen captions)"></video>
 <p class="text-xs text-slate-400 -mt-2 mb-3">🔊 Tap the video for sound</p>
 <h2 class="text-2xl font-bold mb-2">You must be 18 or older</h2>
 <p class="text-sm text-slate-400 mb-4">Pass or Cash is a social video chat community for people 18 and older. Live video with people you don't know can include unexpected content, so please report anything that breaks our rules. By entering, you confirm you are at least 18 years old and agree to our <a href="/terms" class="underline">Terms</a>, <a href="/privacy" class="underline">Privacy Policy</a> and <a href="/guidelines" class="underline">Community Guidelines</a>.</p>
@@ -232,9 +232,10 @@ items-center justify-between text-sm text-slate-400">
 <script>
 (() => {
   const gate = document.getElementById('age-gate'), ageCheck = document.getElementById('age-check'), ageYes = document.getElementById('age-yes');
-  if (gate && localStorage.getItem('poc_age_ok') !== '1') gate.classList.remove('hidden');
+  const ageVideo = document.getElementById('age-video'); // the Shop video loads only when the gate is shown (it is large)
+  if (gate && localStorage.getItem('poc_age_ok') !== '1') { gate.classList.remove('hidden'); if (ageVideo) { ageVideo.src = ageVideo.dataset.src; ageVideo.play().catch(() => {}); } }
   ageCheck?.addEventListener('change', () => { ageYes.disabled = !ageCheck.checked; });
-  ageYes?.addEventListener('click', () => { localStorage.setItem('poc_age_ok', '1'); gate.classList.add('hidden'); });
+  ageYes?.addEventListener('click', () => { localStorage.setItem('poc_age_ok', '1'); gate.classList.add('hidden'); ageVideo?.pause(); });
 })();
 </script>
 </body>
