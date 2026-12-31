@@ -24,6 +24,8 @@ const shots = [];
   const page = async (u) => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
     await ctx.addCookies([{ name: 'poc_session', value: u.token, url: base }]);
+    // the app pages load Tailwind from a CDN the sandbox can't reach: serve a local copy when one exists
+    const tw = '/workspace/work/pgt/tw.js'; if (fs.existsSync(tw)) await ctx.route('https://cdn.tailwindcss.com/**', (r) => r.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(tw) }));
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
     return p;
