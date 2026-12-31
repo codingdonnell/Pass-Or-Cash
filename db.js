@@ -4,8 +4,8 @@ const admins = require('./admins');
 const { Pool } = require('pg');
 
 const FEE_BPS = 2000; // 20% platform fee on every token transfer
-const SIGNUP_BONUS = 0; // creating an account is free and gives no tokens; tokens come with the $20 join
-const JOIN_TOKENS = 50; // credited after the $20 join payment (not cash-out eligible)
+const SIGNUP_BONUS = 0; // creating an account is free and gives no tokens; tokens come with the $10 join
+const JOIN_TOKENS = 50; // credited after the $10 join payment (not cash-out eligible)
 const MIN_CASHOUT = 100; // tokens ($10)
 const TOKEN_CENTS = 10; // 1 earned token = $0.10 at cash-out
 const CASHOUT_FEE_BPS = 300; // 3% cash-out fee (owner decision 2026-12-30), taken from the payout
@@ -1048,7 +1048,10 @@ async function history(userId) {
 // The sender's regular tokens are used first, then whole reward tokens. Whatever part of the net was
 // paid from reward tokens (after the fee, which comes out of the reward part first) lands in the
 // receiver's reward balance, so promotional rewards can never be turned into cash-out eligible tokens.
+// Token sends and tips between players were turned off 2026-12-31 (owner decision: tokens are only for site purchases).
+const TRANSFERS_OFF_MESSAGE = 'Sending and tipping tokens between players is turned off. Tokens are only for site purchases: unlocking features and games.';
 async function transfer(fromId, toId, amount, kind = 'transfer') {
+  throw Object.assign(new Error(TRANSFERS_OFF_MESSAGE), { status: 410 });
   amount = Number.parseInt(amount, 10);
   if (!Number.isInteger(amount) || amount < 5 || amount > 100000) throw new Error('Send between 5 and 100,000 tokens.');
   if (fromId === toId) throw new Error("You can't send tokens to yourself.");
@@ -1086,6 +1089,8 @@ async function userIdByName(username) {
 // $0.30 fee, $9.70 payout. Paid out manually / via processor later. usd_cents keeps the gross (as before).
 // `min` is the caller's tier minimum (tiers.cashoutMin: 100 paid, 200 free); never below MIN_CASHOUT.
 async function requestCashout(userId, tokens, { min = MIN_CASHOUT } = {}) {
+  // Disabled 2026-12-31: tokens have no cash value. Kept only so old code paths fail closed.
+  if (!process.env.CASHOUT_TEST_LEGACY) throw new Error('Cash-outs are no longer available. Tokens are in-app rewards used to unlock features and games, and have no cash value.');
   tokens = Number.parseInt(tokens, 10);
   min = Math.max(MIN_CASHOUT, Number.parseInt(min, 10) || MIN_CASHOUT);
   if (!Number.isInteger(tokens) || tokens < min) {
@@ -1368,4 +1373,4 @@ async function logReport(reporter, reported, reason) {
 module.exports = { enabled, pool, init, grandfatherMembers, signupFull, createSession,
   changePassword, verifyPassword, setEmail, createPasswordReset, resetPasswordWithToken, generateRecoveryCodes,
   recoveryCodesLeft, resetPasswordWithRecoveryCode, RESET_TTL_MINUTES, RESETS_PER_HOUR, memberStatus, JOIN_TOKENS, signup, login, logout, userFromToken, history, transfer, userIdByName,
-  requestCashout, listCashouts, backfillCashoutFees, cashoutBreakdown, CASHOUT_FEE_BPS, TOKEN_CENTS, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, avatarUrl, setAvatarPhoto, clearAvatarPhoto, getAvatarPhoto, AVATAR_PHOTO_MAX, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };
+  TRANSFERS_OFF_MESSAGE, requestCashout, listCashouts, backfillCashoutFees, cashoutBreakdown, CASHOUT_FEE_BPS, TOKEN_CENTS, claimDaily, getProfile, updateProfile, buyFilter, ownedFilters, FILTERS, AVATARS, ACCENTS, BANNERS, logReport, spendable, balanceOf, migrateVideosToPosts, avatarUrl, setAvatarPhoto, clearAvatarPhoto, getAvatarPhoto, AVATAR_PHOTO_MAX, DAILY_BONUS, FEE_BPS, SIGNUP_BONUS, MIN_CASHOUT };

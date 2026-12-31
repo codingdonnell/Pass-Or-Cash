@@ -67,11 +67,11 @@ window.POC = window.POC || {};
       <section class="pv-card" id="twofa"><h2>🔐 Two-factor login</h2><div id="pv-2fa"></div></section>
       <section class="pv-card" id="verify"><h2>${ver.verified ? '<span class="w3-vbadge">✓</span> Verified' : '✔️ Verification'}</h2><div id="pv-verify"></div></section>
       <section class="pv-card" id="data"><h2>📦 Your data</h2>
-        <p class="text-sm text-slate-400 mt-1">Download everything we keep about your account as a JSON file: profile, settings, posts, comments, follows, friends, messages, token history, cash-outs, subscriptions and notifications.</p>
+        <p class="text-sm text-slate-400 mt-1">Download everything we keep about your account as a JSON file: profile, settings, posts, comments, follows, friends, messages, token history, subscriptions and notifications.</p>
         <a href="/api/account/export" id="pv-export" class="pv-btn inline-block mt-2" download>⬇ Download my data</a>
       </section>
       <section class="pv-card pv-danger" id="delete"><h2 class="text-rose-300">⚠️ Delete account</h2>
-        <p class="text-sm text-slate-300 mt-1">This can't be undone. Your posts, stories, comments, follows and friends are removed, your username is freed, and <b>all tokens (${POC.fmtTokens ? POC.fmtTokens(POC.me.tokens) : POC.me.tokens}), earned tokens and pending cash-outs are forfeited</b>, the same as a ban. Subscriptions end without refunds. If you pay the $1.99 membership, cancel it first.</p>
+        <p class="text-sm text-slate-300 mt-1">This can't be undone. Your posts, stories, comments, follows and friends are removed, your username is freed, and <b>all tokens (${POC.fmtTokens ? POC.fmtTokens(POC.me.tokens) : POC.me.tokens}), and earned tokens are forfeited</b>, the same as a ban. Subscriptions end without refunds. If you pay the $1.99 membership, cancel it first.</p>
         <form id="pv-del" class="grid gap-2 mt-3">
           <input id="pv-del-pw" type="password" autocomplete="current-password" class="pv-in" placeholder="Password" required>
           ${tfa.enabled ? '<input id="pv-del-code" inputmode="numeric" autocomplete="one-time-code" class="pv-in" placeholder="Code from your authenticator app" required>' : ''}
@@ -103,7 +103,7 @@ window.POC = window.POC || {};
     }));
     $('pv-del').addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!confirm('Delete your Pass or Cash account for good? Your tokens and pending cash-outs are forfeited.')) return;
+      if (!confirm('Delete your Pass or Cash account for good? Your tokens are forfeited.')) return;
       try {
         await api('POST', '/api/account/delete', { password: $('pv-del-pw').value, code: $('pv-del-code')?.value, confirm: $('pv-del-confirm').value.trim() });
         document.body.innerHTML = '<main class="min-h-screen grid place-items-center p-6 text-center"><div><p class="text-3xl font-extrabold mb-2">Your account is deleted</p><p class="text-slate-400 mb-4">Thanks for being part of Pass or Cash.</p><a href="/" class="underline">Back home</a></div></main>';

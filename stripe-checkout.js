@@ -99,8 +99,8 @@ window.POC = window.POC || {};
 
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // One modal, two modes:
-  //   POC.showJoin()            — not joined yet: "Join free" or "Join for $20" (+ promo code).
-  //   POC.showUpgrade(feature)  — free member hit a paid-only feature: "Upgrade to unlock" → the $20 join.
+  //   POC.showJoin()            — not joined yet: "Join free" or "Join for $10" (+ promo code).
+  //   POC.showUpgrade(feature)  — free member hit a paid-only feature: "Upgrade to unlock" → the $10 join.
   function openModal(feature) {
     let m = $('join-modal');
     if (!m) {
@@ -111,7 +111,7 @@ window.POC = window.POC || {};
         <h2 id="join-modal-title" class="text-xl font-bold">Join Pass or Cash</h2>
         <p id="join-modal-text" class="text-sm text-slate-300"></p>
         <ul id="join-modal-perks" class="text-left text-sm text-slate-300 space-y-1"></ul>
-        <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl">Join for $20</button>
+        <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl">Join for $10</button>
         <button id="join-modal-free" class="w-full bg-dark-700 hover:bg-dark-600 text-white font-semibold py-3 rounded-xl">Join free</button>
         <button id="join-modal-promo" class="block w-full text-sm text-amber-300 underline">Have a promo code?</button>
         <div id="join-modal-promo-box" class="hidden space-y-2"><input id="join-modal-code" maxlength="40" autocomplete="off" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-center uppercase" placeholder="Enter code">
@@ -136,14 +136,14 @@ window.POC = window.POC || {};
     const upgrade = !!feature;
     $('join-modal-title').textContent = upgrade ? 'Upgrade to unlock' : 'Join Pass or Cash';
     $('join-modal-text').innerHTML = upgrade
-      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. $20 to upgrade (your first month and 50 tokens), then $1.99/month. Cancel anytime.`
-      : 'Join free to match, chat, post, message friends, join rooms, watch live and tip. Or join for $20 (first month + 50 tokens, then $1.99/month) to unlock everything.';
+      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. $10 to upgrade (your first month and 50 tokens), then $1.99/month. Cancel anytime.`
+      : 'Join free to match, chat, post, message friends, join rooms, watch live and tip. Or join for $10 (first month + 50 tokens, then $1.99/month) to unlock everything.';
     $('join-modal-perks').innerHTML = Object.values(paidOnly).length
       ? `<li class="text-xs uppercase tracking-wider text-indigo-300 font-semibold">${upgrade ? 'Paid members also get' : 'Paid unlocks'}</li>` + Object.values(paidOnly).map((t) => `<li>✓ ${esc(t)}</li>`).join('')
       : '';
-    $('join-modal-btn').textContent = upgrade ? 'Upgrade for $20' : 'Join for $20';
+    $('join-modal-btn').textContent = upgrade ? 'Upgrade for $10' : 'Join for $10';
     $('join-modal-free').classList.toggle('hidden', upgrade || POC.me?.tier === 'free' || POC.me?.tier === 'paid');
-    // Payments paused: no $20 button; the banner explains, and Join free stays.
+    // Payments paused: no $10 button; the banner explains, and Join free stays.
     const paused = !!cfg.paymentsPaused;
     $('join-modal-btn').classList.toggle('hidden', paused);
     let pb = $('join-modal-paused');
@@ -172,7 +172,7 @@ window.POC = window.POC || {};
     if (join) {
       const member = !!POC.me?.member;
       const free = POC.me?.tier === 'free';
-      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : paused ? 'Paid membership paused' : free ? 'Upgrade for $20' : POC.me ? 'Join for $20' : 'Sign up & join for $20';
+      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : paused ? 'Paid membership paused' : free ? 'Upgrade for $10' : POC.me ? 'Join for $10' : 'Sign up & join for $10';
       style(join, on && !member && !paused);
     }
     const jf = $('join-free-btn');

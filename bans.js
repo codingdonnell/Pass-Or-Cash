@@ -6,7 +6,7 @@
 const crypto = require('crypto');
 const db = require('./db');
 
-const REINSTATE_CENTS = 4000; // double the $20 join fee
+const REINSTATE_CENTS = 4000; // $40 (set when the join was $20; join is $10 since 2026-12-31)
 const REINSTATE_TOKEN_MS = 30 * 60 * 1000;
 const AUTO_BAN_BLOCKS = 3; // 24-hour public-room blocks ...
 const AUTO_BAN_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // ... within 30 days = account ban (reinstatable)

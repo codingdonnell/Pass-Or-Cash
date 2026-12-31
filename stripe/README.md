@@ -35,7 +35,7 @@ URL: `https://passorcash.com/api/stripe/webhook`. Events to send:
 
 ## Pricing
 
-- Join: $20 one-time (first month + 50 tokens) plus $1.99/month recurring with a 30-day trial, so the $1.99 starts after the first month.
+- Join: $10 one-time (first month + 50 tokens) plus $1.99/month recurring with a 30-day trial, so the $1.99 starts after the first month.
 - Tokens: 15 for $3 (max 2 purchases per user per rolling 24 hours, 429 otherwise), 100 for $10 (no limit).
 
 Matching requires `member_status='active'` while Stripe is configured. Users who existed before paid membership
@@ -53,10 +53,10 @@ were grandfathered as active by a one-time migration in `db.js`.
   the money is held on the platform.
 - **Release** (seller adds a valid tracking number, buyer taps *Received — release payment*, or a trusted hand-off agreed by
   both the owner and the buyer) creates a `Transfer` to the seller's Express account for item total + shipping − fee
-  (10%, Adult 15%) with `source_transaction` = the order's charge. Idempotency key `shop-transfer-<orderId>`.
+  (5%, Adult 15%) with `source_transaction` = the order's charge. Idempotency key `shop-transfer-<orderId>`.
 - **Refunds**: buyer cancel after 7 days unshipped → `refunds.create` (no transfer). Seller refund after payout →
   `transfers.createReversal` first, then `refunds.create`.
-- Platform pays Stripe's processing fee out of its 10%/15%.
+- Platform pays Stripe's processing fee out of its 5%/15%.
 - If `accounts.create` fails because Connect isn't enabled, the Shop shows **Selling opens soon** (re-checked every 10 min).
 
 ### Owner: Stripe dashboard steps for the Shop

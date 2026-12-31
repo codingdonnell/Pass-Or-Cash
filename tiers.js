@@ -1,6 +1,6 @@
 // Membership tiers (owner decision 2026-12-30).
 //
-//   paid  — the $20 join (first month + 50 tokens, then $1.99/mo), a promo-code membership, or an admin account.
+//   paid  — the $10 join (first month + 50 tokens, then $1.99/mo), a promo-code membership, or an admin account.
 //           users.member_status = 'active'.
 //   free  — "Join free": 0 tokens, no join tokens, no referral bonus. users.member_status = 'free'.
 //           A paid member whose subscription lapsed (canceled / past_due / unpaid) drops to the free tier too.
@@ -24,7 +24,7 @@ const PAID_ONLY = {
 
 // Cash-out minimums, in earned tokens (only tokens earned from other players ever cash out; reward tokens never do).
 const PAID_CASHOUT_MIN = 100; // $10
-const FREE_CASHOUT_MIN = 200; // $20
+const FREE_CASHOUT_MIN = 200; // $10
 
 const FREE_STATUSES = new Set(['free', 'canceled', 'past_due', 'unpaid']);
 
@@ -47,9 +47,9 @@ const locked = (u, feature) => Object.prototype.hasOwnProperty.call(PAID_ONLY, f
 const cashoutMin = (u) => (isPaid(u) ? PAID_CASHOUT_MIN : FREE_CASHOUT_MIN);
 const lockedList = (u) => Object.keys(PAID_ONLY).filter((f) => locked(u, f));
 
-// The 403 body for a locked feature. The client shows "Upgrade to unlock" with the $20 join.
+// The 403 body for a locked feature. The client shows "Upgrade to unlock" with the $10 join.
 function upgradeError(feature) {
-  return { error: `Upgrade to unlock: ${PAID_ONLY[feature] || 'this feature'}. Join for $20 (first month + 50 tokens).`, upgradeRequired: true, feature };
+  return { error: `Upgrade to unlock: ${PAID_ONLY[feature] || 'this feature'}. Join for $10 (first month + 50 tokens).`, upgradeRequired: true, feature };
 }
 function joinError(what) {
   return { error: `Join to ${what} — it's free.`, joinRequired: true };

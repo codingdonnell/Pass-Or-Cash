@@ -85,10 +85,10 @@ window.POC = window.POC || {};
     let list = []; try { list = (await api('GET', '/api/subs/subscribers')).subscribers || []; } catch {}
     const locked = POC.me?.fanSubs?.locked;
     box.innerHTML = `<div class="flex flex-wrap items-start justify-between gap-3"><div><h2 class="text-xl font-extrabold">⭐ Fan subscriptions</h2>
-        <p class="text-sm text-slate-400">Fans pay a monthly price in tokens to see your Subscribers-only posts, reels and stories. You get ${100 - st.feePercent}% (${st.feePercent}% platform fee), the same as tips.</p></div>
+        <p class="text-sm text-slate-400">Fans pay a monthly price in tokens to see your Subscribers-only posts, reels and stories. You get ${100 - st.feePercent}% (${st.feePercent}% platform fee) as in-app tokens.</p></div>
         <span class="text-xs font-bold px-3 py-1 rounded-full ${st.on ? 'bg-emerald-500/20 text-emerald-200' : 'bg-dark-700 text-slate-300'}">${st.on ? 'On' : 'Off'}</span></div>
-      <div class="w3-tiles !grid-cols-2 mt-3"><div class="w3-tile"><span>Subscribers</span><b data-subn>${st.subscribers}</b></div><div class="w3-tile"><span>This month</span><b>${fmt(st.monthlyEarnings)}</b><small>${fmt(st.monthlyEarnedCash)} cash-out eligible</small></div></div>
-      ${locked ? `<p class="mt-3 text-sm text-amber-200">Offering subscriptions is for paid members. <button type="button" id="sb-up" class="underline">Upgrade for $20</button>. Anyone who has joined can subscribe to others.</p>` : `
+      <div class="w3-tiles !grid-cols-2 mt-3"><div class="w3-tile"><span>Subscribers</span><b data-subn>${st.subscribers}</b></div><div class="w3-tile"><span>This month</span><b>${fmt(st.monthlyEarnings)}</b><small>${fmt(st.monthlyEarnedCash)} from regular tokens</small></div></div>
+      ${locked ? `<p class="mt-3 text-sm text-amber-200">Offering subscriptions is for paid members. <button type="button" id="sb-up" class="underline">Upgrade for $10</button>. Anyone who has joined can subscribe to others.</p>` : `
       <form id="sb-form" class="mt-3 grid gap-2">
         <label class="text-sm font-semibold">Monthly price <span class="text-slate-400 font-normal">(${st.min}-${st.max} tokens)</span>
           <input id="sb-price" type="number" min="${st.min}" max="${st.max}" step="1" required value="${st.price || 100}" class="mt-1 w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2"></label>
@@ -135,7 +135,7 @@ window.POC = window.POC || {};
           <p class="text-[11px] text-slate-500">Your current followers by the day they followed you.</p></section>
         <section class="w3-card"><h2 class="font-extrabold text-lg">Earnings by day</h2>${barChart(d.earnings.byDay.map((x) => ({ d: x.day, v: x.tokens })), 'Tokens earned per day')}
           <div>${src.map((s) => `<div class="w3-src"><span class="font-semibold">${esc(s.label)}</span><span class="tr"><i style="--w:${Math.round((s.tokens / srcMax) * 100)}%;--c1:${COLORS[s.key][0]};--c2:${COLORS[s.key][1]}"></i></span><b class="text-right">${fmt(s.tokens)}</b></div>`).join('')}</div>
-          <p class="text-[11px] text-slate-500 mt-2">Tokens you received after the 20% fee, including reward tokens (spendable, not cash-out eligible).</p></section>
+          <p class="text-[11px] text-slate-500 mt-2">Tokens you received after the 20% fee, including reward tokens. Tokens are in-app rewards with no cash value.</p></section>
       </div>
       <section class="w3-card mt-4"><h2 class="font-extrabold text-lg mb-2">🏆 Top posts</h2>${d.top.length ? `<div class="w3-top">${d.top.map((p, i) => `<a href="${postLink(p)}" class="hover:brightness-110"><div class="th" ${thumb(p)}><span class="rk">#${i + 1}</span>${p.kind === 'photo' ? '' : kindIcon(p.kind)}</div><div class="p-2 text-xs"><p class="font-semibold truncate">${esc(p.title || (p.kind === 'reel' ? 'Reel' : 'Post'))}</p><p class="text-slate-400">▶ ${fmt(p.views)} · ❤️ ${fmt(p.likes)} · 💬 ${fmt(p.comments)}</p></div></a>`).join('')}</div>` : '<p class="text-sm text-slate-400">Post something to see your top posts here.</p>'}</section>
       <div class="grid lg:grid-cols-2 gap-4 mt-4">

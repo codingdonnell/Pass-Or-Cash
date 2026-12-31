@@ -176,7 +176,7 @@ window.POC = window.POC || {};
     $('ls-progress-bar').style.width = Math.min(100, (p.elapsedMs / p.rewardMs) * 100).toFixed(1) + '%';
     $('ls-progress-note').textContent = p.earned ? `🎉 You earned ${p.rewardTokens} reward tokens for this stream.`
       : p.earnedToday ? "You've already earned today's live reward. Come back tomorrow for another."
-      : `Stay live ${dur(p.rewardMs)} with ${p.needViewers}+ viewers who each watch at least a minute to earn ${p.rewardTokens} reward tokens (spendable, not cash-out eligible). Once a day.`;
+      : `Stay live ${dur(p.rewardMs)} with ${p.needViewers}+ viewers who each watch at least a minute to earn ${p.rewardTokens} reward tokens (spendable in-app). Once a day.`;
   }
   function render(first) {
     $('ls-title').textContent = st.title;
@@ -207,18 +207,12 @@ window.POC = window.POC || {};
     } else {
       $('ls-viewer-panel').classList.remove('hidden');
       $('ls-tip-host').textContent = st.host.username;
-      $('ls-tip-note').textContent = st.canTip ? `Tips are voluntary. You pay the full amount; $${st.host.username} receives ${100 - st.feePercent}% (${st.feePercent}% platform fee).`
-        : (st.membersOnly && !st.member ? 'Join free to tip and chat.' : '');
-      document.querySelectorAll('#ls-tip-row button, #ls-tip-form button, #ls-tip-amt').forEach((b) => { b.disabled = !st.canTip; });
     }
     const canChat = st.member && !kicked;
     $('ls-chat-form').classList.toggle('hidden', !canChat);
     $('ls-chat-note').classList.toggle('hidden', canChat);
     if (!canChat) $('ls-chat-note').innerHTML = kicked ? 'The host removed you from this stream.' : 'Members can chat. <a href="/#pricing" class="underline">Join free</a>';
     if (st.status === 'starting' && !st.isHost) overlay("The stream hasn't started yet…");
-    if (first && !$('ls-tip-row').children.length) {
-      $('ls-tip-row').innerHTML = (st.tipPresets || [5, 10, 25, 50]).map((n) => `<button type="button" data-tip="${n}" class="tip-btn py-2 rounded-lg">${n}</button>`).join('');
-    }
   }
   async function refresh(first) {
     try { st = await api('GET', `/api/live/${id}?after=${seq}`); } catch (e) { if (first) msg(esc(e.message), 'warn'); return; }
@@ -243,18 +237,7 @@ window.POC = window.POC || {};
   }
 
   // ---------- Actions ----------
-  async function tip(amount) {
-    const m = $('ls-tip-msg');
-    try {
-      const r = await api('POST', `/api/live/${id}/tip`, { amount });
-      m.textContent = `You tipped ${r.amount} tokens. $${st.host.username} received ${r.net}.`; m.className = 'text-sm text-emerald-400';
-      tipPop({ user: POC.me?.username || 'you', amount: r.amount });
-      POC.fx?.coinsAt(document.activeElement && document.activeElement.closest?.('#ls-viewer-panel') ? document.activeElement : $('ls-video'), 16);
-      POC.refresh?.(); refresh();
-    } catch (e) { m.textContent = e.message; m.className = 'text-sm text-rose-400'; }
-  }
-  $('ls-tip-row').addEventListener('click', (e) => { const b = e.target.closest('[data-tip]'); if (b) tip(parseInt(b.dataset.tip, 10)); });
-  $('ls-tip-form').addEventListener('submit', (e) => { e.preventDefault(); const a = parseInt($('ls-tip-amt').value, 10); if (a) { tip(a); $('ls-tip-amt').value = ''; } });
+  // Live tips were removed 2026-12-31 (tokens are only for site purchases); old tip events still render in chat history.
   $('ls-chat-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const inp = $('ls-chat-input'), text = inp.value.trim();

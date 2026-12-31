@@ -35,7 +35,7 @@ async function sendPasswordReset(to, username, link) {
 
 const REPLY_TO = process.env.MAIL_REPLY_TO || 'codingdonnell@gmail.com';
 
-// Sent once to each new member after their $20 join payment is credited.
+// Sent once to each new member after their $10 join payment is credited.
 async function sendWelcome(to, username, { referralTokens = 0 } = {}) {
   const name = username || 'there';
   const extra = referralTokens > 0 ? ` Because a friend referred you, you also got +${referralTokens} referral tokens.` : '';
@@ -53,8 +53,8 @@ async function sendWelcomeBack(to, username) {
   return send({
     to, replyTo: REPLY_TO,
     subject: 'Your Pass or Cash account is back',
-    text: `Hi ${name},\n\nYour Pass or Cash account has been reinstated and your membership is active. As our Terms say, reinstated accounts start from 0 tokens, and earlier balances and pending cash-outs were forfeited.\n\nPlease keep to the Community Guidelines (passorcash.com/guidelines). Another ban may not be reversible.\n\nDonnell\nAncient Intelligenz LLC\n`,
-    html: `<p>Hi ${esc(name)},</p><p>Your Pass or Cash account has been reinstated and your membership is active. As our Terms say, reinstated accounts start from 0 tokens, and earlier balances and pending cash-outs were forfeited.</p><p>Please keep to the <a href="https://passorcash.com/guidelines">Community Guidelines</a>. Another ban may not be reversible.</p><p>Donnell<br>Ancient Intelligenz LLC</p>`
+    text: `Hi ${name},\n\nYour Pass or Cash account has been reinstated and your membership is active. As our Terms say, reinstated accounts start from 0 tokens, and earlier balances were forfeited.\n\nPlease keep to the Community Guidelines (passorcash.com/guidelines). Another ban may not be reversible.\n\nDonnell\nAncient Intelligenz LLC\n`,
+    html: `<p>Hi ${esc(name)},</p><p>Your Pass or Cash account has been reinstated and your membership is active. As our Terms say, reinstated accounts start from 0 tokens, and earlier balances were forfeited.</p><p>Please keep to the <a href="https://passorcash.com/guidelines">Community Guidelines</a>. Another ban may not be reversible.</p><p>Donnell<br>Ancient Intelligenz LLC</p>`
   });
 }
 

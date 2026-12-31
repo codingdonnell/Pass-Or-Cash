@@ -1,5 +1,5 @@
 // Referral program: a new player can name the $username who referred them at signup.
-// When the new player becomes a paid member (their $20 join payment is credited), both get
+// When the new player becomes a paid member (their $10 join payment is credited), both get
 // REFERRAL_BONUS spendable tokens, once. Without Stripe the reward is credited at signup instead.
 // Referral tokens go to users.tokens (spendable, tippable) and never to users.earned, so the
 // holder can never cash them out. A referrer earns at most MONTHLY_CAP bonuses per New York month.

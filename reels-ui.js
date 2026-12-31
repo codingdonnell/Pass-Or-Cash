@@ -61,7 +61,7 @@
         ${p.locked && !p.payLocked ? '' : `<button type="button" class="reel-btn" data-save aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Saved' : 'Save'}"><span class="ic">🔖</span><span class="lbl">${p.saved ? 'Saved' : 'Save'}</span></button>`}
         <button type="button" class="reel-btn" data-share aria-label="Share"><span class="ic">↗</span><span>Share</span></button>
         ${p.canRemix ? '<button type="button" class="reel-btn" data-remix aria-label="Duet or stitch this reel"><span class="ic">🎭</span><span>Remix</span></button>' : ''}
-        ${p.mine ? '' : `<button type="button" class="reel-btn" data-tip aria-label="Send tokens to $${esc(a.username)}"><span class="ic">🪙</span><span>Tip</span></button>`}
+
         ${p.mine || p.locked ? '' : '<button type="button" class="reel-btn" data-rep aria-label="Report"><span class="ic">⚑</span><span>Report</span></button>'}
         ${p.locked ? '' : `<button type="button" class="reel-btn" data-mute aria-label="${muted ? 'Unmute' : 'Mute'}"><span class="ic">${muted ? '🔇' : '🔊'}</span><span>${muted ? 'Sound' : 'Mute'}</span></button>`}
       </div>
@@ -213,19 +213,6 @@
         if (navigator.share) { await navigator.share({ title: `$${p().author.username} on Pass or Cash`, url }); return; }
       } catch (e) { if (e && e.name === 'AbortError') return; }
       try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link:', url); }
-    });
-    s.querySelector('[data-tip]')?.addEventListener('click', async (ev) => {
-      const tb = ev.currentTarget;
-      if (needLogin()) return;
-      const who = p().author.username;
-      const amt = prompt(`How many tokens to send $${who}? They get 80% after the 20% platform fee.`);
-      if (!amt) return;
-      const r = await fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: who, amount: amt }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok && POC.handleGate?.(d)) return;
-      if (r.ok) { const rc = tb.getBoundingClientRect(); POC.fx?.coins(rc.left + rc.width / 2, rc.top + rc.height / 2, Math.min(18, 6 + Math.round(Math.log2(Number(d.amount) || 1) * 2))); }
-      toast(r.ok ? `🪙 Sent ${d.amount} tokens. $${who} received ${d.net}.` : (d.error || 'Could not send.'));
-      POC.refresh?.();
     });
     s.querySelector('[data-rep]')?.addEventListener('click', async (e) => {
       const b = e.currentTarget;

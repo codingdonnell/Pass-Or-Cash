@@ -226,7 +226,7 @@ items-center justify-between text-sm text-slate-400">
 <button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
 <p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
 <p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
-<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $20 to get 50 tokens and every feature.</p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $10 to get 50 tokens and every feature.</p>
 </form>
 </div>
 <!-- Wallet modal -->
@@ -236,20 +236,10 @@ items-center justify-between text-sm text-slate-400">
 <div class="bg-gradient-to-br from-emerald-600 to-emerald-800 rounded-2xl p-5">
 <p class="text-sm text-emerald-100">Balance</p>
 <p class="text-4xl font-extrabold"><span id="w-tokens">0</span> <span class="text-lg font-medium">tokens</span></p>
-<p class="text-sm text-emerald-100 mt-1">Earned (cash-out eligible): <span id="w-earned">0</span> tokens ≈ $<span id="w-earned-usd">0.00</span></p>
+<p class="text-sm text-emerald-100 mt-1">Earned tokens: <span id="w-earned">0</span></p>
+<p class="text-xs text-emerald-100/80 mt-1">Tokens are in-app rewards for unlocking features and games. They have no cash value.</p>
 </div>
 <button id="daily-btn" class="w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-lg disabled:opacity-40">Claim daily 10 tokens</button>
-<form id="send-form" class="space-y-2">
-<p class="font-semibold">Send tokens</p>
-<div class="flex gap-2"><input id="send-to" placeholder="$username" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><input id="send-amt" type="number" min="5" placeholder="Amount" class="w-28 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required></div>
-<p id="send-preview" class="text-xs text-slate-400">They receive 80% after the 20% platform fee.</p>
-<button class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded-lg">Send</button>
-</form>
-<form id="cashout-form" class="space-y-2">
-<p class="font-semibold">Cash out earnings</p>
-<div class="flex gap-2"><input id="cashout-amt" type="number" min="100" placeholder="Earned tokens (min 100 = $10)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><button class="px-4 bg-dark-700 hover:bg-dark-600 rounded-lg">Request</button></div>
-<p class="text-xs text-slate-400">Earned tokens cash out at $0.10 each, minus a 3% cash-out fee (100 earned = $10.00, $0.30 fee, you get $9.70). Minimum: 100 earned tokens for paid members, 200 for free members. Bonus, reward and purchased tokens never cash out. Save them up or cash out anytime. Requests are reviewed and paid to verified earners.</p>
-</form>
 <p id="wallet-msg" class="text-sm hidden"></p>
 <div><div class="flex justify-between items-center mb-2"><p class="font-semibold">Today's challenges</p><a href="/challenges" class="text-sm underline text-slate-400">All challenges</a></div><div id="w-challenges" class="text-sm"></div></div>
 <div><p class="font-semibold mb-2">Activity</p><ul id="w-history" class="space-y-1 text-sm"></ul></div>

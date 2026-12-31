@@ -329,7 +329,7 @@ window.POC = window.POC || {};
     const st = await pushState();
     if (st.permission !== 'default' || st.subscribed) return '';
     try { if (Date.now() - Number(localStorage.getItem(DISMISS) || 0) < 7 * 864e5) return ''; } catch {}
-    return `<div class="soc-pushcard" data-pushcard><p class="font-extrabold">🔔 Never miss a moment</p><p class="text-sm text-slate-200 mt-1">Get an alert when someone comments, follows you, tips you or goes live, even when Pass or Cash is closed.</p>
+    return `<div class="soc-pushcard" data-pushcard><p class="font-extrabold">🔔 Never miss a moment</p><p class="text-sm text-slate-200 mt-1">Get an alert when someone comments, follows you or goes live, even when Pass or Cash is closed.</p>
       <div class="flex gap-2 mt-3"><button type="button" class="soc-send flex-1" data-push-on>Turn on alerts</button><button type="button" class="soc-act" data-push-later>Not now</button></div></div>`;
   }
   let bellSheet = null;
@@ -353,7 +353,7 @@ window.POC = window.POC || {};
       s.foot.querySelector('[data-allread]').addEventListener('click', async () => { const d = await api('POST', '/api/notifications/read', { all: true }); setUnread(d.unread); list.forEach((n) => { n.read = true; }); draw(); });
       const card = await pushCardHtml();
       s.body.innerHTML = card + (list.length ? list.map(item).join('') + (next ? '<button type="button" class="soc-act w-full justify-center mt-2" data-more>Load more</button>' : '')
-        : (POC.pop?.empty ? POC.pop.empty('🔔', 'Nothing yet', 'Likes, comments, follows and tips show up here.') : ''));
+        : (POC.pop?.empty ? POC.pop.empty('🔔', 'Nothing yet', 'Likes, comments and follows show up here.') : ''));
       s.body.querySelector('[data-push-on]')?.addEventListener('click', async () => { if (await POC.enablePush().catch(() => false)) s.body.querySelector('[data-pushcard]')?.remove(); });
       s.body.querySelector('[data-push-later]')?.addEventListener('click', () => { try { localStorage.setItem(DISMISS, String(Date.now())); } catch {} s.body.querySelector('[data-pushcard]')?.remove(); });
       s.body.querySelectorAll('[data-n]').forEach((a) => a.addEventListener('click', async (e) => {

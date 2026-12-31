@@ -59,7 +59,7 @@ window.POC = window.POC || {};
     let head = '';
     if (!data.loggedIn) head = '<p class="text-sm text-slate-400 mb-3">Log in to track your progress and earn reward tokens.</p>';
     else if (!data.member) head = '<p class="text-sm text-amber-200 mb-3">Challenges are for members. Join free to start earning reward tokens.</p>';
-    else head = `<p class="text-xs text-slate-400 mb-3">Earned today: ${fmt(data.earnedToday)} / ${data.dailyCap} challenge tokens. Rewards are promotional and can't be cashed out.</p>`;
+    else head = `<p class="text-xs text-slate-400 mb-3">Earned today: ${fmt(data.earnedToday)} / ${data.dailyCap} challenge tokens. Rewards are promotional in-app tokens with no cash value.</p>`;
     el.innerHTML = head + (list.length ? `<div class="grid gap-3 ${opts.compact ? '' : 'sm:grid-cols-2'}">${list.map((c) => card(c, state)).join('')}</div>`
       : (POC.pop ? POC.pop.empty('🏆', 'No challenges today.', 'Check back tomorrow.') : '<p class="text-sm text-slate-500">No challenges today. Check back tomorrow.</p>'))
       + (opts.compact && data.challenges.length > list.length ? `<p class="text-sm mt-2"><a href="/challenges" class="underline text-slate-300">See all ${data.challenges.length} challenges</a></p>` : '');

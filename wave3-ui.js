@@ -189,8 +189,8 @@ window.POC = window.POC || {};
   async function profileSubs() {
     const m = /^\/u\/([^/?#]+)/.exec(location.pathname); if (!m) return;
     const name = decodeURIComponent(m[1]);
-    for (let i = 0; i < 60 && !document.querySelector('#p-page:not(.hidden) #p-send'); i++) await new Promise((r) => setTimeout(r, 100));
-    const anchor = document.getElementById('p-send'); if (!anchor || document.getElementById('p-subscribe')) return;
+    for (let i = 0; i < 60 && !document.querySelector('#p-page:not(.hidden) #p-match'); i++) await new Promise((r) => setTimeout(r, 100));
+    const anchor = document.getElementById('p-match'); // p-send (Send tokens) was removed 2026-12-31 if (!anchor || document.getElementById('p-subscribe')) return;
     const mine = POC.me && POC.me.username.toLowerCase() === name.toLowerCase();
     if (mine) {
       const a = document.createElement('a'); a.id = 'p-subscribe'; a.href = '/stats';

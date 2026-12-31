@@ -21,7 +21,8 @@ const TYPES = {
   post_public:      { label: 'Post public posts', auto: true, options: ['any', 'photo', 'video'], unit: 'public post', units: 'public posts' },
   get_likes:        { label: 'Get likes on your posts', auto: true, unit: 'like', units: 'likes' },
   complete_matches: { label: 'Complete video matches', auto: true, unit: 'match', units: 'matches' },
-  send_gift:        { label: 'Send gifts / tips', auto: true, options: ['gifts', 'tokens'], unit: 'gift', units: 'gifts' },
+  // retired 2026-12-31 with token sends/tips: kept so old rows still read, hidden from players, can't be created.
+  send_gift:        { label: 'Send gifts / tips (retired)', retired: true, auto: true, options: ['gifts', 'tokens'], unit: 'gift', units: 'gifts' },
   claim_daily:      { label: 'Claim the daily bonus', auto: true, unit: 'claim', units: 'claims' },
   submission:       { label: 'Submit proof (admin review)', auto: false, unit: 'approved submission', units: 'approved submissions' }
 };
@@ -102,6 +103,7 @@ function cleanChallenge(b, { partial = false } = {}) {
   }
   if (!partial || has('type')) {
     if (!TYPES[b.type]) throw new Error('Pick a challenge type.');
+    if (TYPES[b.type].retired) throw new Error('Gift and tip challenges are retired: tokens can no longer be sent to other players.');
     out.type = b.type;
   }
   if (!partial || has('option') || has('type')) {
@@ -262,6 +264,7 @@ async function listForUser(user) {
     'SELECT challenge_id, status, reward_halves, admin_note FROM challenge_completions WHERE user_id = $1', [user.id])).rows.map((x) => [x.challenge_id, x])) : {};
   const out = [];
   for (const c of rows) {
+    if (TYPES[c.type]?.retired) continue; // e.g. send_gift after tips were turned off
     const counts = await countsFor(c.id);
     const done = mine[c.id];
     const full = c.max_completions != null && counts.done >= c.max_completions;

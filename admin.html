@@ -54,10 +54,10 @@
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="#payments-pause">Card payments</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="#payments-pause">Card payments</a> · <a href="/">Home</a></p>
   <div id="payments-pause" class="card">
     <h2>⏸ Card payments</h2>
-    <p class="muted">Pause every card checkout (the $20 join, upgrades, token packs, reinstatement, Shop “Buy now”, boosts and self-serve ads) while Stripe reviews the account. Players see a friendly banner; free join, existing members, tips, fan subscriptions and unlocks paid with tokens keep working. Existing $1.99 renewals and webhooks are not touched. Takes effect within a few seconds, no deploy.</p>
+    <p class="muted">Pause every card checkout (the $10 join, upgrades, token packs, reinstatement, Shop “Buy now”, boosts and self-serve ads) while Stripe reviews the account. Players see a friendly banner; free join, existing members, tips, fan subscriptions and unlocks paid with tokens keep working. Existing $1.99 renewals and webhooks are not touched. Takes effect within a few seconds, no deploy.</p>
     <label class="row" style="justify-content:space-between;margin-top:14px">
       <span><b id="pp-state">Loading…</b><br><span id="pp-source" class="muted"></span></span>
       <span class="switch"><input id="pp-toggle" type="checkbox" role="switch" aria-label="Card payments paused" disabled><span class="slider"></span></span>
@@ -204,7 +204,7 @@
       <b>#${p.id}</b> ${esc(p.kind)}${p.title ? ' · ' + esc(p.title) : ''} by <a href="/u/${encodeURIComponent(p.username)}">$${esc(p.username)}</a> · ${p.price} tokens
       ${p.hidden ? '<span class="pill warn">hidden</span>' : ''}${p.salesPaused ? '<span class="pill">sales paused</span>' : ''}${p.review === 'pending' ? '<span class="pill warn">under review</span>' : p.review ? `<span class="pill">${esc(p.review)}</span>` : ''}
       <br><span class="muted clip">${esc(p.caption)}</span>
-      <br><span class="muted">${p.reports} report${p.reports === 1 ? '' : 's'} · ${p.sales} active sale${p.sales === 1 ? '' : 's'} · creator earned ${p.earnedCash} cashable + ${p.earnedReward} reward</span>
+      <br><span class="muted">${p.reports} report${p.reports === 1 ? '' : 's'} · ${p.sales} active sale${p.sales === 1 ? '' : 's'} · creator earned ${p.earnedCash} earned + ${p.earnedReward} reward</span>
       <div class="row"><a class="plain small" style="text-decoration:none;border-radius:10px" href="${esc(p.media)}" target="_blank" rel="noopener">Open media</a>
       <button class="plain small" data-act="buyers">Buyers</button>
       ${p.hidden || p.salesPaused ? '<button class="go small" data-act="restore">Restore</button>' : '<button class="plain small" data-act="pause">Pause sales</button>'}

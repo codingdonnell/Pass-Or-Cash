@@ -2,7 +2,7 @@ const tiers = require('../tiers');
 const crypto = require('crypto');
 // Shop payments with Stripe Connect, "separate charges and transfers" (owner rule 2026-12-30):
 //   1. Checkout charges the buyer on the PLATFORM account (transfer_group = the order reference). The money is held.
-//   2. The seller's share (item total + shipping − 10% fee, 15% for Adult) is transferred to their Express account only when
+//   2. The seller's share (item total + shipping − 5% fee, 15% for Adult) is transferred to their Express account only when
 //      they add a valid tracking number, the buyer taps "Received — release payment", or a trusted hand-off is agreed
 //      (owner-trusted seller AND the buyer tapped "I trust this seller"). source_transaction = the charge, so the transfer
 //      draws on that payment's funds even before they are available.

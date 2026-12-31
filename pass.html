@@ -105,7 +105,7 @@ justify-between">
 <main id="main" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow w-full relative"> <div id="hero" class="text-center py-16">
 <div class="eyebrow"><span class="eyebrow-dot"></span> Rooms are open &amp; ready</div>
 <h1 class="hero-title mb-6">Meet, play, and <span>pass the good vibes</span></h1>
-<p class="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">Get matched face to face with someone new. Pass to meet the next person, or Cash to keep talking and tip tokens.</p>
+<p class="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">Get matched face to face with someone new. Pass to meet the next person, or Cash to keep talking.</p>
 <button id="start-room-button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3
 rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <div id="cam-help" class="hidden max-w-md mx-auto mt-4 text-left"></div>
@@ -119,7 +119,7 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <!-- Pricing -->
 <section id="pricing" class="max-w-4xl mx-auto py-12">
 <h2 class="text-3xl font-bold text-center mb-2">Pricing</h2>
-<p class="text-center text-slate-400 mb-8">Join free, or $20 to join (includes your first month and 50 tokens), then $1.99/month. Use tokens for tipping.</p>
+<p class="text-center text-slate-400 mb-8">Join free, or $10 to join (includes your first month and 50 tokens), then $1.99/month. Tokens are in-app rewards used to unlock features and games.</p>
 <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
 <div class="bg-dark-800 border border-dark-700 rounded-2xl p-6 flex flex-col">
 <p class="text-sm uppercase tracking-wider text-slate-300 font-semibold">Free</p>
@@ -130,27 +130,26 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <li>✓ Post photos, videos and music; feed, friends and private messages</li>
 <li>✓ Unlock paid posts with tokens</li>
 <li>✓ Join group rooms and watch live streams</li>
-<li>✓ Send and receive tips and tokens, buy token packs</li>
+<li>✓ Buy token packs to unlock features and games</li>
 <li>✓ Daily challenges and a daily 10-token bonus (reward tokens)</li>
 <li>✓ Shop as a buyer</li>
-<li>✓ Cash out earned tokens from 200</li>
 <li class="text-slate-500">🔒 Creating rooms, Go Live, selling (Shop and locked posts), boosts, premium filters and likes are for paid members</li></ul>
 <button id="join-free-btn" class="mt-6 w-full bg-dark-700 hover:bg-dark-600 text-white font-medium px-6 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Coming soon</button>
 </div>
 <div class="bg-dark-800 border border-indigo-500/60 rounded-2xl p-6">
 <p class="text-sm uppercase tracking-wider text-indigo-400 font-semibold">Membership</p>
-<p class="text-4xl font-extrabold mt-2">$20 <span class="text-base font-medium text-slate-400">to join</span></p>
+<p class="text-4xl font-extrabold mt-2">$10 <span class="text-base font-medium text-slate-400">to join</span></p>
 <p class="text-sm text-slate-400 mt-1">Includes your first month and 50 tokens, then $1.99/month. Cancel anytime.</p>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
 <li>✓ Everything in Free, plus:</li>
 <li>✓ 50 tokens to start</li>
 <li>✓ 10 free bonus tokens every day</li>
 <li>✓ Create group rooms (friends-only and public) and Go Live</li>
-<li>✓ Sell in the Shop and boost your listings</li>
+<li>✓ Sell in the Shop and get paid: you keep 95% of each sale (5% fee)</li>
+<li>✓ Earn from advertising on your page (coming soon)</li>
 <li>✓ Sell locked posts (photos, videos, music) for 5-1000 tokens: you keep 80%</li>
 <li>✓ Premium camera filters and likes on posts</li>
-<li>✓ Cash out earned tokens from 100</li>
-<li>✓ Invite friends: you both get 50 tokens when they join for $20</li>
+<li>✓ Invite friends: you both get 50 tokens when they join for $10</li>
 <li>✓ Report and block tools</li></ul>
 <button id="join-btn" class="mt-6 w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Sign up (coming soon)</button>
 </div>
@@ -159,9 +158,9 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <p class="text-4xl font-extrabold mt-2">15 for $3</p>
 <p class="text-lg font-semibold text-emerald-300">or 100 for $10 <span class="text-sm text-slate-400">(best value)</span></p>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
-<li>✓ Tip the people you Cash with</li>
+<li>✓ Spend tokens on site purchases: unlocking features, filters and games</li>
 <li>✓ Tokens never expire</li>
-<li>✓ Purchased tokens are for spending and tipping; only tokens you earn from other players can be cashed out ($0.10 each, minus a 3% cash-out fee)</li></ul>
+<li>✓ Tokens are in-app rewards for unlocking features and games, with no cash value</li></ul>
 <div class="mt-6 grid grid-cols-2 gap-2">
 <div><button id="pack15-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-3 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Coming soon</button>
 <p id="pack15-limit" class="text-xs text-slate-400 text-center mt-1">Limit 2 per day</p></div>
@@ -190,10 +189,6 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <div class="flex items-center justify-center gap-4 mt-6">
 <button id="pass-btn" class="bg-rose-600 hover:bg-rose-500 text-white font-semibold px-8 py-3 rounded-xl shadow-lg disabled:opacity-40" disabled>Pass</button>
 <button id="cash-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-8 py-3 rounded-xl shadow-lg disabled:opacity-40" disabled>Cash</button>
-<div class="relative"><button id="tip-btn" class="bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold px-6 py-3 rounded-xl shadow-lg disabled:opacity-40" disabled>Tip</button>
-<div id="tip-menu" class="hidden absolute bottom-14 left-1/2 -translate-x-1/2 bg-dark-800 border border-dark-700 rounded-xl p-2 flex gap-2 shadow-2xl">
-<button data-tip="10" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">10</button><button data-tip="25" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">25</button><button data-tip="50" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">50</button><button data-tip="100" class="tip-amt px-3 py-2 bg-dark-700 hover:bg-amber-500 hover:text-dark-900 rounded-lg">100</button>
-</div></div>
 <button id="report-btn" class="bg-dark-700 hover:bg-amber-600 text-amber-300 hover:text-white font-medium px-5 py-3 rounded-xl disabled:opacity-40" disabled>Report</button>
 <button id="end-btn" class="bg-dark-700 hover:bg-dark-600 text-white font-medium px-6 py-3 rounded-xl">End</button>
 </div>
@@ -253,7 +248,7 @@ items-center justify-between text-sm text-slate-400">
 <button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
 <p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
 <p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
-<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $20 to get 50 tokens and every feature.</p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $10 to get 50 tokens and every feature.</p>
 </form>
 </div>
 <!-- Wallet modal -->
@@ -263,20 +258,10 @@ items-center justify-between text-sm text-slate-400">
 <div class="bg-gradient-to-br from-emerald-600 to-emerald-800 rounded-2xl p-5">
 <p class="text-sm text-emerald-100">Balance</p>
 <p class="text-4xl font-extrabold"><span id="w-tokens">0</span> <span class="text-lg font-medium">tokens</span></p>
-<p class="text-sm text-emerald-100 mt-1">Earned (cash-out eligible): <span id="w-earned">0</span> tokens ≈ $<span id="w-earned-usd">0.00</span></p>
+<p class="text-sm text-emerald-100 mt-1">Earned tokens: <span id="w-earned">0</span></p>
+<p class="text-xs text-emerald-100/80 mt-1">Tokens are in-app rewards for unlocking features and games. They have no cash value.</p>
 </div>
 <button id="daily-btn" class="w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-lg disabled:opacity-40">Claim daily 10 tokens</button>
-<form id="send-form" class="space-y-2">
-<p class="font-semibold">Send tokens</p>
-<div class="flex gap-2"><input id="send-to" placeholder="$username" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><input id="send-amt" type="number" min="5" placeholder="Amount" class="w-28 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required></div>
-<p id="send-preview" class="text-xs text-slate-400">They receive 80% after the 20% platform fee.</p>
-<button class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 rounded-lg">Send</button>
-</form>
-<form id="cashout-form" class="space-y-2">
-<p class="font-semibold">Cash out earnings</p>
-<div class="flex gap-2"><input id="cashout-amt" type="number" min="100" placeholder="Earned tokens (min 100 = $10)" class="flex-1 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required><button class="px-4 bg-dark-700 hover:bg-dark-600 rounded-lg">Request</button></div>
-<p class="text-xs text-slate-400">Earned tokens cash out at $0.10 each, minus a 3% cash-out fee (100 earned = $10.00, $0.30 fee, you get $9.70). Minimum: 100 earned tokens for paid members, 200 for free members. Bonus, reward and purchased tokens never cash out. Save them up or cash out anytime. Requests are reviewed and paid to verified earners.</p>
-</form>
 <p id="wallet-msg" class="text-sm hidden"></p>
 <div><div class="flex justify-between items-center mb-2"><p class="font-semibold">Today's challenges</p><a href="/challenges" class="text-sm underline text-slate-400">All challenges</a></div><div id="w-challenges" class="text-sm"></div></div>
 <div><p class="font-semibold mb-2">Activity</p><ul id="w-history" class="space-y-1 text-sm"></ul></div>

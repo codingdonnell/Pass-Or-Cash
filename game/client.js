@@ -929,7 +929,7 @@
       title.textContent = '📜 Daily System Quests';
       const greet = sheetArg && sheetArg.greet ? `<p class="npc-greet">“${esc(sheetArg.greet)}” — Mira</p>` : '';
       body.innerHTML = greet + me.quests.map((q) => `<div class="it ${q.done ? 'done' : ''}"><span class="ic">${q.done ? '✅' : '📜'}</span><div class="tx"><b>${esc(q.text)}</b><small>${q.have}/${q.n} · +${q.xp} XP · +${q.gold} gold${q.tokens ? ` · +${q.tokens} reward token${q.tokens > 1 ? 's' : ''}` : ''}</small><div class="prog"><i style="width:${Math.min(100, q.have / q.n * 100)}%"></i></div></div></div>`).join('') +
-        `<p class="note">Quests reset at midnight (New York). Rewards are paid by the System the moment you finish. Reward tokens can be spent in Pass or Cash but never cashed out — max 5 per quest and 15 per day (today: ${me.tokensToday || 0}/15).</p>`;
+        `<p class="note">Quests reset at midnight (New York). Rewards are paid by the System the moment you finish. Reward tokens are in-app rewards with no cash value — max 5 per quest and 15 per day (today: ${me.tokensToday || 0}/15).</p>`;
     } else if (k === 'bag') {
       title.textContent = sheetArg === 'home' ? '🏠 Home storage' : '🎒 Bag';
       const atHome = me.homePlot && sheetArg === 'home';

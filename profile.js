@@ -81,7 +81,6 @@ function POC_setAvatar(el, p) {
     const match = $('p-match');
     if (p.isMe) {
       match.classList.add('hidden');
-      $('p-send').classList.add('hidden');
       $('p-edit-toggle').classList.remove('hidden');
       $('p-settings')?.classList.remove('hidden');
       $('c-new').classList.remove('hidden');
@@ -367,21 +366,12 @@ function POC_setAvatar(el, p) {
     $('p-requests').querySelectorAll('[data-cancel]').forEach((x) => x.onclick = () => act('DELETE', reqPath(x.dataset.cancel)));
   }
 
-  // ----- Match + send tokens -----
+  // ----- Match -----
   $('p-match').addEventListener('click', () => {
     if (!window.POC?.me) { POC.openAuth?.('signup'); return; }
     location.href = '/?match=' + encodeURIComponent(profile.username);
   });
-  $('p-send').addEventListener('click', async () => {
-    if (!window.POC?.me) { POC.openAuth?.('login'); return; }
-    const amt = prompt(`How many tokens to send $${profile.username}? They get 80% after the 20% platform fee.`);
-    if (!amt) return;
-    const r = await fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: profile.username, amount: amt }) });
-    const d = await r.json().catch(() => ({}));
-    if (r.ok) POC.fx?.coinsAt($('p-send'), 16);
-    alert(r.ok ? `Sent ${d.amount} tokens. $${profile.username} received ${d.net}.` : (d.error || 'Could not send.'));
-    POC.refresh?.();
-  });
+  // Send tokens was removed 2026-12-31 (tokens are only for site purchases).
 
   // ----- Edit page -----
   $('p-settings')?.addEventListener('click', () => POC.openSettings?.());

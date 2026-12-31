@@ -155,8 +155,8 @@ app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
   res.json({ iceServers: [GOOGLE_STUN, ...(await meteredIceServers())] });
 }));
 
-app.get('/api/config', async (req, res) => res.json({ accounts: db.enabled, paymentsPaused: await paymentsPause.isPaused(), paymentsPausedMessage: paymentsPause.MESSAGE, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled(),
-  freeTier: true, freeCashoutMin: tiers.FREE_CASHOUT_MIN, paidCashoutMin: tiers.PAID_CASHOUT_MIN, paidOnly: tiers.PAID_ONLY }));
+app.get('/api/config', async (req, res) => res.json({ accounts: db.enabled, paymentsPaused: await paymentsPause.isPaused(), paymentsPausedMessage: paymentsPause.MESSAGE, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled(),
+  freeTier: true, cashoutsEnabled: false, paidOnly: tiers.PAID_ONLY }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
   const username = String(req.body.username || '').trim();
@@ -203,36 +203,27 @@ app.get('/api/me', needDb, requireUser, wrap(async (req, res) => {
   const { id, username, tokens, earned, reward_halves, daily_ready, daily_next, member_status, stripe_customer_id, email } = req.user;
   const pack15Left = stripePay.enabled
     ? Math.max(0, stripePay.PRICES.pack15DailyLimit - await stripePay.store.pack15CountLast24h(id)) : null;
-  // tokens = total spendable balance (may end in .5); rewardTokens are spendable but never cash-out eligible.
+  // tokens = total spendable balance (may end in .5); no token has cash value (cash-outs removed 2026-12-31).
   res.json({ username, tokens: db.balanceOf(req.user), regularTokens: tokens, rewardTokens: (reward_halves || 0) / 2, earned, dailyReady: !!daily_ready, dailyNext: daily_next, history: await db.history(id),
     memberStatus: member_status, member: member_status === 'active', billing: !!stripe_customer_id, pack15Left,
-    tier: tiers.tier(req.user), joined: tiers.hasJoined(req.user), locked: tiers.lockedList(req.user), cashoutMin: tiers.cashoutMin(req.user),
+    tier: tiers.tier(req.user), joined: tiers.hasJoined(req.user), locked: tiers.lockedList(req.user),
     dailyAsReward: !tiers.isPaid(req.user),
     email: email || null, recoveryCodesLeft: await db.recoveryCodesLeft(id), friendRequests: await posts.incomingRequestCount(id),
     referral: await referrals.stats(id, username), unreadMessages: await messages.unreadCount(id),
     notifUnread: await notifications.unreadCount(id), privateAccount: !!req.user.private_account, followRequests: (await social.followRequests(id)).length,
-    cashouts: await db.listCashouts(id, 10), cashoutFeePercent: db.CASHOUT_FEE_BPS / 100,
     ...(await require('./wave3-routes').meExtras(req.user)) }); // private: only ever sent to the account owner
 }));
-app.post('/api/send', needDb, requireUser, wrap(async (req, res) => {
-  const toId = await db.userIdByName(String(req.body.to || '').trim());
-  if (!toId) throw new Error('No player with that username.');
-  const r = await db.transfer(req.user.id, toId, req.body.amount);
-  notifyUser(toId, { type: 'tokens-received', from: req.user.username, net: r.net });
-  notifications.notify(toId, 'tip', { actorId: req.user.id, text: `sent you ${r.net} tokens`, link: '/?wallet=1' });
-  res.json(r);
-}));
+// Sends and tips between players are off (2026-12-31): tokens are only for site purchases. Old ledger rows are kept.
+app.post('/api/send', (req, res) => res.status(410).json({ error: db.TRANSFERS_OFF_MESSAGE, tipsDisabled: true }));
 app.post('/api/daily', needDb, requireUser, wrap(async (req, res) => {
   // Free (and not-yet-joined) accounts get the same 10 tokens as reward tokens: spendable and tippable, never cash-out
   // eligible even after they're sent, so a pile of free accounts can't be farmed into real money.
   res.json(await db.claimDaily(req.user.id, { reward: !tiers.isPaid(req.user) }));
 }));
-app.post('/api/cashout', needDb, requireUser, wrap(async (req, res) => {
-  // Paid members: 100 earned tokens minimum. Free members: 200. Only earned tokens ever cash out.
-  const co = await db.requestCashout(req.user.id, req.body.tokens, { min: tiers.cashoutMin(req.user) });
-  notifications.notify(req.user.id, 'cashout', { text: `Cash-out requested: ${co.tokens} tokens → $${Number(co.payoutUsd).toFixed(2)}. It's pending review.`, link: '/?wallet=1' });
-  res.json(co);
-}));
+// Token cash-outs were removed 2026-12-31 (owner decision): tokens are in-app rewards used to unlock features and games,
+// with no cash value. Old cashouts rows stay in the database for admin records; nothing new can be requested.
+const CASHOUT_GONE = 'Cash-outs are no longer available. Tokens are in-app rewards used to unlock features and games, and have no cash value.';
+app.all(['/api/cashout', '/api/cashouts', '/api/cashout/*'], (req, res) => res.status(410).json({ error: CASHOUT_GONE, cashoutsDisabled: true }));
 
 // ---------- Account security ----------
 // Simple in-memory fixed-window limiter (per process). Good enough for one Render instance.
@@ -950,7 +941,7 @@ app.get('/api/live/:id', needDb, liveWrap(async (req, res) => {
   const isHost = me.id === s.host_id;
   const w = s.status === 'live' ? await live.watchers(s) : [];
   res.json({ ...base, isHost, viewers: w.length, pubVersion: s.pub_version, kicked: !isHost && await live.isKicked(s.id, me.id),
-    ...live.eventsAfter(s.id, req.query.after), member: tiers.hasJoined(me), tier: tiers.tier(me), membersOnly: stripePay.enabled, canTip: !isHost && tiers.hasJoined(me),
+    ...live.eventsAfter(s.id, req.query.after), member: tiers.hasJoined(me), tier: tiers.tier(me), membersOnly: stripePay.enabled, canTip: false,
     tipPresets: live.TIP_PRESETS, feePercent: db.FEE_BPS / 100, chatMax: live.CHAT_MAX, titleMax: live.TITLE_MAX,
     ...(isHost ? { progress: await live.progress(s), viewerList: w.map((x) => live.shapeUser(x)) } : {}) });
 }));
@@ -980,20 +971,7 @@ app.post('/api/live/:id/heartbeat', needDb, requireUser, liveWrap(async (req, re
   if (limited('live-beat:' + req.user.id, live.limits.beatsPerMinute, 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
   res.json(await live.viewerHeartbeat(req.user.id, liveId(req)));
 }));
-app.post('/api/live/:id/tip', needDb, requireUser, liveWrap(async (req, res) => {
-  if (!tiers.hasJoined(req.user)) return res.status(403).json(tiers.joinError('tip'));
-  if (limited('live-tip:' + req.user.id, 10, 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. You can tip 10 times a minute.' });
-  const s = await live.getStream(liveId(req));
-  if (!s || s.status !== 'live') return res.status(409).json({ error: 'This stream is not live.' });
-  if (s.host_id === req.user.id) return res.status(400).json({ error: "You can't tip yourself." });
-  if (await live.isKicked(s.id, req.user.id)) return res.status(403).json({ error: 'The host removed you from this stream.' });
-  // Same rules as every tip: the tipper pays the full amount, the host receives 80% (cash-out eligible as usual), 20% platform fee.
-  const r = await db.transfer(req.user.id, s.host_id, req.body?.amount, 'live_tip');
-  live.pushEvent(s.id, { kind: 'tip', user: req.user.username, amount: r.amount });
-  notifyUser(s.host_id, { type: 'tokens-received', from: req.user.username, net: r.net });
-  notifications.notify(s.host_id, 'tip', { actorId: req.user.id, text: `tipped you ${r.net} tokens on your live`, link: `/live/${s.id}` });
-  res.json(r);
-}));
+app.post('/api/live/:id/tip', (req, res) => res.status(410).json({ error: db.TRANSFERS_OFF_MESSAGE, tipsDisabled: true })); // live tips off 2026-12-31
 app.post('/api/live/:id/chat', needDb, requireUser, liveWrap(async (req, res) => {
   if (!tiers.hasJoined(req.user)) return res.status(403).json(tiers.joinError('chat'));
   if (limited('live-chat:' + req.user.id, 5, 10 * 1000) || limited('live-chat10:' + req.user.id, 60, 10 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again in a few seconds.' });
@@ -1349,18 +1327,9 @@ wss.on('connection', async (ws, req) => {
         gatedMatch(id);
         break;
       }
-      case 'tip': {
-        const p = c.partner && clients.get(c.partner);
-        if (!db.enabled || !c.user || !p || !p.user) { send(id, { type: 'tip-error', error: 'Tipping needs both players logged in.' }); break; }
-        db.transfer(c.user.id, p.user.id, msg.amount, 'tip')
-          .then((r) => {
-            send(id, { type: 'tip-sent', amount: r.amount, net: r.net });
-            send(p.id, { type: 'tip-received', from: c.user.username, net: r.net });
-            notifications.notify(p.user.id, 'tip', { actorId: c.user.id, text: `tipped you ${r.net} tokens in a match`, link: '/?wallet=1' });
-          })
-          .catch((e) => send(id, { type: 'tip-error', error: e.message }));
+      case 'tip': // match tips off 2026-12-31
+        send(id, { type: 'tip-error', error: db.TRANSFERS_OFF_MESSAGE });
         break;
-      }
       case 'leave':
         unpair(id, 'left');
         queue = queue.filter((q) => q !== id);

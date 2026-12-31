@@ -208,14 +208,14 @@ label { font-size: .8rem; color: #c7b9b2; display: block; margin-bottom: .2rem; 
       meta = await api('GET', '/api/admin/challenges');
       all = meta.challenges;
       if (!$('type').options.length) {
-        $('type').innerHTML = Object.entries(meta.types).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('');
+        $('type').innerHTML = Object.entries(meta.types).filter(([, t]) => !t.retired).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('');
         $('templates').innerHTML = Object.entries(meta.templates).map(([k, t]) => `<button data-tpl="${k}" class="btn bg-dark-700 hover:bg-dark-600">+ ${esc(t.title)} – ${fmt(t.reward)} tokens</button>`).join('');
         $('templates').querySelectorAll('[data-tpl]').forEach((b) => b.onclick = async () => {
           try { const c = await api('POST', `/api/admin/challenges/templates/${b.dataset.tpl}`, {}); say(`Created “${c.title}” for today.`, true); load(); } catch (e) { say(e.message); }
         });
         resetForm();
       }
-      $('cap-note').textContent = `Players can earn at most ${meta.dailyCap} challenge tokens per day (New York time). Rewards are reward tokens: spendable, never cash-out eligible.`;
+      $('cap-note').textContent = `Players can earn at most ${meta.dailyCap} challenge tokens per day (New York time). Rewards are reward tokens: spendable in-app, no cash value.`;
       renderRows();
       await loadSubs();
     } catch (e) { say(e.message); }

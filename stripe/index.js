@@ -13,7 +13,7 @@ const client = Stripe && SECRET_KEY ? new Stripe(SECRET_KEY) : null;
 const enabled = !!client;
 
 const PRICES = {
-  joinCents: 2000, // one-time join fee: first month + 50 tokens
+  joinCents: 1000, // one-time join fee: first month + 50 tokens
   reinstateCents: 4000, // banned account comeback: double the join fee, first month, starts at 0 tokens
   monthlyCents: 199, // recurring membership after the 30-day trial
   trialDays: 30,

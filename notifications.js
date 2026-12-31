@@ -25,7 +25,7 @@ const GROUPS = {
   polls:           { label: 'Your polls ended', types: ['poll_end'] },
   remixes:         { label: 'Duets and stitches of your reels', types: ['remix'] },
   challenges:      { label: 'Challenges completed', types: ['challenge'] },
-  cashouts:        { label: 'Cash-out updates', types: ['cashout'] },
+  cashouts:        { label: 'Cash-out updates', types: ['cashout'], hidden: true }, // cash-outs discontinued 2026-12-31; kept so old requests can still be answered
   orders:          { label: 'Shop order updates', types: ['order'] }
 };
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, x]) => x.types.map((t) => [t, g])));
@@ -45,7 +45,7 @@ async function prefsOf(userId) {
 }
 async function getPrefs(userId) {
   const prefs = await prefsOf(userId);
-  return { groups: Object.entries(GROUPS).map(([key, g]) => ({ key, label: g.label, ...prefs[key] })), push: { available: push.state.enabled, publicKey: push.state.publicKey, devices: await push.count(userId) } };
+  return { groups: Object.entries(GROUPS).filter(([, g]) => !g.hidden).map(([key, g]) => ({ key, label: g.label, ...prefs[key] })), push: { available: push.state.enabled, publicKey: push.state.publicKey, devices: await push.count(userId) } };
 }
 async function setPrefs(userId, input) {
   const cur = await prefsOf(userId);

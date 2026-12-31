@@ -16,7 +16,7 @@ const CATEGORIES = ['Electronics', 'Fashion', 'Shoes', 'Accessories', 'Home', 'B
   'Toys', 'Books', 'Music', 'Auto', 'Tools', 'Handmade', 'Other', 'Adult'];
 const ADULT = 'Adult';
 const CONDITIONS = ['New', 'Like new', 'Good', 'Fair', 'For parts'];
-const FEE_BPS = 1000; // 10% of the item price
+const FEE_BPS = 500; // 5% of the item price (owner decision 2026-12-31; was 10%)
 const ADULT_FEE_BPS = 1500; // 15% for the Adult category
 const PRICE_MIN = 100, PRICE_MAX = 500000; // $1 – $5,000
 const SHIP_MAX = 50000; // $500 flat shipping per order, at most

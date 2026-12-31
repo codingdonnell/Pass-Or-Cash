@@ -52,10 +52,10 @@ window.POC = window.POC || {};
       msg('<button type="button" id="live-login" class="underline font-semibold">Log in</button> to watch streams. Paid members can go live.');
       $('live-login')?.addEventListener('click', () => POC.openAuth?.('login'));
     } else if (!data.member) {
-      msg('You can watch now. <button type="button" id="live-join" class="underline font-semibold">Join free</button> to tip and chat; paid members can go live.');
+      msg('You can watch now. <button type="button" id="live-join" class="underline font-semibold">Join free</button> to chat; paid members can go live.');
       $('live-join')?.addEventListener('click', () => POC.showJoin?.());
     } else if (data.goLiveLocked) {
-      msg('Watch, tip and chat any time. Going live is for paid members. <button type="button" id="live-upgrade" class="underline font-semibold">Upgrade to unlock</button> Go Live.');
+      msg('Watch and chat any time. Going live is for paid members. <button type="button" id="live-upgrade" class="underline font-semibold">Upgrade to unlock</button> Go Live.');
       $('live-upgrade')?.addEventListener('click', () => POC.showUpgrade?.('goLive'));
     } else msg('');
   }

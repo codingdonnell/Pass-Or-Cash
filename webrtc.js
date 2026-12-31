@@ -52,8 +52,8 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     pc = null;
     remoteVideo.srcObject = null;
     partnerCashEl.classList.add('hidden');
-    passBtn.disabled = cashBtn.disabled = reportBtn.disabled = tipBtn.disabled = true;
-    partnerNameEl.classList.add('hidden'); tipMenu.classList.add('hidden');
+    passBtn.disabled = cashBtn.disabled = reportBtn.disabled = true; if (tipBtn) tipBtn.disabled = true;
+    partnerNameEl.classList.add('hidden'); tipMenu?.classList.add('hidden');
     cashBtn.textContent = 'Cash';
     stopTimer();
   }
@@ -123,7 +123,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
           matchTarget = null;
           createPeer(msg.initiator);
           passBtn.disabled = cashBtn.disabled = reportBtn.disabled = false;
-          tipBtn.disabled = !window.POC?.me;
+          // Match tips were removed 2026-12-31 (tokens are only for site purchases).
           partnerNameEl.textContent = msg.partner && msg.partner !== 'Guest' ? '$' + msg.partner : 'Guest';
           partnerNameEl.classList.remove('hidden');
           partnerNameEl.onclick = msg.partner && msg.partner !== 'Guest' ? () => window.open('/u/' + encodeURIComponent(msg.partner), '_blank') : null;
@@ -140,9 +140,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
           break;
         case 'partner-left': next('find'); break;
         case 'report-received': setStatus('Thanks. They were removed and flagged. Finding someone new...'); break;
-        case 'tip-sent': toast(`You tipped ${msg.amount} tokens`); POC.fx?.coinsAt(tipBtn, 16); window.POC?.refresh(); break;
-        case 'tip-received': toast(`$${msg.from} tipped you ${msg.net} tokens!`); POC.fx?.coinsAt(remoteVideo, 20); window.POC?.refresh(); break;
-        case 'tokens-received': window.POC?.refresh(); break;
+                        case 'tokens-received': window.POC?.refresh(); break;
         case 'friend-request': toast(`$${msg.from} sent you a friend request`); window.POC?.refresh(); break;
         case 'friend-accepted': toast(`$${msg.by} accepted your friend request`); break;
         case 'tip-error': toast(msg.error); break;
@@ -253,11 +251,6 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     if (window.POC?.needsMembership?.()) { window.POC.showJoin(); return; }
     start();
   });
-  tipBtn.addEventListener('click', () => tipMenu.classList.toggle('hidden'));
-  document.querySelectorAll('.tip-amt').forEach((b) => b.addEventListener('click', () => {
-    tipMenu.classList.add('hidden');
-    send({ type: 'tip', amount: parseInt(b.dataset.tip, 10) });
-  }));
   reportBtn.addEventListener('click', () => {
     const reason = prompt('Why are you reporting this person? (nudity, harassment, underage, spam, other)');
     if (reason === null) return;
