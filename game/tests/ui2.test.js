@@ -121,11 +121,11 @@ const shots = [];
   ok('trade on phones: Ren taps Mira → Trade; both add items/gold, lock, then confirm; Mira gets 6 Silk + 1 Potion, Ren gets 12 Herb + 40 gold');
 
   // ---- 4. Bandit raid on town ----
-  await tp(pa, 'town', 30.5, 9.5, P);
+  await tp(pa, 'town', 22.5, 10.5, P);
   gs.startWorldEvent(pa.inst, 'banditraid');
   await P.waitForSelector('#event-banner:not(.hidden)');
   const raiders = [...pa.inst.monsters.values()].filter((m) => m.raid);
-  raiders.forEach((m, i) => { m.x = 27.5 + (i % 4) * 1.6; m.y = 12.5 + Math.floor(i / 4) * 1.4; m.target = null; });
+  raiders.forEach((m, i) => { m.x = 23.5 + (i % 3) * 2.2; m.y = 12.2 + Math.floor(i / 3) * 1.9; m.target = null; m.atkAt = Date.now() + 4000; });
   pa.inst.structures.get('market').hp = 520; pa.inst.structures.get('guild').hp = 300;
   require(ROOT + '/game-server.js'); // structures broadcast on next hit; send one now
   for (const inst of [pa.inst]) for (const p of inst.players.values()) p.ws.send(JSON.stringify({ t: 'structs', structs: [...inst.structures.values()].map((x) => ({ id: x.id, hp: x.hp, maxhp: x.maxhp })) }));
@@ -223,7 +223,7 @@ const shots = [];
   await Q.waitForFunction(() => window.__isekai.map.id === 'forest');
   await Q.evaluate(() => { window.__isekai.net({ t: 'land', op: 'buy', id: 'L2' }); }); await sleep(500);
   await Q.evaluate(() => { window.__isekai.net({ t: 'land', op: 'build', id: 'L2', kind: 'farm' }); }); await sleep(600); await closePops(Q);
-  await tp(pa, 'forest', L1.x + 6.5, L1.y + 4.6, P); await closePops(P);
+  await tp(pa, 'forest', L1.x + 4.5, L1.y + 4.6, P); await closePops(P);
   await P.evaluate(() => { window.__isekai.dayPhase = 0.3; });
   await shot(P, '14-outskirts-cabin-and-farm', 1200);
   ok('land: Mira bought Mossy Glade at its sign (interact button) and built a Cabin; Ren built a Farm next door; parcels drawn with borders + buildings');

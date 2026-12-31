@@ -1,4 +1,39 @@
-# Isekai mini-MMO — progress (branch `isekai`)
+# Isekai mini-MMO — progress
+
+## Update 2 (branch `isekai2`, from main c1965ad) — not merged, not deployed
+Owner's ask: player shops + trading, a random event system (bandit/monster attacks), stealing, land, and a world that reacts
+to what you do (reputation, crime, law). In-game gold only for shops/land/trades; real reward tokens only through the
+existing caps (5 per event, 15 per day).
+
+### Built
+- **Player shops (Market Row)**: 6 stalls north-east of the plaza (300-600 gold + 15 gold/in-game-day upkeep, prepay up to 7, one shop each). Stock from your bag (8 listings, 1-9999 gold each), reprice, take back, rename (sanitized), sales log (last 30), till you collect. An NPC clerk sells while you're offline. Closed when upkeep lapses or after a failed raid; unpaid 3 days → repossessed, stock + till returned as **claims** at the Market Board. **Market Board** NPC lists every shop's goods and lets you buy there too.
+- **Player trading**: request → accept → both add items/gold → lock (any change unlocks both sides) → confirm stage (offers frozen) → both confirm. Final check against what each side still carries, then **one DB transaction writes both characters + a trade log**; outgoing items leave the live characters before the commit and come back if it fails. Bound key items (bicycle etc.) can't be traded. Cancels on distance, zone change, combat, death, 2 min idle.
+- **Anti-dupe**: every gold/item move between players (shop buy, stock/unstock, till, claims, land, trades, PvP theft) runs in one transaction that also saves the acting character(s) (`store.saveWith`), rows locked `FOR UPDATE` **and** compare-and-set writes (a race for the last item has one winner — tested). One economy action at a time per player (`p.busy`); periodic saves wait for it.
+- **Event randomizer**: per-zone weighted table with per-event cooldowns, a random 1.5-5 min gap, can fire any time. Town: Merchant Caravan, Harvest Festival, **Bandit Raid** (6 bandits + Chief Vex), **Monster Attack** (wolves/beetles/rats/spider). Forest: Stampede, Meteor Shower, **Road Ambush** (bandits attack travelers), **Wandering Elite** (Dread Ogre). Raiders with nobody to fight smash town buildings (Bram's Shop, Market Row, Workshop, Guild Hall — HP bars). Repelled → defenders get +150 XP, +50 gold, karma/townsfolk/guards/merchants standing, 2 reward tokens (within caps). Failed (timer or 2 buildings wrecked) → **town damaged 10 min: player shops closed, NPC prices ×1.3**, buildings repaired after.
+- **Land**: 6 parcels in the forest Outskirts (south-west, new trail), 600-800 gold, one each, tax 20 gold per in-game day (prepay up to 7), seized after 3 unpaid days. Build a **Cabin** (storage + bench + respawn if no town home), **Farm** (harvest 5 herb + 5 fiber + 3 wood per in-game day), or **Workshop** (bench, 30% chance to refund a material). Buy/pay tax at the parcel sign or Property Clerk Odo.
+- **Stealing**: pickpocket townsfolk/travelers, rob bandits, steal from unattended crates (Bram's crates, fruit stall, smithy) and the bandit camp's loot chest, pickpocket players. Chance from luck + **Shadow** tier + origin (Orphan/Goblin better, Noble worse); 2.5 s between attempts, per-target cooldowns. Failure = the victim notices (counts as a witness). PvP theft only takes 5% of **carried** gold (max 100); banked gold and property can never be stolen.
+- **Reputation**: karma + 4 factions (townsfolk, guards, merchants, bandits), -1000..1000. Titles: Hero of Lumina / Champion / Respected / Wanderer / Shady / Outlaw / Villain (shown under names + HUD). NPC prices, greetings and refusal of service follow merchant/townsfolk standing; guards hostile to wanted players (or guards standing ≤ -400); the bandit camp ignores outlaws (karma ≤ -200 or bandits ≥ 150); townsfolk flee from wanted ★2+ players.
+- **Crime & law**: crimes = killing townsfolk/travelers/guards, killing a player outside the **Lawless Wilds** (forest x ≥ 40, PvP allowed there), stealing, trespassing on land (5 s). A crime only gets a **bounty** if a witness saw it: townsfolk/guards within 7-9 tiles or a player within 8, with line of sight on the tile map. Unwitnessed → karma −3 only. Wanted ★1-5 from bounty. Guards chase on sight; wanted ★3+ in the forest sends a posse. Caught (guards drop you to 0 HP, or a player hunts you) → fine from carried gold, the unpaid rest becomes jail time (30 s + 0.4 s/gold, max 5 min) in the town jail cell; no actions in jail; jail + bounty persist across logout. Pay your fine at Guard Captain Rhea. **Bounty board** lists wanted players (online and offline); hunting a wanted player is never a crime, hunter gets the fine paid + up to 50 gold bonus, once per hunter/target per day. Self-defense (striking back within 30 s) is no crime. Players under level 5 can't be attacked or robbed. Bounties fade ~3%/min while out of guards' sight (online only).
+- **Bank**: Banker Lys — deposit/withdraw; banked gold is safe from theft, fines and PvP drops.
+- **Rate limits / validation**: all new actions are server-side checked (proximity to stall/board/parcel/NPC, ownership, amounts, item validity), economy messages max one per 250 ms per player, steal 2.5 s, trade requests 3 s, inside the 40 msg/s bucket.
+- **Client (phone first)**: glass panels for Market Board / stall (Goods · My shop · Claims), trade window (side-by-side offers, lock/confirm states), Land, Bounty Board, Bank, Reputation & Law (faction bars), refusal screens; HUD title + pulsing wanted stars + 🔥 town-damaged; jail overlay with countdown; NPC menu for townsfolk/guards (Pickpocket / Attack — never auto-targeted), player menu (Party / Trade / Pickpocket / Attack); interact button for Stall, Steal, Rob, Land, Market, Bounties, Bank. World: striped stall awnings with shop names, parcel borders + cabin/farm/workshop sprites, building HP bars + fire during raids, witness ❗ marks, Lawless Wilds border, bandit camp, tinted guards/bandits/elite. Panels keep typed prices/amounts across live updates.
+- **Files**: `game/law.js` (pure rules), `game/economy.js` (shops, land, trades, claims, hunts), `game/store.js` (+ `game_standing`, `game_shops`, `game_shop_stock`, `game_shop_sales`, `game_land`, `game_claims`, `game_trades`, `game_bounty_log`; `saveWith`), `game/data.js` (stalls, parcels, jail, boards, NPCs, bandits/guards/civilians, event table, law constants), `game-server.js`, `game/client.js`, `game/game.css`, `game.html`.
+- **Tests**: `game/tests/game2.test.js` (22 server checks), `game/tests/ui2.test.js` (phone 390×844, `UI2_PART=a` then `b`, 15 screenshots + `shots/montage-game2.png`).
+
+### Decisions
+- Player shops are attended by an NPC clerk, so they can't be stolen from; "unattended stalls" are NPC crates/stalls.
+- Bounty-hunt rewards are funded mostly by the outlaw's own fine (+ small guard bonus, once per pair per day) so friends can't farm gold.
+- Land buildings are decorative (walk-through); the cabin shares your home storage rather than a second storage.
+- Jail time and bounty keep running on the wall clock / stay frozen while offline respectively (you can't log out of a bounty).
+- Movement into the jail cell is enforced by its fence; jailed players can still chat.
+
+### Not built yet (update 2)
+- Auctions / buy orders; shop item search; shop reviews.
+- Building interiors and placing buildings anywhere on a parcel; farm crop choice.
+- Guilds/factions you can join; reputation quests to repair standing faster than deeds.
+- Witness memory over time (NPCs forget only via bounty decay); disguises.
+
+## First release (branch `isekai`)
 
 Rebased onto main 9455a19 (wave 3). Not merged, not deployed. Owner approved adding it to the site once merge-ready.
 

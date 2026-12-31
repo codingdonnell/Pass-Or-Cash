@@ -1250,6 +1250,8 @@ function onMessage(p, raw) {
   if (raw.length > 2000) return;
   let msg; try { msg = JSON.parse(raw); } catch { return; }
   if (!msg || typeof msg.t !== 'string' || !p.inst) return;
+  // economy/law actions hit the database: at most one every 250 ms per player (on top of the 40 msg/s bucket)
+  if (['shop', 'land', 'bank', 'fine', 'bounty', 'plot'].includes(msg.t)) { if ((p.econMsgAt || 0) > now) return send(p, { t: 'toast', text: 'Slow down a little.' }); p.econMsgAt = now + 250; }
   switch (msg.t) {
     case 'in': { const x = Number(msg.x), y = Number(msg.y); if (Number.isFinite(x) && Number.isFinite(y)) { p.input = { x: L.clamp(x, -1, 1), y: L.clamp(y, -1, 1) }; p.inputAt = now; } break; }
     case 'pos': break; // positions from clients are never accepted (server authoritative)
