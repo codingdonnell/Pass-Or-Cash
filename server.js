@@ -1024,6 +1024,8 @@ require('./wave2-routes').startJobs();
 // Wave 3: fan subscriptions, creator stats, verified badges, two-factor login, privacy & safety, upload moderation.
 require('./wave3-routes').mount(app, { requireUser, requireAdmin, viewer, limited, setSession, clientIp, notifyUser: (...a) => notifyUser(...a), isAdmin: (u) => challenges.isAdmin(u), dropUser: (id) => dropUser(id) });
 require('./wave3-routes').startJobs();
+// Isekai mini-MMO (/game): routes here, real-time world on /game-ws (game-server.js, attached below).
+require('./game-routes').mount(app, { requireUser, viewer, limited, tiers });
 // ---------- Paid advertising: seller boosts + sponsor banners (ads.js) ----------
 require('./ads').mount(app, { db, requireUser, requireAdmin, viewer, limited, stripePay, clientIp });
 require('./advertise').mount(app, { db, requireAdmin, viewer, limited, stripePay, clientIp });
@@ -1045,6 +1047,8 @@ app.get('/healthz', (req, res) => res.json({ ok: true, online: activeCount(), wa
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
+require('./game-server').attach(server, { userFromReq: (req) => (db.enabled ? db.userFromToken(cookies(req)[SESSION_COOKIE]).catch(() => null) : null),
+  notify: (userId, text) => notifications.notify(userId, 'challenge', { text, link: '/game' }) });
 
 const clients = new Map(); // id -> { ws, partner, cash, room, passive }
 let queue = []; // ids waiting for a match
