@@ -506,7 +506,7 @@ window.POC = window.POC || {};
   function prohibitedHtml() {
     return `<details class="rounded-xl border border-rose-300/30 bg-rose-950/20 p-3 text-sm"><summary class="cursor-pointer font-semibold text-rose-200">Prohibited items (read before listing)</summary>
       <ul class="list-disc ml-5 mt-2 space-y-0.5 text-slate-300">${cfg.prohibited.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-      <p class="mt-2 text-slate-400">Adult category: adult toys, novelties and lingerie are allowed (18+, US shipping only, 15% fee). Photos must not be sexually explicit. No adult media or services of any kind.</p></details>`;
+      <p class="mt-2 text-slate-400">Adult category: adult toys, novelties and lingerie are allowed (18+, US shipping only; fees are on the <a href="/#pricing" class="underline">Pricing</a> fine print). Photos must not be sexually explicit. No adult media or services of any kind.</p></details>`;
   }
   async function listingsTab(canSell, editId) {
     const box = $('sell-tab');
