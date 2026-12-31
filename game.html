@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#070a14">
+<title>Isekai · Pass or Cash</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/game/game.css">
+</head>
+<body>
+<div id="stage" aria-hidden="true"></div>
+<div id="vignette" aria-hidden="true"></div>
+
+<!-- ===== Title / gate ===== -->
+<section id="scr-title" class="screen hidden" aria-label="Isekai title">
+  <div class="title-art"></div>
+  <div class="title-box">
+    <p class="kicker">Pass or Cash presents</p>
+    <h1 class="logo">ISEKAI<span>I woke up in another world</span></h1>
+    <p id="title-msg" class="sub">A tiny online world. Level up fast, pick 3 skills, craft what you remember from home.</p>
+    <div id="title-actions" class="row"></div>
+    <a class="credits-link" href="/game/credits">Credits</a> · <a class="credits-link" href="/">Back to Pass or Cash</a>
+  </div>
+</section>
+
+<!-- ===== Intro cinematic ===== -->
+<section id="scr-intro" class="screen hidden" aria-label="Intro">
+  <div id="intro-text" class="intro-text" aria-live="polite"></div>
+  <div id="intro-flash" class="flash"></div>
+  <button id="intro-skip" class="skip">Skip ▸</button>
+</section>
+
+<!-- ===== Character creation ===== -->
+<section id="scr-create" class="screen hidden" aria-label="Create your character">
+  <div class="title-art dim"></div>
+  <div id="create-origin" class="sysbox wide">
+    <div class="sys-head"><span>【System】</span><span class="sys-sub">Origin Assignment</span></div>
+    <p class="sys-line">Analyzing your soul… A new life has been assigned.</p>
+    <div class="origin-card" id="origin-card">
+      <div class="oc-inner">
+        <div class="oc-back"><div class="oc-sigil">✦</div></div>
+        <div class="oc-front">
+          <img id="oc-portrait" alt="">
+          <div class="oc-info">
+            <span id="oc-rarity" class="rarity"></span>
+            <h2 id="oc-name"></h2>
+            <p id="oc-perk" class="perk"></p>
+            <p id="oc-text" class="muted"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="row center">
+      <button id="btn-reroll" class="btn ghost">⟳ Reroll <small id="reroll-left"></small></button>
+      <button id="btn-accept" class="btn primary">Accept this life ▸</button>
+    </div>
+  </div>
+  <div id="create-skills" class="sysbox wide hidden">
+    <div class="sys-head"><span>【System】</span><span class="sys-sub">Major Skills · choose 3</span></div>
+    <p class="sys-line">Choose exactly <b>three</b> Major Skills. They are bound to your soul and <b>cannot be changed</b>. Some combinations hide a secret…</p>
+    <div id="skill-grid" class="skill-grid" role="group" aria-label="Major skills"></div>
+    <div id="combo-hint" class="combo-hint" aria-live="polite"></div>
+    <label class="name-row"><span>Your name in this world</span><input id="char-name" maxlength="16" autocomplete="off" placeholder="e.g. Kaito" aria-label="Character name"></label>
+    <p id="create-err" class="err" role="alert"></p>
+    <div class="row center"><button id="btn-back" class="btn ghost">◂ Back</button><button id="btn-create" class="btn primary" disabled>Bind skills &amp; begin ▸</button></div>
+  </div>
+</section>
+
+<!-- ===== In-game HUD ===== -->
+<section id="hud" class="hidden" aria-label="Game">
+  <div id="hud-me" class="glass">
+    <div class="pf"><img id="hud-portrait" alt=""><span id="hud-rank" class="rank-chip">F</span></div>
+    <div class="bars">
+      <div class="nm"><b id="hud-name"></b> <span id="hud-lvl" class="lvl"></span></div>
+      <div class="bar hp"><i id="hud-hp"></i><span id="hud-hp-t"></span></div>
+      <div class="bar xp"><i id="hud-xp"></i><span id="hud-xp-t"></span></div>
+      <div class="gold">🪙 <span id="hud-gold">0</span> <span id="hud-tok" class="tok" title="Reward tokens earned today (max 15)"></span></div>
+    </div>
+  </div>
+  <div id="hud-zone" class="zone-pill glass"></div>
+  <div id="hud-menu">
+    <button data-open="quests" class="hb glass" aria-label="Quests">📜<i id="q-dot" class="dot hidden"></i></button>
+    <button data-open="bag" class="hb glass" aria-label="Bag">🎒</button>
+    <button data-open="craft" class="hb glass" aria-label="Crafting">🛠️</button>
+    <button data-open="party" class="hb glass" aria-label="Party">👥</button>
+    <button data-open="property" class="hb glass" aria-label="Property">🏠</button>
+    <button data-open="more" class="hb glass" aria-label="Menu">⋯</button>
+  </div>
+  <canvas id="minimap" width="120" height="90" class="glass" aria-label="Minimap"></canvas>
+  <div id="event-banner" class="event-banner hidden" role="status"></div>
+  <div id="chat-log" class="chat-log" aria-live="polite"></div>
+  <form id="chat-form" class="chat-form hidden"><input id="chat-in" maxlength="140" placeholder="Say something… (/p for party)" aria-label="Chat"><button class="btn primary sm">Send</button></form>
+  <button id="chat-btn" class="hb glass chat-btn" aria-label="Chat">💬</button>
+  <div id="joy" class="joy" aria-hidden="true"><div class="joy-base"><div class="joy-knob"></div></div></div>
+  <div id="skills" class="skills">
+    <button id="sk-0" class="sk basic" data-slot="0" aria-label="Attack"><span class="ic">👊</span><i class="cdr"></i></button>
+    <button id="sk-1" class="sk" data-slot="1"><span class="ic"></span><b class="tier"></b><i class="cdr"></i></button>
+    <button id="sk-2" class="sk" data-slot="2"><span class="ic"></span><b class="tier"></b><i class="cdr"></i></button>
+    <button id="sk-3" class="sk" data-slot="3"><span class="ic"></span><b class="tier"></b><i class="cdr"></i></button>
+    <button id="sk-4" class="sk uniq locked" data-slot="4" aria-label="Unique skill"><span class="ic">？</span><i class="cdr"></i></button>
+    <button id="sk-act" class="sk act hidden" aria-label="Interact"><span class="ic">✋</span><em></em></button>
+  </div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="dead" class="dead hidden"><h2>You have fallen…</h2><p id="dead-t"></p></div>
+</section>
+
+<div id="sys-layer" aria-live="assertive"></div>
+<div id="sheet" class="sheet hidden" role="dialog" aria-modal="true"><div class="sheet-card glass"><header><h3 id="sheet-title"></h3><button id="sheet-x" class="x" aria-label="Close">✕</button></header><div id="sheet-body" class="sheet-body"></div></div></div>
+<div id="loading" class="loading"><div class="spinner"></div><p>Connecting to the other world…</p></div>
+
+<script src="/game/vendor/pixi.min.js"></script>
+<script src="/game/data.js"></script>
+<script src="/game/client.js"></script>
+</body>
+</html>

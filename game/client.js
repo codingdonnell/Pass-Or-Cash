@@ -1,0 +1,893 @@
+// Isekai mini-MMO — browser client. PixiJS (WebGL) world with day/night lighting, particles, screen shake and smooth
+// camera; HTML glass UI on top. The server is authoritative: we send inputs, render what it says, and predict only
+// our own movement (same collision rules) so it feels instant.
+(() => {
+  const G = window.ISEKAI;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const now = () => performance.now();
+  const api = async (method, path, body) => {
+    const r = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(d.error || 'Something went wrong.'), { data: d, status: r.status });
+    return d;
+  };
+  const show = (id, on = true) => $(id).classList.toggle('hidden', !on);
+  const MAPS = G.maps();
+  const RANKC = Object.fromEntries(G.RANKS.map((r) => [r.id, r.color]));
+  const isTouch = matchMedia('(hover: none), (pointer: coarse)').matches;
+
+  // ---------------- toasts + System windows ----------------
+  function toast(text) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = text; $('toasts').appendChild(t); setTimeout(() => t.remove(), 2700); }
+  const sysQueue = []; let sysOpen = false;
+  function sysPop(title, text, kind = '', btn = 'OK', ms = 5200) {
+    return new Promise((res) => { sysQueue.push({ title, text, kind, btn, ms, res }); if (!sysOpen) nextSys(); });
+  }
+  function nextSys() {
+    const s = sysQueue.shift(); if (!s) { sysOpen = false; return; }
+    sysOpen = true;
+    const el = document.createElement('div');
+    el.className = 'sysbox sys-pop ' + (s.kind || '');
+    el.innerHTML = `<div class="sys-head"><span>【System】</span><span class="sys-sub">${esc(s.title)}</span></div><div class="sys-body"></div><div class="row"><button class="btn primary sm">${esc(s.btn)}</button></div>`;
+    $('sys-layer').appendChild(el);
+    const body = el.querySelector('.sys-body'); let i = 0;
+    const type = setInterval(() => { i += 2; body.textContent = s.text.slice(0, i); if (i >= s.text.length) clearInterval(type); }, 16);
+    let done = false;
+    const close = () => { if (done) return; done = true; clearInterval(type); el.classList.add('out'); setTimeout(() => { el.remove(); s.res(); nextSys(); }, 280); };
+    el.querySelector('button').addEventListener('click', close);
+    if (s.ms) setTimeout(close, s.ms);
+  }
+
+  // ---------------- boot / title ----------------
+  let state = null;
+  async function boot() {
+    try { state = await api('GET', '/api/game/state'); } catch { state = { loggedIn: false }; }
+    $('loading').classList.add('gone');
+    if (!state.loggedIn) return title('Log in to wake up in another world.', `<a class="btn primary" href="/?auth=login&next=/game">Log in</a><a class="btn ghost" href="/?auth=signup&next=/game">Sign up</a>`);
+    if (!state.joined) return title('Join Pass or Cash (free or paid) to play.', `<a class="btn primary" href="/#pricing">Join free</a>`);
+    const c = state.character;
+    if (!c || !c.created) return title('Your new life is waiting.', `<button class="btn primary" id="t-start">Begin ▸</button>`, () => $('t-start').addEventListener('click', () => intro()));
+    title(`Welcome back, ${c.name}. Lv ${c.level} · Rank ${c.rank}`, `<button class="btn primary" id="t-start">Enter the world ▸</button>`, () => $('t-start').addEventListener('click', () => { show('scr-title', false); startGame(); }));
+  }
+  function title(msg, actions, after) { $('title-msg').textContent = msg; $('title-actions').innerHTML = actions; show('scr-title'); after && after(); }
+
+  // ---------------- intro cinematic ----------------
+  async function intro() {
+    show('scr-title', false); show('scr-intro');
+    const box = $('intro-text'); let skip = false;
+    $('intro-skip').onclick = () => { skip = true; };
+    const wait = (ms) => new Promise((r) => { const t0 = Date.now(); (function w() { if (skip || Date.now() - t0 >= ms) r(); else setTimeout(w, 30); })(); });
+    const typeLine = async (s, ms = 34) => { box.textContent = ''; for (let i = 1; i <= s.length && !skip; i++) { box.textContent = s.slice(0, i); await wait(ms); } box.textContent = s; };
+    await typeLine('Another late night.\nYou\'re walking home, phone in hand, thinking about tomorrow…'); await wait(1300);
+    await typeLine('The crosswalk light turns green.'); await wait(900);
+    if (!skip) { box.innerHTML = '<span class="horn">HOOOONK—!!</span>'; $('scr-intro').classList.add('shake'); await wait(900); $('intro-flash').classList.add('go'); await wait(700); }
+    $('scr-intro').classList.remove('shake'); box.textContent = ''; await wait(900);
+    await typeLine('…'); await wait(700);
+    await typeLine('Birdsong. Warm sunlight. The smell of grass.\nYou open your eyes in a forest you have never seen.'); await wait(1400);
+    show('scr-intro', false);
+    $('intro-flash').classList.remove('go');
+    await create();
+  }
+
+  // ---------------- character creation ----------------
+  async function create() {
+    show('scr-create'); show('create-origin'); show('create-skills', false);
+    await sysPop('Welcome', 'Welcome, Otherworlder.\nYour soul has crossed into this world.\nInitializing your Status…', '', 'Continue', 0);
+    let r;
+    try { r = await api('POST', '/api/game/roll'); } catch (e) { toast(e.message); return; }
+    const card = $('origin-card');
+    const reveal = (o, left) => {
+      const O = G.ORIGINS[o];
+      card.classList.remove('flipped');
+      setTimeout(() => {
+        $('oc-portrait').src = `/game/assets/portrait-${O.portrait}.webp`;
+        $('oc-name').textContent = O.name; $('oc-rarity').textContent = O.rarity; $('oc-rarity').className = 'rarity ' + O.rarity;
+        $('oc-perk').textContent = '✦ ' + O.perk; $('oc-text').textContent = O.perkText;
+        card.classList.add('flipped');
+      }, 350);
+      $('reroll-left').textContent = `(${left} left)`; $('btn-reroll').disabled = left <= 0;
+    };
+    reveal(r.origin, r.rerollsLeft);
+    $('btn-reroll').onclick = async () => { $('btn-reroll').disabled = true; try { const x = await api('POST', '/api/game/reroll'); r = x; reveal(x.origin, 0); } catch (e) { toast(e.message); } };
+    $('btn-accept').onclick = () => { show('create-origin', false); show('create-skills'); };
+    $('btn-back').onclick = () => { show('create-skills', false); show('create-origin'); };
+    // skills
+    const pick = new Set();
+    const grid = $('skill-grid');
+    grid.innerHTML = Object.entries(G.SKILLS).map(([k, s]) => `<button class="sg" data-k="${k}" aria-pressed="false"><span class="i">${s.icon}</span><span class="n">${esc(s.name)}</span><span class="d">${esc(s.desc)}</span></button>`).join('');
+    const sync = () => {
+      grid.querySelectorAll('.sg').forEach((b) => { const on = pick.has(b.dataset.k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      const set = [...pick];
+      const has = new Set(set);
+      const combo = set.length === 3 && (G.UNIQUES.find((u) => u.set.length === 3 && u.set.every((k) => has.has(k))) || G.UNIQUES.find((u) => u.set.length === 2 && u.set.every((k) => has.has(k))));
+      $('combo-hint').textContent = set.length < 3 ? `${set.length}/3 selected` : combo ? '✦ These skills resonate… a hidden Unique Skill sleeps here ✦' : '3/3 selected';
+      $('btn-create').disabled = set.length !== 3 || $('char-name').value.trim().length < 2;
+    };
+    grid.onclick = (e) => { const b = e.target.closest('.sg'); if (!b) return; const k = b.dataset.k; if (pick.has(k)) pick.delete(k); else if (pick.size < 3) pick.add(k); else toast('Only 3 Major Skills. Unselect one first.'); sync(); };
+    $('char-name').oninput = sync; sync();
+    $('btn-create').onclick = async () => {
+      $('create-err').textContent = '';
+      $('btn-create').disabled = true;
+      try {
+        await api('POST', '/api/game/create', { name: $('char-name').value.trim(), skills: [...pick] });
+        show('scr-create', false);
+        await sysPop('Status Registered', `Name: ${$('char-name').value.trim()}\nOrigin: ${G.ORIGINS[r.origin].name}\nMajor Skills: ${[...pick].map((k) => G.SKILLS[k].name).join(' · ')}\n\nYour skills are now bound to your soul.`, '', 'Begin', 0);
+        startGame();
+      } catch (e) { $('create-err').textContent = e.message; $('btn-create').disabled = false; }
+    };
+  }
+
+  // ================= RENDERER =================
+  let app, world, top, ui, groundSprite, objSprite, entLayer, fxLayer, lightRT, lightSprite, lightCont, ambientG, cloud, tex = {}, zoom = 3;
+  const SHEETS = {};
+  const T = (id) => {
+    if (id === 'goblin') return SHEETS.goblin;
+    const sheet = id >= 1000 ? SHEETS.dungeon : SHEETS.town; const i = id % 1000;
+    const k = id + '';
+    return tex[k] || (tex[k] = new PIXI.Texture(sheet.baseTexture, new PIXI.Rectangle((i % 12) * 16, Math.floor(i / 12) * 16, 16, 16)));
+  };
+  function canvasTex(size, draw) { const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size); return PIXI.Texture.from(c, { scaleMode: PIXI.SCALE_MODES.LINEAR }); }
+  const radial = (stops) => (g, s) => { const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); stops.forEach(([o, c]) => gr.addColorStop(o, c)); g.fillStyle = gr; g.fillRect(0, 0, s, s); };
+  async function initPixi() {
+    PIXI.BaseTexture.defaultOptions.scaleMode = PIXI.SCALE_MODES.NEAREST;
+    app = new PIXI.Application({ resizeTo: window, backgroundColor: 0x0a1020, antialias: false, resolution: Math.min(window.devicePixelRatio || 1, 2), autoDensity: true, powerPreference: 'high-performance' });
+    $('stage').appendChild(app.view);
+    const [town, dungeon, goblin] = await Promise.all(['/game/assets/town.png', '/game/assets/dungeon.png', '/game/assets/goblin.png'].map((u) => PIXI.Assets.load(u)));
+    SHEETS.town = town; SHEETS.dungeon = dungeon; SHEETS.goblin = goblin;
+    tex.glow = canvasTex(128, radial([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']]));
+    tex.light = canvasTex(256, radial([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,.6)'], [1, 'rgba(255,255,255,0)']]));
+    tex.shadow = canvasTex(64, radial([[0, 'rgba(0,0,0,.55)'], [0.6, 'rgba(0,0,0,.3)'], [1, 'rgba(0,0,0,0)']]));
+    tex.dot = canvasTex(32, radial([[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,.8)'], [1, 'rgba(255,255,255,0)']]));
+    tex.spark = canvasTex(64, (g, s) => { g.translate(s / 2, s / 2); g.fillStyle = '#fff'; for (let i = 0; i < 2; i++) { g.rotate(Math.PI / 2 * i); g.beginPath(); g.moveTo(0, -s / 2); g.quadraticCurveTo(3, -3, s / 2, 0); g.quadraticCurveTo(3, 3, 0, s / 2); g.quadraticCurveTo(-3, 3, -s / 2, 0); g.quadraticCurveTo(-3, -3, 0, -s / 2); g.fill(); } });
+    tex.leaf = canvasTex(32, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(16, 16, 12, 6, 0.6, 0, Math.PI * 2); g.fill(); });
+    tex.cloud = canvasTex(512, (g, s) => { for (let i = 0; i < 9; i++) { const x = (i * 137) % s, y = (i * 263) % s, r = 60 + (i * 37) % 90; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(0,0,0,.9)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); } });
+    world = new PIXI.Container(); top = new PIXI.Container(); ui = new PIXI.Container();
+    entLayer = new PIXI.Container(); entLayer.sortableChildren = true; fxLayer = new PIXI.Container();
+    groundSprite = new PIXI.Sprite(); objSprite = new PIXI.Sprite();
+    cloud = new PIXI.TilingSprite(tex.cloud, 2048, 2048); cloud.alpha = 0.10; cloud.tileScale.set(1.6);
+    world.addChild(groundSprite, objSprite, cloud, entLayer, fxLayer);
+    lightCont = new PIXI.Container(); ambientG = new PIXI.Graphics(); lightCont.addChild(ambientG);
+    lightSprite = new PIXI.Sprite(); lightSprite.blendMode = PIXI.BLEND_MODES.MULTIPLY;
+    app.stage.addChild(world, lightSprite, top, ui);
+    resize(); window.addEventListener('resize', resize);
+    app.ticker.add(frame);
+  }
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    zoom = clamp(Math.round(Math.min(w, h) / 130 * 2) / 2, 2.5, 4.5);
+    if (lightRT) lightRT.destroy(true);
+    lightRT = PIXI.RenderTexture.create({ width: Math.ceil(w / 2), height: Math.ceil(h / 2), scaleMode: PIXI.SCALE_MODES.LINEAR });
+    lightSprite.texture = lightRT; lightSprite.scale.set(2);
+  }
+  // Bake the map (ground + static objects + soft shadows) into two textures.
+  function bakeMap(map) {
+    const W = map.w * 16, H = map.h * 16;
+    const g = new PIXI.Container(), o = new PIXI.Container();
+    for (let i = 0; i < map.w * map.h; i++) {
+      const x = (i % map.w) * 16, y = Math.floor(i / map.w) * 16;
+      const s = new PIXI.Sprite(T(map.ground[i])); s.position.set(x, y); g.addChild(s);
+      if (map.obj[i] >= 0) {
+        const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.position.set(x + 9, y + 15); sh.width = 18; sh.height = 7; sh.alpha = 0.7; g.addChild(sh);
+        const t = new PIXI.Sprite(T(map.obj[i])); t.position.set(x, y); o.addChild(t);
+      }
+    }
+    if (map.id === 'forest') { const tint = new PIXI.Graphics(); tint.beginFill(0x1a3a2a, 0.18).drawRect(0, 0, W, H).endFill(); g.addChild(tint); }
+    const rt1 = PIXI.RenderTexture.create({ width: W, height: H, scaleMode: PIXI.SCALE_MODES.NEAREST });
+    const rt2 = PIXI.RenderTexture.create({ width: W, height: H, scaleMode: PIXI.SCALE_MODES.NEAREST });
+    app.renderer.render(g, { renderTexture: rt1, clear: true }); app.renderer.render(o, { renderTexture: rt2, clear: true });
+    g.destroy({ children: true }); o.destroy({ children: true });
+    if (groundSprite.texture && groundSprite.texture !== PIXI.Texture.EMPTY) groundSprite.texture.destroy(true);
+    if (objSprite.texture && objSprite.texture !== PIXI.Texture.EMPTY) objSprite.texture.destroy(true);
+    groundSprite.texture = rt1; objSprite.texture = rt2;
+    cloud.width = W + 400; cloud.height = H + 400; cloud.position.set(-200, -200);
+    drawMinimapBase(map);
+  }
+  const textStyle = (size, fill = '#ffffff', extra = {}) => new PIXI.TextStyle({ fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial', fontSize: size, fontWeight: '800', fill, stroke: '#0a0f1f', strokeThickness: Math.max(2, size / 5), lineJoin: 'round', ...extra });
+  const mkText = (s, size, fill, extra) => { const t = new PIXI.Text(s, textStyle(size, fill, extra)); t.resolution = Math.min(window.devicePixelRatio || 1, 2); t.anchor.set(0.5, 1); return t; };
+
+  // ================= WORLD STATE =================
+  const ents = new Map(); // id -> entity
+  let me = null, myId = null, zoneInfo = null, map = null, ws = null, plots = [], plotDefs = [], objs = new Map(), nodeCd = {}, eventInfo = null, personalInfo = null, festivalUntil = 0;
+  let pred = null, cam = { x: 0, y: 0 }, shake = 0, target = null, moveTo = null, interactTarget = null, dayT0 = 0, dayMs = 1, clockSkew = 0;
+  const cooldowns = {};
+  const particles = []; const tweens = [];
+  function tween(dur, fn, done) { tweens.push({ t0: now(), dur, fn, done }); }
+  function emit(x, y, n, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const s = new PIXI.Sprite(o.tex || tex.dot); s.anchor.set(0.5); s.blendMode = o.blend ?? PIXI.BLEND_MODES.ADD; s.tint = Array.isArray(o.color) ? o.color[i % o.color.length] : (o.color ?? 0xffffff);
+      const a = o.angle != null ? o.angle + (Math.random() - 0.5) * (o.spread ?? 6.3) : Math.random() * Math.PI * 2;
+      const sp = (o.speed ?? 40) * (0.4 + Math.random() * 0.8);
+      const sc = (o.size ?? 6) * (0.6 + Math.random() * 0.8) / 32;
+      s.scale.set(sc); s.position.set(x * 16 + (Math.random() - 0.5) * (o.jitter ?? 4), y * 16 + (Math.random() - 0.5) * (o.jitter ?? 4));
+      (o.layer || fxLayer).addChild(s);
+      particles.push({ s, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp + (o.vy ?? 0), g: o.gravity ?? 0, life: (o.life ?? 0.7) * (0.6 + Math.random() * 0.6), t: 0, sc, grow: o.grow ?? -0.6, drag: o.drag ?? 0.9, spin: o.spin ?? 0 });
+    }
+  }
+  function tickParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i]; p.t += dt;
+      if (p.t >= p.life) { p.s.destroy(); particles.splice(i, 1); continue; }
+      const k = p.t / p.life;
+      p.vx *= Math.pow(p.drag, dt * 10); p.vy = p.vy * Math.pow(p.drag, dt * 10) + p.g * dt;
+      p.s.x += p.vx * dt; p.s.y += p.vy * dt; p.s.alpha = 1 - k * k; p.s.scale.set(Math.max(0.01, p.sc * (1 + p.grow * k))); p.s.rotation += p.spin * dt;
+    }
+    for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; const k = clamp((now() - tw.t0) / tw.dur, 0, 1); tw.fn(k); if (k >= 1) { tweens.splice(i, 1); tw.done && tw.done(); } }
+  }
+  const tempLights = [];
+  function flashLight(x, y, color = 0xffffff, radius = 4, ms = 400) { tempLights.push({ x, y, color, radius, t0: now(), ms }); }
+
+  // ---------- entities ----------
+  function makeEnt(e) {
+    const c = new PIXI.Container();
+    const shadow = new PIXI.Sprite(tex.shadow); shadow.anchor.set(0.5); shadow.width = 14 * (e.scale || 1); shadow.height = 5 * (e.scale || 1); shadow.alpha = 0.8;
+    const aura = new PIXI.Sprite(tex.glow); aura.anchor.set(0.5); aura.blendMode = PIXI.BLEND_MODES.ADD; aura.alpha = 0; aura.y = -6;
+    const body = new PIXI.Sprite(T(e.sprite)); body.anchor.set(0.5, 1); body.scale.set(e.scale || 1);
+    const flash = new PIXI.Sprite(body.texture); flash.anchor.set(0.5, 1); flash.scale.set(e.scale || 1); flash.blendMode = PIXI.BLEND_MODES.ADD; flash.alpha = 0;
+    const bike = new PIXI.Graphics(); bike.visible = false;
+    bike.lineStyle(1.2, 0x2b2f3a, 1).drawCircle(-5, -1.5, 3).drawCircle(5, -1.5, 3).moveTo(-5, -1.5).lineTo(-1, -6).lineTo(5, -1.5).moveTo(-1, -6).lineTo(3, -6);
+    c.addChild(shadow, aura, bike, body, flash);
+    const label = mkText('', e.k === 'p' ? 12 : 11, e.k === 'p' ? '#ffffff' : e.boss ? '#ffb4b4' : '#ffd9a8');
+    const hpbar = new PIXI.Graphics();
+    const lab = new PIXI.Container(); lab.addChild(hpbar, label);
+    entLayer.addChild(c); ui.addChild(lab);
+    const ent = { ...e, c, body, flash, shadow, aura, bike, label, hpbar, lab, buf: [], rx: e.x, ry: e.y, walk: Math.random() * 6, born: now(), flashT: 0, squash: 0 };
+    ent.buf.push({ t: now(), x: e.x, y: e.y });
+    setLabel(ent);
+    c.alpha = 0; tween(350, (k) => { c.alpha = k; });
+    return ent;
+  }
+  function setLabel(e) {
+    if (e.k === 'p') { e.label.text = `${e.name}  Lv${e.lvl}`; const rc = RANKC[e.rank] || 0x9aa4b8; e.aura.tint = rc; e.aura.alpha = e.rank === 'F' ? 0 : 0.35 + 0.1 * 'FEDC'.indexOf(e.rank); e.aura.width = e.aura.height = 26 + 6 * 'FEDC'.indexOf(e.rank); e.label.style.fill = e.id === myId ? '#9eeaff' : '#ffffff'; e.bike.visible = !!e.bike_; }
+    else e.label.text = e.name;
+  }
+  function addEnt(e) {
+    if (ents.has(e.id)) { const x = ents.get(e.id); Object.assign(x, { hp: e.hp, maxhp: e.maxhp }); return; }
+    if (e.k === 'p') e.bike_ = e.bike;
+    const ent = makeEnt(e); ents.set(e.id, ent);
+    if (e.id === myId) { pred = { x: e.x, y: e.y }; }
+    if (e.boss) { ent.aura.tint = 0xff3b3b; ent.aura.alpha = 0.5; ent.aura.width = ent.aura.height = 90; }
+  }
+  function delEnt(id, quiet) {
+    const e = ents.get(id); if (!e) return;
+    ents.delete(id);
+    if (target === id) target = null;
+    if (!quiet && e.k === 'm') {
+      emit(e.rx, e.ry - 0.4, 18, { color: [0xffffff, 0xffd36b, 0xa0e8ff], speed: 70, size: 7, life: 0.6 });
+      emit(e.rx, e.ry - 0.4, 6, { tex: tex.spark, color: 0xffe9a8, speed: 30, size: 10, life: 0.8, grow: 0.5 });
+      tween(300, (k) => { e.c.alpha = 1 - k; e.c.scale.set(1 + k * 0.4, 1 - k * 0.7); e.lab.alpha = 1 - k; }, () => { e.c.destroy({ children: true }); e.lab.destroy({ children: true }); });
+    } else { e.c.destroy({ children: true }); e.lab.destroy({ children: true }); }
+  }
+  function dmgText(x, y, s, color, size = 16, crit = false) {
+    const t = mkText(s, crit ? size * 1.5 : size, color, crit ? { stroke: '#4a1500' } : {});
+    ui.addChild(t); const wx = x, wy = y; const dx = (Math.random() - 0.5) * 0.6;
+    const t0 = now();
+    tween(900, (k) => { const sp = toScreen(wx + dx * k, wy - 0.9 - k * 1.1); t.position.set(sp.x, sp.y); t.alpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; const b = k < 0.15 ? 0.6 + k / 0.15 * 0.7 : 1.3 - Math.min(0.3, (k - 0.15)); t.scale.set(b); }, () => t.destroy());
+    return t0;
+  }
+  function hitFlash(e, color = 0xffffff) { if (!e) return; e.flashT = 1; e.flash.tint = color; e.squash = 1; }
+  function toScreen(x, y) { return { x: (x * 16 - cam.x) * zoom + app.screen.width / 2 + shakeX, y: (y * 16 - cam.y) * zoom + app.screen.height / 2 + shakeY }; }
+  function toWorld(sx, sy) { return { x: ((sx - app.screen.width / 2) / zoom + cam.x) / 16, y: ((sy - app.screen.height / 2) / zoom + cam.y) / 16 }; }
+  let shakeX = 0, shakeY = 0;
+  const addShake = (n) => { shake = Math.min(14, shake + n); };
+
+  // ---------- static decorations per zone (NPC markers, nodes, portals, plot signs, objects) ----------
+  let deco = [];
+  function clearDeco() { for (const d of deco) { d.c?.destroy({ children: true }); d.lab?.destroy({ children: true }); } deco = []; }
+  function buildDeco() {
+    clearDeco();
+    for (const n of map.npcs) {
+      const sprite = n.sprite;
+      const c = new PIXI.Container(); const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.width = 14; sh.height = 5;
+      const b = new PIXI.Sprite(T(sprite)); b.anchor.set(0.5, 1); c.addChild(sh, b); c.position.set((n.x + 0.5) * 16, (n.y + 0.9) * 16); c.zIndex = (n.y + 0.9) * 16; entLayer.addChild(c);
+      const icon = { quests: '📜', shop: '🪙', craft: '🛠️', property: '🏠' }[n.role];
+      const lab = new PIXI.Container(); const t = mkText(n.name.replace(/ \(.*\)/, ''), 11, '#ffe9a8'); const ic = mkText(icon, 18, '#fff'); ic.y = -18; lab.addChild(t, ic); ui.addChild(lab);
+      deco.push({ kind: 'npc', n, c, lab, ic, body: b, x: n.x + 0.5, y: n.y + 0.9 });
+    }
+    for (const n of map.nodes) {
+      const tid = { tree: 1000 + 0, rock: 0, herb: 29, bush: 5, ore: 0 }[n.type];
+      const c = new PIXI.Container(); c.position.set((n.x + 0.5) * 16, (n.y + 0.95) * 16); c.zIndex = c.y;
+      const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.width = 16; sh.height = 6; c.addChild(sh);
+      if (n.type === 'rock' || n.type === 'ore') {
+        const g = new PIXI.Graphics(); const col = n.type === 'ore' ? 0x6f7f9a : 0x8f949e;
+        g.beginFill(col).drawPolygon([-7, 0, -6, -6, -2, -10, 4, -9, 7, -4, 7, 0]).endFill(); g.beginFill(0xffffff, 0.25).drawPolygon([-5, -6, -2, -9, 2, -8, -1, -5]).endFill();
+        if (n.type === 'ore') { g.beginFill(0xffb86b).drawCircle(-2, -4, 1.4).drawCircle(3, -6, 1.2).drawCircle(2, -2, 1).endFill(); }
+        c.addChild(g);
+      } else { const s = new PIXI.Sprite(T(n.type === 'tree' ? 28 : tid)); s.anchor.set(0.5, 1); if (n.type === 'tree') s.scale.set(1.35); c.addChild(s); }
+      const glint = new PIXI.Sprite(tex.spark); glint.anchor.set(0.5); glint.scale.set(0.12); glint.blendMode = PIXI.BLEND_MODES.ADD; glint.y = -10; glint.tint = 0xfff2a8; c.addChild(glint);
+      entLayer.addChild(c);
+      deco.push({ kind: 'node', n, c, glint, x: n.x + 0.5, y: n.y + 0.5 });
+    }
+    for (const p of map.portals) {
+      const c = new PIXI.Container(); c.position.set((p.x + 0.5) * 16, (p.y + 1) * 16);
+      const g = new PIXI.Sprite(tex.glow); g.anchor.set(0.5); g.width = 40; g.height = 56; g.tint = 0x59d6ff; g.blendMode = PIXI.BLEND_MODES.ADD; c.addChild(g); fxLayer.addChild(c);
+      const lab = new PIXI.Container(); lab.addChild(mkText(p.to === 'forest' ? '→ Whispering Forest' : '← Lumina Town', 11, '#9eeaff')); ui.addChild(lab);
+      deco.push({ kind: 'portal', p, c, glow: g, lab, x: p.x + (p.x === 0 ? 1 : 0), y: p.y + 1 });
+    }
+    if (map.id === 'town') for (const pd of plotDefs) {
+      const lab = new PIXI.Container(); const t = mkText('', 10, '#ffe9a8'); lab.addChild(t); ui.addChild(lab);
+      deco.push({ kind: 'plot', pd, lab, t, x: pd.sign[0] + 0.5, y: pd.sign[1] + 0.2 });
+    }
+    syncPlotLabels(); syncObjs();
+  }
+  function syncPlotLabels() {
+    for (const d of deco) if (d.kind === 'plot') {
+      const p = plots.find((x) => x.id === d.pd.id);
+      d.t.text = !p ? '' : p.mine ? (p.rented ? `🏠 Yours · rented to ${p.renterName}` : '🏠 Your home') : p.renting ? '🏠 Your rented home' : !p.owned ? `For sale · ${p.price}g` : p.forRent ? `For rent · ${p.rentPrice}g/day` : `${p.ownerName}'s home`;
+      d.t.style.fill = p && (p.mine || p.renting) ? '#9eeaff' : !p?.owned || p?.forRent ? '#ffd36b' : '#d0d8ee';
+    }
+  }
+  let objViews = new Map();
+  function syncObjs() {
+    for (const [id, v] of objViews) if (!objs.has(id)) { v.c.destroy({ children: true }); v.lab?.destroy({ children: true }); objViews.delete(id); }
+    for (const o of objs.values()) {
+      if (objViews.has(o.id)) continue;
+      const c = new PIXI.Container(); c.position.set(o.x * 16, (o.y + 0.4) * 16); c.zIndex = c.y;
+      const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.width = 16; sh.height = 6; c.addChild(sh);
+      let label = '';
+      if (o.type === 'caravan') { const s = new PIXI.Sprite(T(57)); s.anchor.set(0.5, 1); s.scale.set(1.8); c.addChild(s); const m2 = new PIXI.Sprite(T(1086)); m2.anchor.set(0.5, 1); m2.x = 18; c.addChild(m2); label = '🐫 Caravan'; }
+      if (o.type === 'meteor') { const g = new PIXI.Sprite(tex.glow); g.anchor.set(0.5); g.width = g.height = 34; g.tint = 0x8f7bff; g.blendMode = PIXI.BLEND_MODES.ADD; const cr = new PIXI.Graphics(); cr.beginFill(0xbfe9ff).drawPolygon([0, -14, 5, -6, 3, 0, -3, 0, -5, -6]).endFill(); cr.beginFill(0x7f6bff, 0.8).drawPolygon([0, -14, 5, -6, 0, -4]).endFill(); c.addChild(g, cr); label = '💎 Meteor'; }
+      if (o.type === 'lost') { const s = new PIXI.Sprite(T(1100)); s.anchor.set(0.5, 1); c.addChild(s); label = '❗ Lost traveler'; }
+      if (o.type === 'chest') { const g = new PIXI.Sprite(tex.glow); g.anchor.set(0.5); g.width = g.height = 30; g.tint = 0xffd36b; g.blendMode = PIXI.BLEND_MODES.ADD; g.y = -6; const s = new PIXI.Sprite(T(1089)); s.anchor.set(0.5, 1); c.addChild(g, s); label = '🎁 Chest'; }
+      entLayer.addChild(c);
+      const lab = new PIXI.Container(); lab.addChild(mkText(label, 11, '#ffe9a8')); ui.addChild(lab);
+      objViews.set(o.id, { o, c, lab });
+      if (o.type === 'meteor') { emit(o.x, o.y - 6, 30, { color: [0xbfe9ff, 0x8f7bff], speed: 20, vy: 260, size: 8, life: 0.4 }); }
+    }
+  }
+
+  // ---------- minimap ----------
+  let mmBase = null;
+  function drawMinimapBase(m) {
+    const c = document.createElement('canvas'); c.width = m.w; c.height = m.h; const g = c.getContext('2d');
+    for (let i = 0; i < m.w * m.h; i++) { const t = m.ground[i]; g.fillStyle = m.solid[i] ? (m.obj[i] >= 48 && m.obj[i] < 100 ? '#c45a4a' : '#2f6b3a') : (t === 43 ? '#9aa3a8' : [12, 13, 14, 24, 25, 26, 36, 37, 38].includes(t) ? '#d9a066' : '#5fae5a'); g.fillRect(i % m.w, Math.floor(i / m.w), 1, 1); }
+    mmBase = c;
+  }
+  function drawMinimap() {
+    const cv = $('minimap'); if (!mmBase || !map) return; const g = cv.getContext('2d');
+    const sx = cv.width / map.w, sy = cv.height / map.h; g.imageSmoothingEnabled = false; g.clearRect(0, 0, cv.width, cv.height); g.globalAlpha = 0.9; g.drawImage(mmBase, 0, 0, cv.width, cv.height); g.globalAlpha = 1;
+    for (const e of ents.values()) { g.fillStyle = e.id === myId ? '#ffffff' : e.k === 'p' ? '#59d6ff' : e.boss ? '#ff3b3b' : e.owner ? '#ff7ad9' : '#ffb15c'; const r = e.id === myId ? 2.5 : e.boss ? 3 : 1.4; g.beginPath(); g.arc(e.rx * sx, e.ry * sy, r, 0, 7); g.fill(); }
+    for (const o of objs.values()) { g.fillStyle = '#ffd36b'; g.fillRect(o.x * sx - 2, o.y * sy - 2, 4, 4); }
+    // compass: arrow from you toward the boss / event
+    if (me?.bag?.compass && pred) {
+      const goal = [...objs.values()][0] || (map.bossSpot ? { x: map.bossSpot[0], y: map.bossSpot[1] } : null);
+      if (goal) { const a = Math.atan2(goal.y - pred.y, goal.x - pred.x); g.save(); g.translate(pred.x * sx, pred.y * sy); g.rotate(a); g.fillStyle = '#ffd36b'; g.beginPath(); g.moveTo(12, 0); g.lineTo(5, -3); g.lineTo(5, 3); g.fill(); g.restore(); }
+    }
+  }
+
+  // ---------- day / night ----------
+  function daylight() {
+    const ph = (((Date.now() + clockSkew - dayT0) % dayMs) + dayMs) % dayMs / dayMs; // 0..1
+    // 0-.45 day, .45-.55 dusk, .55-.9 night, .9-1 dawn
+    const day = [1, 1, 1], dusk = [1, 0.72, 0.55], night = [0.32, 0.38, 0.62];
+    let c;
+    if (ph < 0.45) c = day; else if (ph < 0.5) c = mix(day, dusk, (ph - 0.45) / 0.05); else if (ph < 0.56) c = mix(dusk, night, (ph - 0.5) / 0.06); else if (ph < 0.9) c = night; else if (ph < 0.95) c = mix(night, dusk, (ph - 0.9) / 0.05); else c = mix(dusk, day, (ph - 0.95) / 0.05);
+    const dark = map?.dark || 0;
+    c = c.map((v) => v * (1 - dark * 0.55));
+    return { color: c, night: c[0] < 0.6 };
+  }
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const rgb = (c) => (Math.round(clamp(c[0], 0, 1) * 255) << 16) | (Math.round(clamp(c[1], 0, 1) * 255) << 8) | Math.round(clamp(c[2], 0, 1) * 255);
+  const lightPool = [];
+  function renderLights(dl) {
+    const w = lightRT.width, h = lightRT.height;
+    ambientG.clear().beginFill(rgb(dl.color)).drawRect(0, 0, w, h).endFill();
+    let n = 0;
+    const L = (x, y, r, color, a = 1) => {
+      let s = lightPool[n]; if (!s) { s = new PIXI.Sprite(tex.light); s.anchor.set(0.5); s.blendMode = PIXI.BLEND_MODES.ADD; lightCont.addChild(s); lightPool.push(s); }
+      const p = toScreen(x, y); s.visible = true; s.position.set(p.x / 2, p.y / 2); s.width = s.height = r * 16 * zoom; s.tint = color; s.alpha = a; n++;
+    };
+    const night = 1 - dl.color[0];
+    if (pred) L(pred.x, pred.y - 0.4, me?.bag?.lantern ? 9 : 5.5, me?.bag?.lantern ? 0xffd9a0 : 0xc8d8ff, 0.35 + night * 0.9);
+    for (const e of ents.values()) if (e.k === 'p' && e.id !== myId) L(e.rx, e.ry - 0.4, 4, 0xc8d8ff, 0.2 + night * 0.6);
+    for (const d of deco) { if (d.kind === 'portal') L(d.x, d.y, 6, 0x59d6ff, 0.6 + night * 0.4); if (d.kind === 'npc') L(d.x, d.y - 0.5, 4.5, 0xffc27a, 0.3 + night * 0.7); }
+    for (const v of objViews.values()) L(v.o.x, v.o.y, v.o.type === 'meteor' ? 6 : 4, v.o.type === 'meteor' ? 0x9f8bff : 0xffd36b, 0.5 + night * 0.5);
+    for (const f of fireflies) L(f.x, f.y, 1.6, 0xd8ff7a, f.a * night);
+    const t = now();
+    for (let i = tempLights.length - 1; i >= 0; i--) { const l = tempLights[i]; const k = (t - l.t0) / l.ms; if (k >= 1) { tempLights.splice(i, 1); continue; } L(l.x, l.y, l.radius * (1 + k * 0.3), l.color, 1 - k); }
+    for (let i = n; i < lightPool.length; i++) lightPool[i].visible = false;
+    app.renderer.render(lightCont, { renderTexture: lightRT, clear: true });
+  }
+  // ambient: fireflies (night), leaves / petals (day)
+  const fireflies = []; let ambT = 0;
+  function ambient(dt, dl) {
+    if (!pred || !map) return;
+    while (fireflies.length < (map.id === 'forest' ? 14 : 6)) fireflies.push({ x: pred.x + (Math.random() - 0.5) * 18, y: pred.y + (Math.random() - 0.5) * 12, vx: 0, vy: 0, a: 0, ph: Math.random() * 6 });
+    for (const f of fireflies) { f.ph += dt; f.vx += (Math.random() - 0.5) * dt * 2; f.vy += (Math.random() - 0.5) * dt * 2; f.vx *= 0.98; f.vy *= 0.98; f.x += f.vx * dt; f.y += f.vy * dt; f.a = 0.5 + 0.5 * Math.sin(f.ph * 3); if (Math.abs(f.x - pred.x) > 12 || Math.abs(f.y - pred.y) > 9) { f.x = pred.x + (Math.random() - 0.5) * 18; f.y = pred.y + (Math.random() - 0.5) * 12; } }
+    ambT += dt;
+    if (ambT > (festivalUntil > Date.now() ? 0.05 : 0.35)) {
+      ambT = 0;
+      const x = pred.x + (Math.random() - 0.5) * 16, y = pred.y - 6;
+      if (festivalUntil > Date.now()) emit(x, y, 1, { blend: PIXI.BLEND_MODES.NORMAL, tex: tex.leaf, color: [0xff7ad9, 0x59d6ff, 0xffd36b, 0x6dffb0], speed: 10, vy: 40, size: 9, life: 4, grow: 0, drag: 1, spin: 4 });
+      else if (!dl.night) emit(x, y, 1, { blend: PIXI.BLEND_MODES.NORMAL, tex: tex.leaf, color: map.id === 'forest' ? [0x8fcf5a, 0xd9a04a] : [0xffc0d8, 0xffffff], speed: 12, vy: 22, size: 8, life: 5, grow: 0, drag: 1, spin: 2 });
+      else if (map.id === 'forest') emit(x, y + 6, 1, { color: 0xd8ff7a, speed: 6, size: 5, life: 3, grow: 0, drag: 1 });
+    }
+  }
+
+  // ---------- frame ----------
+  let lastFrame = now(), lastInputSent = 0, sentInput = { x: 0, y: 0 };
+  function frame() {
+    const t = now(); const dt = Math.min(0.05, (t - lastFrame) / 1000); lastFrame = t;
+    if (!map) return;
+    // input → predicted movement
+    const inp = currentInput();
+    if (pred && me && myEnt() && !(myEnt().dead)) {
+      const sp = me.stats?.spd || 4.2;
+      if (inp.x || inp.y) { const p = stepMove(pred, inp, sp, dt); pred.x = p.x; pred.y = p.y; }
+      const srv = myEnt().buf[myEnt().buf.length - 1];
+      if (srv) { const d = Math.hypot(srv.x - pred.x, srv.y - pred.y); if (d > 1.6) { pred.x = srv.x; pred.y = srv.y; } else if (!(inp.x || inp.y)) { pred.x = lerp(pred.x, srv.x, 0.12); pred.y = lerp(pred.y, srv.y, 0.12); } else { pred.x = lerp(pred.x, srv.x, 0.015); pred.y = lerp(pred.y, srv.y, 0.015); } }
+    }
+    sendInput(inp, t);
+    // entities: interpolate ~110 ms in the past
+    const rt = t - 110;
+    for (const e of ents.values()) {
+      let x, y;
+      if (e.id === myId && pred) { x = pred.x; y = pred.y; }
+      else {
+        const b = e.buf; let i = b.length - 1; while (i > 0 && b[i - 1].t > rt) i--;
+        const a = b[Math.max(0, i - 1)], c = b[i];
+        if (!c) continue;
+        if (a === c || c.t <= rt) { x = c.x; y = c.y; } else { const k = clamp((rt - a.t) / (c.t - a.t), 0, 1); x = lerp(a.x, c.x, k); y = lerp(a.y, c.y, k); }
+      }
+      const moving = Math.hypot(x - e.rx, y - e.ry) > 0.004;
+      if (x < e.rx - 0.01) e.face = -1; else if (x > e.rx + 0.01) e.face = 1;
+      e.rx = x; e.ry = y;
+      e.walk += dt * (moving ? 14 : 2.2);
+      const hop = moving ? Math.abs(Math.sin(e.walk)) * 1.6 : 0;
+      const breathe = moving ? 0 : Math.sin(e.walk) * 0.03;
+      e.squash = Math.max(0, e.squash - dt * 6);
+      const sx = (e.face || 1) * (e.scale || 1) * (1 + e.squash * 0.25), sy = (e.scale || 1) * (1 + breathe - e.squash * 0.2);
+      e.body.scale.set(sx, sy); e.flash.scale.set(sx, sy); e.body.y = e.flash.y = -hop + (e.bike_ ? -3 : 0);
+      e.flashT = Math.max(0, e.flashT - dt * 5); e.flash.alpha = e.flashT * 0.9;
+      e.c.position.set(x * 16, y * 16); e.c.zIndex = y * 16;
+      e.shadow.scale.x = (14 * (e.scale || 1) / 64) * (1 - hop * 0.08);
+      e.bike.visible = !!e.bike_;
+      if (e.aura.alpha > 0 && e.k === 'p') { e.aura.alpha = (0.32 + 0.1 * 'FEDC'.indexOf(e.rank)) * (0.8 + 0.2 * Math.sin(t / 300)); if (e.rank === 'C' && Math.random() < dt * 6) emit(x, y - 0.5, 1, { tex: tex.spark, color: 0xe0b0ff, speed: 8, vy: -20, size: 7, life: 0.9, grow: 0 }); }
+      if (e.guard) { if (!e.guardG) { e.guardG = new PIXI.Sprite(tex.glow); e.guardG.anchor.set(0.5); e.guardG.tint = 0x7ec8ff; e.guardG.blendMode = PIXI.BLEND_MODES.ADD; e.guardG.y = -7; e.c.addChild(e.guardG); } e.guardG.visible = true; e.guardG.width = e.guardG.height = 30 + Math.sin(t / 120) * 2; e.guardG.alpha = 0.55; } else if (e.guardG) e.guardG.visible = false;
+      if (e.petOn) { e.petA = (e.petA || 0) + dt * 3; if (Math.random() < dt * 30) emit(x + Math.cos(e.petA) * 0.9, y - 0.6 + Math.sin(e.petA) * 0.4, 1, { color: e.petColor || 0x5ce1ff, speed: 4, size: 8, life: 0.5 }); }
+      // labels in screen space (crisp text)
+      const s = toScreen(x, y - (e.scale || 1) - 0.15);
+      e.lab.position.set(s.x, s.y); e.lab.visible = !e.dead;
+      const showHp = e.k === 'm' ? e.hp < e.maxhp || target === e.id : e.hp < e.maxhp;
+      e.hpbar.clear();
+      if (showHp && e.maxhp) { const w = e.boss ? 110 : 36; e.hpbar.beginFill(0x000000, 0.55).drawRoundedRect(-w / 2 - 1, 1, w + 2, 6, 3).endFill(); e.hpbar.beginFill(e.k === 'p' ? 0x6dffb0 : e.boss ? 0xff3b3b : 0xff6b6b).drawRoundedRect(-w / 2, 2, w * clamp(e.hp / e.maxhp, 0, 1), 4, 2).endFill(); }
+      if (target === e.id) { e.hpbar.lineStyle(2, 0xff5a7a, 0.9 + 0.1 * Math.sin(t / 100)).drawEllipse(0, s.y - toScreen(x, y).y > 0 ? 0 : (toScreen(x, y).y - s.y), 12 * zoom / 3 * (e.scale || 1), 5 * zoom / 3 * (e.scale || 1)); }
+      if (e.bubble) { const k = (t - e.bubble.t0) / 4500; if (k >= 1) { e.bubble.c.destroy({ children: true }); e.bubble = null; } else { e.bubble.c.position.set(s.x, s.y - 18); e.bubble.c.alpha = k > 0.85 ? (1 - k) / 0.15 : 1; } }
+    }
+    // decorations
+    for (const d of deco) {
+      const s = toScreen(d.x, d.y - (d.kind === 'npc' ? 1.05 : d.kind === 'portal' ? 0.6 : 0));
+      if (d.lab) d.lab.position.set(s.x, s.y);
+      if (d.kind === 'npc') { d.ic.y = -18 + Math.sin(t / 300 + d.x) * 3; d.body.scale.y = 1 + Math.sin(t / 500 + d.x) * 0.03; }
+      if (d.kind === 'portal') { d.glow.alpha = 0.6 + 0.3 * Math.sin(t / 250); if (Math.random() < dt * 20) emit(d.x + (Math.random() - 0.5) * 0.8, d.y + 0.4, 1, { color: [0x59d6ff, 0x8c7bff], speed: 4, vy: -26, size: 7, life: 1.2, grow: -0.4 }); }
+      if (d.kind === 'node') { const cd = (nodeCd[d.n.id] || 0) > Date.now() + clockSkew; d.c.alpha = cd ? 0.35 : 1; d.glint.alpha = cd ? 0 : Math.max(0, Math.sin(t / 400 + d.x * 3)) * 0.9; d.glint.rotation = t / 600; }
+    }
+    for (const v of objViews.values()) { const s = toScreen(v.o.x, v.o.y - 1.2); v.lab.position.set(s.x, s.y + Math.sin(t / 250) * 2); if (v.o.type === 'meteor' && Math.random() < dt * 12) emit(v.o.x, v.o.y - 0.4, 1, { color: 0xbfe9ff, speed: 10, vy: -20, size: 6, life: 0.8 }); }
+    // camera: smooth follow + clamp + shake
+    if (pred) {
+      const tx = pred.x * 16, ty = (pred.y - 0.3) * 16;
+      cam.x = lerp(cam.x, tx, 1 - Math.pow(0.0008, dt)); cam.y = lerp(cam.y, ty, 1 - Math.pow(0.0008, dt));
+      const hw = app.screen.width / 2 / zoom, hh = app.screen.height / 2 / zoom;
+      cam.x = map.w * 16 > hw * 2 ? clamp(cam.x, hw, map.w * 16 - hw) : map.w * 8; cam.y = map.h * 16 > hh * 2 ? clamp(cam.y, hh, map.h * 16 - hh) : map.h * 8;
+    }
+    shake = Math.max(0, shake - dt * 30); shakeX = (Math.random() - 0.5) * shake; shakeY = (Math.random() - 0.5) * shake;
+    world.scale.set(zoom); world.position.set(Math.round(app.screen.width / 2 - cam.x * zoom + shakeX), Math.round(app.screen.height / 2 - cam.y * zoom + shakeY));
+    cloud.tilePosition.set(t / 90 - cam.x * 0.15, t / 160 - cam.y * 0.15);
+    const dl = daylight();
+    ambient(dt, dl);
+    tickParticles(dt);
+    renderLights(dl);
+    // HUD bits
+    updateCooldowns();
+    if ((t | 0) % 4 === 0) drawMinimap();
+    updateInteract();
+    autoActions(t);
+  }
+  const myEnt = () => ents.get(myId);
+
+  // client copy of the server's movement rules (prediction only)
+  const R = 0.3;
+  function solidAt(x, y) { const tx = Math.floor(x), ty = Math.floor(y); if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return true; return !!map.solid[ty * map.w + tx]; }
+  const blocked = (x, y) => solidAt(x - R, y - R) || solidAt(x + R, y - R) || solidAt(x - R, y + R) || solidAt(x + R, y + R);
+  function stepMove(pos, inp, speed, dt) { let { x, y } = pos; let dx = inp.x, dy = inp.y; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; } const nx = x + dx * speed * dt; if (!blocked(nx, y)) x = nx; const ny = y + dy * speed * dt; if (!blocked(x, ny)) y = ny; return { x, y }; }
+
+  // ================= INPUT =================
+  const keys = new Set(); let joy = { x: 0, y: 0 };
+  function currentInput() {
+    if (chatOpen || sheetOpen) return { x: 0, y: 0 };
+    let x = 0, y = 0;
+    if (keys.has('a') || keys.has('arrowleft')) x -= 1; if (keys.has('d') || keys.has('arrowright')) x += 1;
+    if (keys.has('w') || keys.has('arrowup')) y -= 1; if (keys.has('s') || keys.has('arrowdown')) y += 1;
+    if (joy.x || joy.y) { x = joy.x; y = joy.y; }
+    if (x || y) { moveTo = null; return { x, y }; }
+    if (moveTo && pred) {
+      const dx = moveTo.x - pred.x, dy = moveTo.y - pred.y, d = Math.hypot(dx, dy);
+      if (d < (moveTo.stop || 0.15)) { const cb = moveTo.then; moveTo = null; cb && cb(); return { x: 0, y: 0 }; }
+      if (moveTo.t0 && now() - moveTo.t0 > 8000) { moveTo = null; return { x: 0, y: 0 }; }
+      return { x: dx / d, y: dy / d };
+    }
+    return { x: 0, y: 0 };
+  }
+  function sendInput(inp, t) {
+    const changed = Math.abs(inp.x - sentInput.x) > 0.05 || Math.abs(inp.y - sentInput.y) > 0.05;
+    const moving = inp.x || inp.y;
+    if (changed || (moving && t - lastInputSent > 120)) { net({ t: 'in', x: +inp.x.toFixed(3), y: +inp.y.toFixed(3) }); sentInput = { ...inp }; lastInputSent = t; }
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') closeChat(); return; }
+    const k = e.key.toLowerCase(); keys.add(k);
+    if (k === 'enter') { e.preventDefault(); openChat(); }
+    if (k === '1' || k === '2' || k === '3') cast(+k); if (k === ' ' || k === 'f' || k === 'q') { e.preventDefault(); cast(0); } if (k === 'r') cast(4); if (k === 'e') doInteract();
+    if (k === 'escape') closeSheet();
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => keys.clear());
+  // joystick
+  (function joystick() {
+    const el = $('joy'), knob = el.querySelector('.joy-knob'); let id = null, cx = 0, cy = 0;
+    const R2 = 50;
+    el.addEventListener('pointerdown', (e) => { id = e.pointerId; el.setPointerCapture(id); const r = el.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; mv(e); });
+    const mv = (e) => { if (e.pointerId !== id) return; let dx = e.clientX - cx, dy = e.clientY - cy; const d = Math.hypot(dx, dy); if (d > R2) { dx *= R2 / d; dy *= R2 / d; } knob.style.transform = `translate(${dx}px, ${dy}px)`; const m = Math.hypot(dx, dy) / R2; joy = m < 0.18 ? { x: 0, y: 0 } : { x: dx / R2, y: dy / R2 }; };
+    el.addEventListener('pointermove', mv);
+    const up = (e) => { if (e.pointerId !== id) return; id = null; joy = { x: 0, y: 0 }; knob.style.transform = ''; };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  })();
+  // skills buttons
+  document.querySelectorAll('.sk[data-slot]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 120); cast(+b.dataset.slot); }));
+  $('sk-act').addEventListener('pointerdown', (e) => { e.preventDefault(); doInteract(); });
+  function cast(slot) {
+    if (!me || myEnt()?.dead) return;
+    if (slot === 4 && me.unique?.hidden) { toast(me.unique.exists ? 'A hidden condition has not been met yet… (evolve all 3 skills to tier 2)' : 'No Unique Skill resonates with your three skills.'); return; }
+    net({ t: 'skill', s: slot, target: target || undefined });
+  }
+  // tap / click on the world
+  let downAt = null;
+  function onStageDown(e) { downAt = { x: e.clientX, y: e.clientY, t: now() }; }
+  function onStageUp(e) {
+    if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 12) { downAt = null; return; }
+    downAt = null;
+    const w = toWorld(e.clientX, e.clientY);
+    // entities first
+    let best = null, bd = 0.9;
+    for (const en of ents.values()) { if (en.id === myId) continue; const d = Math.hypot(en.rx - w.x, en.ry - 0.5 * (en.scale || 1) - w.y); const r = 0.9 * (en.scale || 1); if (d < r && d < bd + (en.scale || 1)) { bd = d; best = en; } }
+    if (best && best.k === 'm') { target = best.id; cast(0); return; }
+    if (best && best.k === 'p') { playerMenu(best); return; }
+    const it = interactables().find((x) => Math.hypot(x.x - w.x, x.y - w.y) < 1.1);
+    if (it) { walkThen(it.x, it.y, 1.2, () => interact(it)); return; }
+    if (!isTouch) { moveTo = { x: w.x, y: w.y, t0: now() }; emit(w.x, w.y, 6, { color: 0x9eeaff, speed: 30, size: 6, life: 0.4 }); }
+  }
+  function walkThen(x, y, stop, cb) { if (!pred) return; if (Math.hypot(x - pred.x, y - pred.y) <= stop + 0.1) return cb(); moveTo = { x, y, stop, then: cb, t0: now() }; }
+  // interactables near you
+  function interactables() {
+    const out = [];
+    if (!map) return out;
+    for (const n of map.npcs) out.push({ kind: 'npc', id: n.id, x: n.x + 0.5, y: n.y + 0.5, label: n.role === 'quests' ? 'Quests' : n.role === 'shop' ? 'Shop' : n.role === 'craft' ? 'Craft' : 'Property', r: 2.4 });
+    for (const n of map.nodes) if (!((nodeCd[n.id] || 0) > Date.now() + clockSkew)) out.push({ kind: 'node', id: n.id, x: n.x + 0.5, y: n.y + 0.5, label: 'Gather', r: 1.7 });
+    for (const o of objs.values()) out.push({ kind: 'obj', id: o.id, x: o.x, y: o.y, label: o.type === 'caravan' ? 'Trade' : o.type === 'meteor' ? 'Mine' : o.type === 'lost' ? 'Help' : 'Open', r: 1.6 });
+    if (map.id === 'town') for (const p of plotDefs) out.push({ kind: 'plot', id: p.id, x: p.sign[0] + 0.5, y: p.sign[1] + 0.5, label: 'Property', r: 2 }), out.push({ kind: 'home', id: p.id, x: p.door[0] + 0.5, y: p.door[1] + 0.5, label: 'Home', r: 2 });
+    return out;
+  }
+  let nearIt = null;
+  function updateInteract() {
+    if (!pred) return;
+    let best = null, bd = 9;
+    for (const it of interactables()) { if (it.kind === 'home' && me?.homePlot !== it.id) continue; const d = Math.hypot(it.x - pred.x, it.y - pred.y); if (d < it.r && d < bd) { bd = d; best = it; } }
+    if ((best && best.id) !== (nearIt && nearIt.id) || (best && nearIt && best.kind !== nearIt.kind)) { nearIt = best; show('sk-act', !!best); if (best) $('sk-act').querySelector('em').textContent = best.label; }
+  }
+  function doInteract() { if (nearIt) interact(nearIt); }
+  function interact(it) {
+    if (it.kind === 'npc') net({ t: 'talk', npc: it.id });
+    else if (it.kind === 'node') { net({ t: 'gather', id: it.id }); const e = myEnt(); if (e) e.squash = 1; emit(it.x, it.y - 0.3, 8, { color: 0xfff2a8, speed: 40, size: 6, life: 0.5 }); }
+    else if (it.kind === 'obj') net({ t: 'touch', id: it.id });
+    else if (it.kind === 'plot') openSheet('property', it.id);
+    else if (it.kind === 'home') openSheet('bag', 'home');
+  }
+  // auto attack when you're touching your target (keeps combat flowing on phones)
+  let autoT = 0;
+  function autoActions(t) { if (!target || !ents.has(target) || t - autoT < 700) return; const e = ents.get(target); if (pred && Math.hypot(e.rx - pred.x, e.ry - pred.y) < 1.4) { autoT = t; cast(0); } }
+
+  // ================= NETWORK =================
+  let queue = [];
+  function net(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else queue.push(m); }
+  async function startGame() {
+    show('loading'); $('loading').classList.remove('gone');
+    if (!app) await initPixi();
+    const stageEl = app.view; stageEl.addEventListener('pointerdown', onStageDown); stageEl.addEventListener('pointerup', onStageUp);
+    connect();
+  }
+  let retry = 0;
+  function connect() {
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/game-ws');
+    ws.onopen = () => { retry = 0; queue.splice(0).forEach(net); };
+    ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } handle(m); };
+    ws.onclose = () => { if (kicked) return; setTimeout(connect, Math.min(8000, 800 * 2 ** retry++)); toast('Reconnecting…'); };
+  }
+  let kicked = false;
+  function handle(m) {
+    switch (m.t) {
+      case 'login-required': kicked = true; location.href = '/?auth=login&next=/game'; break;
+      case 'need-character': kicked = true; location.reload(); break;
+      case 'kicked': kicked = true; sysPop('Session', m.text, '', 'OK', 0); break;
+      case 'me': me = m; myId = m.id; renderHud(); if (sheetOpen) refreshSheet(); break;
+      case 'zone': enterZone(m); break;
+      case 'plots': plots = m.plots; plotDefs = m.plotDefs || plotDefs; syncPlotLabels(); if (sheetOpen === 'property') refreshSheet(); break;
+      case 'add': for (const e of m.ents) addEnt(e); break;
+      case 'del': for (const id of m.ids) delEnt(id, true); break;
+      case 'die': delEnt(m.id, m.quiet); break;
+      case 's': snapshot(m); break;
+      case 'upd': { const e = ents.get(m.id); if (!e) break; if (m.lvl) e.lvl = m.lvl; if (m.rank) e.rank = m.rank; if (m.maxhp) e.maxhp = m.maxhp; if (m.bike !== undefined) e.bike_ = m.bike; setLabel(e); break; }
+      case 'hit': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, m.crit ? 0xffe27a : 0xffffff); dmgText(e.rx, e.ry - (e.scale || 1) * 0.4, (m.crit ? '✦' : '') + m.dmg, m.crit ? '#ffd36b' : '#ffffff', 15, m.crit); emit(e.rx, e.ry - 0.4, m.crit ? 10 : 5, { color: m.crit ? 0xffd36b : 0xffffff, speed: 50, size: 5, life: 0.35 }); if (m.by === myId) addShake(m.crit ? 4 : 1.2); } break; }
+      case 'hurt': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, 0xff4a4a); dmgText(e.rx, e.ry - 0.6, '-' + m.dmg, '#ff6b81', 14); } if (m.id === myId) { me.hp = m.hp; renderHud(); addShake(3); redFlash(); } break; }
+      case 'heal': { const e = ents.get(m.id); if (e) { e.hp = m.hp; if (m.n) dmgText(e.rx, e.ry - 0.6, '+' + m.n, '#6dffb0', 14); emit(e.rx, e.ry - 0.3, 12, { color: [0x6dffb0, 0xffffff], speed: 16, vy: -30, size: 7, life: 0.9 }); } if (m.id === myId) { me.hp = m.hp; renderHud(); } break; }
+      case 'fx': fx(m); break;
+      case 'xp': if (m.n) { const e = myEnt(); if (e) dmgText(e.rx, e.ry - 1.1, `+${m.n} XP`, '#9eeaff', 12); } break;
+      case 'loot': loot(m); break;
+      case 'cd': cooldowns[m.slot] = { until: performance.now() + (m.until - Date.now() - clockSkew) + 0, ms: m.ms || cooldowns[m.slot]?.ms || 1000 }; break;
+      case 'toast': toast(m.text); break;
+      case 'sys': sysPop(m.title, m.text, m.kind === 'evolve' ? 'evolve' : m.kind === 'unique' ? 'unique' : ''); break;
+      case 'chat': chat(m); break;
+      case 'node': nodeCd[m.id] = m.until; break;
+      case 'objs': objs = new Map(m.objs.map((o) => [o.id, o])); syncObjs(); break;
+      case 'event': eventMsg(m); break;
+      case 'event-end': if (m.personal) { personalInfo = null; if (m.text) toast(m.text); } else eventInfo = null; renderBanner(); break;
+      case 'panel': panel(m); break;
+      case 'invite': inviteFrom = { id: m.from, name: m.name }; sysPop('Party Invite', `${m.name} invites you to a party.`, '', 'Open party', 8000).then(() => {}); toast(`👥 ${m.name} invited you — open Party to accept`); break;
+      case 'dead': myEnt() && (myEnt().dead = true); show('dead'); deadCountdown(m); break;
+      case 'intro': sysPop('Awakening', `You awaken in ${zoneInfo?.name || 'this world'}.\n\nMove: ${isTouch ? 'joystick' : 'WASD / click'}  ·  Attack: ${isTouch ? '👊' : 'Space'}  ·  Skills: ${isTouch ? 'the round buttons' : '1 2 3, R for Unique'}\nTalk to Guild Receptionist Mira in Lumina Town for daily quests. Craft things you remember from your old world.`, '', 'Got it', 0).then(() => net({ t: 'intro-done' })); break;
+      case 'pong': break;
+    }
+  }
+  function enterZone(m) {
+    clockSkew = m.now - Date.now(); dayT0 = m.dayT0; dayMs = m.dayMs;
+    const changing = !map || map.id !== m.zone;
+    for (const id of [...ents.keys()]) delEnt(id, true);
+    map = MAPS[m.zone]; zoneInfo = m; myId = m.you; target = null; moveTo = null;
+    nodeCd = m.nodes || {}; objs = new Map((m.objs || []).map((o) => [o.id, o])); festivalUntil = m.festivalUntil || 0;
+    for (const v of objViews.values()) { v.c.destroy({ children: true }); v.lab.destroy({ children: true }); } objViews = new Map();
+    if (changing) bakeMap(map);
+    pred = { x: m.x, y: m.y }; cam.x = m.x * 16; cam.y = m.y * 16;
+    for (const e of m.ents) addEnt(e);
+    buildDeco();
+    eventInfo = m.event ? { ...m.event } : null; renderBanner();
+    $('hud-zone').textContent = `${m.zone === 'town' ? '🏘️' : '🌲'} ${m.name} · ${m.inst.split('#')[1] ? 'Ch.' + m.inst.split('#')[1] : ''}`;
+    show('hud'); $('loading').classList.add('gone'); show('dead', false);
+    // zone title card
+    const card = mkText(m.name, 34, '#ffffff', { dropShadow: true, dropShadowColor: '#59d6ff', dropShadowBlur: 12, dropShadowDistance: 0 }); card.anchor.set(0.5); ui.addChild(card);
+    tween(2600, (k) => { card.position.set(app.screen.width / 2, app.screen.height * 0.32 - k * 10); card.alpha = k < 0.2 ? k / 0.2 : k > 0.75 ? (1 - k) / 0.25 : 1; card.scale.set(0.9 + k * 0.1); }, () => card.destroy());
+    if (myEnt()) emit(m.x, m.y - 0.4, 24, { color: [0x59d6ff, 0x8c7bff, 0xffffff], speed: 50, size: 8, life: 0.8 });
+  }
+  function snapshot(m) {
+    const t = now();
+    for (const [id, x, y, hp, dir, fl] of m.p) {
+      const e = ents.get(id); if (!e) continue;
+      e.buf.push({ t, x, y }); if (e.buf.length > 12) e.buf.shift();
+      e.hp = hp; e.guard = !!(fl & 1); e.petOn = !!(fl & 2);
+      const dead = !!(fl & 4); if (e.dead && !dead && id === myId) { show('dead', false); }
+      e.dead = dead; e.c.alpha = dead ? 0.35 : e.c.alpha < 1 && !e.born ? 1 : e.c.alpha;
+      if (id === myId && me) { if (me.hp !== hp) { me.hp = hp; renderHudBars(); } }
+    }
+    for (const [id, x, y, hp] of m.m) { const e = ents.get(id); if (!e) continue; e.buf.push({ t, x, y }); if (e.buf.length > 12) e.buf.shift(); e.hp = hp; }
+  }
+  // ---------- FX ----------
+  const SKC = (k) => (G.SKILLS[k]?.color ?? 0xffffff);
+  function projectile(fx0, fy0, tx, ty, color, ms, size = 12, then) {
+    const s = new PIXI.Sprite(tex.glow); s.anchor.set(0.5); s.tint = color; s.blendMode = PIXI.BLEND_MODES.ADD; s.width = s.height = size; fxLayer.addChild(s);
+    tween(ms, (k) => { const x = lerp(fx0, tx, k), y = lerp(fy0, ty, k) - Math.sin(k * Math.PI) * 0.6; s.position.set(x * 16, y * 16); emit(x, y, 1, { color, speed: 6, size: size * 0.5, life: 0.3 }); }, () => { s.destroy(); then && then(); });
+  }
+  function ring(x, y, r, color, ms = 450, width = 3) {
+    const g = new PIXI.Graphics(); g.blendMode = PIXI.BLEND_MODES.ADD; fxLayer.addChild(g);
+    tween(ms, (k) => { g.clear().lineStyle(width * (1 - k) + 0.5, color, 1 - k).drawEllipse(x * 16, y * 16, r * 16 * (0.2 + k * 0.8), r * 16 * (0.2 + k * 0.8) * 0.6); }, () => g.destroy());
+  }
+  function slash(x, y, tx, ty, color) {
+    const g = new PIXI.Graphics(); g.blendMode = PIXI.BLEND_MODES.ADD; fxLayer.addChild(g);
+    const a = Math.atan2(ty - y, tx - x);
+    tween(220, (k) => { g.clear(); g.lineStyle(4 * (1 - k) + 1, color, 1 - k * 0.8); g.arc(x * 16, (y - 0.4) * 16, 14 + k * 6, a - 1.1 + k * 0.4, a + 1.1 * k); }, () => g.destroy());
+  }
+  function bolt(points, color) {
+    const g = new PIXI.Graphics(); g.blendMode = PIXI.BLEND_MODES.ADD; fxLayer.addChild(g);
+    tween(320, (k) => {
+      g.clear(); if (k > 0.85) return;
+      for (const w of [3.5, 1.4]) { g.lineStyle(w, w > 2 ? color : 0xffffff, w > 2 ? 0.55 : 1); g.moveTo(points[0][0] * 16, points[0][1] * 16); for (let i = 1; i < points.length; i++) { const [ax, ay] = points[i - 1], [bx, by] = points[i]; for (let j = 1; j <= 4; j++) { const t2 = j / 4; g.lineTo(lerp(ax, bx, t2) * 16 + (j < 4 ? (Math.random() - 0.5) * 8 : 0), lerp(ay, by, t2) * 16 + (j < 4 ? (Math.random() - 0.5) * 8 : 0)); } } }
+    }, () => g.destroy());
+  }
+  function fx(m) {
+    const e = ents.get(m.id); const ex = e ? e.rx : m.x, ey = e ? e.ry : m.y;
+    if (m.fx === 'skill') {
+      const color = m.skill === 'basic' ? 0xffe6b0 : m.unique ? m.color : SKC(m.copied && m.copied !== 'mimic' ? m.copied : m.skill);
+      const tier = m.tier || 1; const big = 1 + (tier - 1) * 0.35;
+      if (e) e.squash = 0.8;
+      flashLight(ex, ey, color, 3 + tier, 300);
+      switch (m.kind) {
+        case 'melee': if (m.tx != null) { slash(ex, ey, m.tx, m.ty, color); emit(m.tx, m.ty - 0.4, 6 * big, { color, speed: 60, size: 5, life: 0.3 }); } break;
+        case 'bolt': projectile(ex, ey - 0.5, m.tx, m.ty - 0.4, color, 160, 10 * big); break;
+        case 'aoe': projectile(ex, ey - 0.5, m.tx, m.ty - 0.4, color, 260, 16 * big, () => { emit(m.tx, m.ty - 0.3, 26 * big, { color: [color, 0xffffff, 0xffd36b], speed: 90 * big, size: 9, life: 0.6 }); ring(m.tx, m.ty, m.r || 1.6, color); flashLight(m.tx, m.ty, color, 5, 500); if (m.id === myId) addShake(4); }); break;
+        case 'chain': bolt([[ex, ey - 0.5], ...(m.chain || []).map(([x, y]) => [x, y - 0.4])], color); (m.chain || []).forEach(([x, y]) => emit(x, y - 0.4, 8, { color, speed: 60, size: 5, life: 0.3 })); if (m.id === myId) addShake(2); break;
+        case 'dash': if (m.fromX != null) { for (let i = 0; i < 5; i++) { const gh = new PIXI.Sprite(e ? e.body.texture : tex.dot); gh.anchor.set(0.5, 1); gh.tint = color; gh.alpha = 0.5; gh.blendMode = PIXI.BLEND_MODES.ADD; gh.position.set(lerp(m.fromX, ex, i / 5) * 16, lerp(m.fromY, ey, i / 5) * 16); fxLayer.addChild(gh); tween(350, (k) => { gh.alpha = 0.5 * (1 - k); }, () => gh.destroy()); } } if (m.tx != null) { slash(m.tx - 0.3, m.ty, m.tx, m.ty, color); emit(m.tx, m.ty - 0.4, 14, { color: [color, 0x000000], speed: 60, size: 7, life: 0.4, blend: PIXI.BLEND_MODES.NORMAL }); } break;
+        case 'heal': ring(ex, ey, m.r || 5, color, 700, 2); emit(ex, ey - 0.2, 26, { tex: tex.spark, color: [color, 0xffffff], speed: 25, vy: -40, size: 8, life: 1 }); break;
+        case 'guard': ring(ex, ey, 2.2, color, 500, 4); emit(ex, ey - 0.4, 16, { color, speed: 50, size: 6, life: 0.5 }); break;
+        case 'pet': if (e) { e.petColor = color; } ring(ex, ey, 1.5, color, 600); emit(ex, ey - 0.4, 30, { tex: tex.spark, color: [color, 0xffffff], speed: 60, size: 8, life: 0.8 }); break;
+        case 'pull': { for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, r = (m.r || 4); const p = { x: ex + Math.cos(a) * r, y: ey + Math.sin(a) * r * 0.6 }; const s = new PIXI.Sprite(tex.dot); s.anchor.set(0.5); s.tint = color; s.blendMode = PIXI.BLEND_MODES.ADD; s.scale.set(0.25); fxLayer.addChild(s); tween(450 + Math.random() * 200, (k) => { const kk = k * k; s.position.set(lerp(p.x, ex, kk) * 16, lerp(p.y, ey - 0.3, kk) * 16); s.alpha = 1 - k * 0.5; }, () => s.destroy()); } ring(ex, ey, m.r || 4, color, 500); if (m.id === myId) addShake(3); break; }
+        case 'nova': {
+          const r = m.r || 4; for (let i = 0; i < 3; i++) setTimeout(() => ring(ex, ey, r * (0.6 + i * 0.25), color, 700, 6), i * 120);
+          emit(ex, ey - 0.4, 80, { color: [color, 0xffffff, 0xffd36b], speed: 160, size: 10, life: 0.9 });
+          if (m.unique === 'meteor') for (let i = 0; i < 6; i++) setTimeout(() => { const tx = ex + (Math.random() - 0.5) * r * 1.4, ty = ey + (Math.random() - 0.5) * r; projectile(tx - 3, ty - 8, tx, ty, 0xff7a2f, 260, 22, () => emit(tx, ty, 30, { color: [0xff7a2f, 0xffd36b], speed: 100, size: 9, life: 0.6 })); }, i * 90);
+          flashLight(ex, ey, color, 12, 900); if (m.id === myId) { addShake(12); screenFlash(color); }
+          const name = G.UNIQUES.find((u) => u.id === m.unique)?.name; if (name && e) { const t = mkText(name, 26, '#ffffff', { dropShadow: true, dropShadowColor: '#' + color.toString(16).padStart(6, '0'), dropShadowBlur: 14, dropShadowDistance: 0 }); ui.addChild(t); tween(1400, (k) => { const s = toScreen(ex, ey - 2 - k); t.position.set(s.x, s.y); t.alpha = k > 0.7 ? (1 - k) / 0.3 : 1; t.scale.set(1 + (1 - Math.min(1, k * 4)) * 0.6); }, () => t.destroy()); }
+          break;
+        }
+      }
+    } else if (m.fx === 'pet') { const color = m.skill === 'beast' ? 0xc9a26b : 0x5ce1ff; if (e) projectile(ex + 0.6, ey - 0.8, m.tx, m.ty - 0.4, color, 200, 9); }
+    else if (m.fx === 'levelup') {
+      const s = new PIXI.Sprite(tex.glow); s.anchor.set(0.5, 1); s.tint = 0xffd36b; s.blendMode = PIXI.BLEND_MODES.ADD; s.position.set(ex * 16, ey * 16); fxLayer.addChild(s);
+      tween(1100, (k) => { s.width = 26 * (1 - k * 0.5); s.height = 120 * Math.sin(k * Math.PI); s.alpha = 1 - k; }, () => s.destroy());
+      emit(ex, ey - 0.5, 50, { tex: tex.spark, color: [0xffd36b, 0xffffff, 0x9eeaff], speed: 70, vy: -60, size: 9, life: 1.2 }); ring(ex, ey, 2.4, 0xffd36b, 700, 4); flashLight(ex, ey, 0xffd36b, 8, 900);
+      if (m.id === myId) { addShake(5); const t = mkText('LEVEL UP!', 30, '#ffe27a', { dropShadow: true, dropShadowColor: '#ff9d2f', dropShadowBlur: 12, dropShadowDistance: 0 }); ui.addChild(t); tween(1500, (k) => { const s2 = toScreen(ex, ey - 2.2 - k * 0.8); t.position.set(s2.x, s2.y); t.alpha = k > 0.7 ? (1 - k) / 0.3 : 1; t.scale.set(k < 0.15 ? 0.5 + k / 0.15 * 0.7 : 1.2 - Math.min(0.2, k - 0.15)); }, () => t.destroy()); }
+    } else if (m.fx === 'evolve') {
+      const color = m.rank === 'skill' ? 0x9eeaff : RANKC[m.rank] || 0xffd36b;
+      for (let i = 0; i < 4; i++) setTimeout(() => ring(ex, ey, 3 + i, color, 900, 6), i * 150);
+      emit(ex, ey - 0.5, 120, { tex: tex.spark, color: [color, 0xffffff], speed: 120, vy: -40, size: 10, life: 1.5 }); flashLight(ex, ey, color, 14, 1400);
+      if (m.id === myId) { addShake(m.rank === 'skill' ? 5 : 14); screenFlash(color); }
+    } else if (m.fx === 'craft') { emit(ex, ey - 0.6, 30, { tex: tex.spark, color: [0xffd36b, 0xffffff], speed: 40, vy: -30, size: 8, life: 1 }); const it = G.ITEMS[m.item]; if (it && e) { const t = mkText(it.icon, 30, '#fff'); ui.addChild(t); tween(1300, (k) => { const s = toScreen(ex, ey - 1.6 - k * 1.2); t.position.set(s.x, s.y); t.alpha = 1 - k * k; t.scale.set(0.6 + Math.min(1, k * 3) * 0.6); }, () => t.destroy()); } }
+    else if (m.fx === 'telegraph') { const g = new PIXI.Graphics(); fxLayer.addChild(g); tween(m.ms, (k) => { g.clear().beginFill(0xff2a2a, 0.12 + 0.15 * k).drawEllipse(m.x * 16, m.y * 16, m.r * 16, m.r * 16 * 0.6).endFill().lineStyle(2, 0xff5a5a, 0.9).drawEllipse(m.x * 16, m.y * 16, m.r * 16 * k, m.r * 16 * 0.6 * k); }, () => g.destroy()); }
+    else if (m.fx === 'stomp') { ring(m.x, m.y, m.r * 1.2, 0xff7a4a, 600, 8); emit(m.x, m.y, 60, { color: [0xc9a26b, 0x8a6a4a, 0xff7a4a], speed: 140, size: 9, life: 0.7, blend: PIXI.BLEND_MODES.NORMAL }); addShake(10); }
+    else if (m.fx === 'chest' || m.fx === 'rescue') { emit(m.x, m.y - 0.4, 50, { tex: tex.spark, color: [0xffd36b, 0xffffff, 0x9eeaff], speed: 80, vy: -30, size: 9, life: 1.1 }); flashLight(m.x, m.y, 0xffd36b, 7, 900); }
+  }
+  function loot(m) {
+    const parts = Object.entries(m.items || {}).filter(([, n]) => n > 0).map(([k, n]) => `+${n} ${G.ITEMS[k].icon}`);
+    if (m.gold) parts.push(`+${m.gold} 🪙`);
+    if (!parts.length) return;
+    const e = myEnt(); const fx0 = m.at.x, fy0 = m.at.y;
+    for (let i = 0; i < 6; i++) { const s = new PIXI.Sprite(tex.dot); s.anchor.set(0.5); s.tint = 0xffd36b; s.blendMode = PIXI.BLEND_MODES.ADD; s.scale.set(0.3); fxLayer.addChild(s); const ox = (Math.random() - 0.5) * 1.2, oy = -Math.random(); tween(600 + i * 40, (k) => { const tx = e ? e.rx : fx0, ty = e ? e.ry - 0.5 : fy0; const kk = k < 0.4 ? 0 : (k - 0.4) / 0.6; s.position.set(lerp(fx0 + ox * Math.min(1, k * 3), tx, kk * kk) * 16, lerp(fy0 + oy * Math.min(1, k * 3), ty, kk * kk) * 16); }, () => s.destroy()); }
+    dmgText(fx0, fy0 - 0.8, parts.join('  '), '#ffe9a8', 12);
+  }
+  let redEl = null;
+  function redFlash() { if (!redEl) { redEl = document.createElement('div'); redEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;box-shadow:inset 0 0 120px rgba(255,40,70,.75);opacity:0;transition:opacity .35s'; document.body.appendChild(redEl); } redEl.style.transition = 'none'; redEl.style.opacity = '1'; requestAnimationFrame(() => { redEl.style.transition = 'opacity .5s'; redEl.style.opacity = '0'; }); }
+  function screenFlash(color) { const el = document.createElement('div'); el.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:5;background:#${color.toString(16).padStart(6, '0')};mix-blend-mode:screen;opacity:.55;transition:opacity .6s`; document.body.appendChild(el); requestAnimationFrame(() => { el.style.opacity = '0'; }); setTimeout(() => el.remove(), 700); }
+  function deadCountdown(m) { let s = Math.ceil(m.ms / 1000); const tick = () => { $('dead-t').textContent = `${m.lostXp ? `Lost ${m.lostXp} XP. ` : ''}Waking up ${m.home ? 'at home' : 'in town'} in ${s}…`; if (s-- > 0) setTimeout(tick, 1000); }; tick(); }
+
+  // ---------- chat ----------
+  let chatOpen = false;
+  function openChat() { chatOpen = true; show('chat-form'); $('chat-in').focus(); }
+  function closeChat() { chatOpen = false; show('chat-form', false); $('chat-in').blur(); }
+  $('chat-btn').addEventListener('click', () => (chatOpen ? closeChat() : openChat()));
+  $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('chat-in').value.trim(); if (v) net({ t: 'chat', text: v }); $('chat-in').value = ''; closeChat(); });
+  function chat(m) {
+    const log = $('chat-log'); const p = document.createElement('p'); p.className = m.sys ? 'sys' : m.party ? 'party' : '';
+    p.innerHTML = m.sys ? esc(m.text) : `<b>${esc(m.name)}</b>${m.party ? ' (party)' : ''}: ${esc(m.text)}`;
+    log.appendChild(p); while (log.children.length > 6) log.firstChild.remove(); setTimeout(() => p.remove(), 25000);
+    const e = m.id && ents.get(m.id);
+    if (e) {
+      if (e.bubble) e.bubble.c.destroy({ children: true });
+      const c = new PIXI.Container(); const t = new PIXI.Text(m.text, new PIXI.TextStyle({ fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial', fontSize: 12, fontWeight: '700', fill: '#10162a', wordWrap: true, wordWrapWidth: 160 }));
+      t.resolution = 2; t.anchor.set(0.5, 1); const g = new PIXI.Graphics(); g.beginFill(0xffffff, 0.95).drawRoundedRect(-t.width / 2 - 8, -t.height - 6, t.width + 16, t.height + 10, 9).endFill().beginFill(0xffffff, 0.95).drawPolygon([-5, 4, 5, 4, 0, 10]).endFill();
+      t.y = -1; c.addChild(g, t); ui.addChild(c); e.bubble = { c, t0: now() };
+    }
+  }
+  // ---------- events banner ----------
+  function eventMsg(m) {
+    if (m.key === 'festival') festivalUntil = m.until - clockSkew;
+    if (m.personal) personalInfo = m; else eventInfo = m;
+    sysPop(m.personal ? 'Random Encounter' : 'World Event', `${m.icon} ${m.name}\n${m.text}`, '', 'OK', 4500);
+    if (!m.personal) chat({ sys: true, text: `${m.icon} ${m.name}: ${m.text}` });
+    renderBanner();
+  }
+  function renderBanner() {
+    const b = $('event-banner'); const e = personalInfo || eventInfo;
+    if (!e || e.until - clockSkew < Date.now()) { show('event-banner', false); return; }
+    b.classList.toggle('personal', !!personalInfo);
+    const left = Math.max(0, Math.round((e.until - clockSkew - Date.now()) / 1000));
+    b.textContent = `${e.icon} ${e.name} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; show('event-banner');
+  }
+  setInterval(() => { if (personalInfo && personalInfo.until - clockSkew < Date.now()) personalInfo = null; renderBanner(); }, 1000);
+
+  // ================= HUD =================
+  function renderHud() {
+    if (!me) return;
+    $('hud-portrait').src = `/game/assets/portrait-${G.ORIGINS[me.origin].portrait}.webp`;
+    $('hud-name').textContent = me.name; $('hud-lvl').textContent = 'Lv ' + me.level;
+    const rk = $('hud-rank'); rk.textContent = me.rank; rk.style.background = G.RANKS.find((r) => r.id === me.rank).css; rk.style.color = '#071020';
+    $('hud-gold').textContent = me.gold.toLocaleString();
+    $('hud-tok').textContent = me.tokensToday ? `✦ ${me.tokensToday}/15` : '';
+    renderHudBars();
+    me.skills.forEach((s, i) => { const b = $('sk-' + (i + 1)); const S = G.SKILLS[s.id]; b.querySelector('.ic').textContent = S.icon; b.querySelector('.tier').textContent = ['I', 'II', 'III'][s.tier - 1]; b.setAttribute('aria-label', `${S.tiers[s.tier - 1]} (${s.uses} uses)`); b.title = `${S.tiers[s.tier - 1]} · ${S.desc}`; });
+    const u = $('sk-4'); u.classList.toggle('locked', !!me.unique.hidden); u.querySelector('.ic').textContent = me.unique.hidden ? '？' : me.unique.icon; u.title = me.unique.hidden ? 'Hidden Unique Skill' : me.unique.name;
+    $('sk-0').querySelector('.ic').textContent = me.bag?.crossbow ? '🎯' : '👊';
+    $('q-dot').classList.toggle('hidden', !me.quests.some((q) => !q.done && q.have >= q.n));
+    const e = myEnt(); if (e && e.rank !== me.rank) { e.rank = me.rank; e.lvl = me.level; setLabel(e); }
+  }
+  function renderHudBars() {
+    if (!me) return; const mx = me.stats.hp;
+    $('hud-hp').style.width = clamp(me.hp / mx * 100, 0, 100) + '%'; $('hud-hp-t').textContent = `${Math.max(0, Math.round(me.hp))}/${mx}`;
+    $('hud-xp').style.width = clamp(me.xp / me.xpNext * 100, 0, 100) + '%';
+  }
+  function updateCooldowns() {
+    const t = performance.now();
+    for (let s = 0; s <= 4; s++) { const c = cooldowns[s]; const el = $('sk-' + s).querySelector('.cdr'); if (!c || c.until <= t) { el.style.setProperty('--p', '0%'); continue; } el.style.setProperty('--p', clamp((c.until - t) / c.ms * 100, 0, 100) + '%'); }
+  }
+
+  // ================= SHEETS (panels) =================
+  let sheetOpen = null, sheetArg = null, inviteFrom = null, lastPanel = null;
+  function openSheet(kind, arg) { sheetOpen = kind; sheetArg = arg; show('sheet'); refreshSheet(); }
+  function closeSheet() { sheetOpen = null; show('sheet', false); }
+  $('sheet-x').addEventListener('click', closeSheet);
+  $('sheet').addEventListener('pointerdown', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+  document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.open === 'property') net({ t: 'plot', op: 'list' }); openSheet(b.dataset.open); }));
+  function panel(m) { lastPanel = m; openSheet(m.panel === 'shop' ? 'shop' : m.panel, m); }
+  const icon = (k) => G.ITEMS[k]?.icon || '❔';
+  function refreshSheet() {
+    const body = $('sheet-body'), title = $('sheet-title');
+    if (!me) return;
+    const k = sheetOpen;
+    if (k === 'quests') {
+      title.textContent = '📜 Daily System Quests';
+      const greet = sheetArg && sheetArg.greet ? `<p class="npc-greet">“${esc(sheetArg.greet)}” — Mira</p>` : '';
+      body.innerHTML = greet + me.quests.map((q) => `<div class="it ${q.done ? 'done' : ''}"><span class="ic">${q.done ? '✅' : '📜'}</span><div class="tx"><b>${esc(q.text)}</b><small>${q.have}/${q.n} · +${q.xp} XP · +${q.gold} gold${q.tokens ? ` · +${q.tokens} reward token${q.tokens > 1 ? 's' : ''}` : ''}</small><div class="prog"><i style="width:${Math.min(100, q.have / q.n * 100)}%"></i></div></div></div>`).join('') +
+        `<p class="note">Quests reset at midnight (New York). Rewards are paid by the System the moment you finish. Reward tokens can be spent in Pass or Cash but never cashed out — max 5 per quest and 15 per day (today: ${me.tokensToday || 0}/15).</p>`;
+    } else if (k === 'bag') {
+      title.textContent = sheetArg === 'home' ? '🏠 Home storage' : '🎒 Bag';
+      const atHome = me.homePlot && sheetArg === 'home';
+      const rows = (inv, where) => Object.entries(inv || {}).filter(([, n]) => n > 0).map(([it, n]) => { const I = G.ITEMS[it]; return `<div class="it"><span class="ic">${I.icon}</span><div class="tx"><b>${esc(I.name)}</b> ×${n}${I.key ? '<small>' + esc(Object.values(G.BLUEPRINTS).find((b) => b.out === it)?.effect || '') + '</small>' : ''}</div>${where === 'bag' && I.use ? `<button class="btn primary sm" data-use="${it}">Use</button>` : ''}${atHome && !I.key ? `<button class="btn ghost sm" data-${where === 'bag' ? 'dep' : 'wd'}="${it}" data-n="${n}">${where === 'bag' ? 'Store' : 'Take'}</button>` : ''}</div>`; }).join('');
+      body.innerHTML = (atHome ? '<p class="note">Your home: storage, crafting bench and respawn point.</p><h4>Storage</h4>' + (rows(me.home, 'home') || '<p class="note">Empty.</p>') + '<h4>Bag</h4>' : '') + (rows(me.bag, 'bag') || '<p class="note">Your bag is empty. Defeat monsters and gather materials in the forest.</p>') + `<p class="note">${Object.keys(me.bag).length}/${G.BAG_SLOTS} slots · 🪙 ${me.gold} gold</p>`;
+      body.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => net({ t: 'use', item: b.dataset.use })));
+      body.querySelectorAll('[data-dep]').forEach((b) => b.addEventListener('click', () => net({ t: 'home', op: 'deposit', item: b.dataset.dep, n: +b.dataset.n })));
+      body.querySelectorAll('[data-wd]').forEach((b) => b.addEventListener('click', () => net({ t: 'home', op: 'withdraw', item: b.dataset.wd, n: +b.dataset.n })));
+    } else if (k === 'craft') {
+      title.textContent = '🛠️ Crafting — memories of your old world';
+      const alch = me.skills.some((s) => s.id === 'alchemy');
+      body.innerHTML = '<p class="note">Craft at the Workshop in Lumina Town or at your home bench.</p>' + Object.entries(G.BLUEPRINTS).map(([id, b]) => {
+        const known = me.blueprints.includes(id); const I = G.ITEMS[b.out]; const owned = I.key && me.bag[b.out];
+        const mats = Object.entries(b.mats).map(([m, n]) => { const need = alch ? Math.max(1, n - 1) : n; const have = me.bag[m] || 0; return `<span class="${have >= need ? 'ok' : 'no'}">${icon(m)} ${have}/${need}</span>`; }).join('');
+        const can = known && !owned && Object.entries(b.mats).every(([m, n]) => (me.bag[m] || 0) >= (alch ? Math.max(1, n - 1) : n));
+        return `<div class="it ${known ? '' : 'done'}"><span class="ic">${known ? I.icon : '🔒'}</span><div class="tx"><b>${esc(I.name)}</b>${b.qty > 1 ? ' ×' + b.qty : ''}<small>${known ? esc(b.effect) : `Remembered at level ${b.level}`}</small><div class="mats">${mats}</div></div>${owned ? '<small>Owned</small>' : `<button class="btn primary sm" data-craft="${id}" ${can ? '' : 'disabled'}>Craft</button>`}</div>`;
+      }).join('');
+      body.querySelectorAll('[data-craft]').forEach((b) => b.addEventListener('click', () => net({ t: 'craft', bp: b.dataset.craft })));
+    } else if (k === 'shop') {
+      const m = sheetArg || lastPanel || {}; title.textContent = m.caravan ? '🐫 Merchant Caravan' : '🪙 Merchant Bram';
+      const sellList = Object.entries(me.bag).filter(([it]) => !G.ITEMS[it].key && G.ITEMS[it].sell).map(([it, n]) => ({ id: it, n, price: Math.round(G.ITEMS[it].sell * (me.origin === 'merchant' ? 1.1 : 1)) }));
+      body.innerHTML = `<div class="tabs"><button class="on" data-tab="buy">Buy</button><button data-tab="sell">Sell</button></div><div data-pane="buy">${(m.items || []).map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b><small>${x.price} gold each</small></div><button class="btn ghost sm" data-buy="${x.id}" data-n="1">Buy 1</button><button class="btn primary sm" data-buy="${x.id}" data-n="5">×5</button></div>`).join('')}</div>
+        <div data-pane="sell" class="hidden">${sellList.map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b> ×${x.n}<small>${x.price} gold each</small></div><button class="btn ghost sm" data-sell="${x.id}" data-n="1">Sell 1</button><button class="btn primary sm" data-sell="${x.id}" data-n="${x.n}">All</button></div>`).join('') || '<p class="note">Nothing to sell.</p>'}</div><p class="note">🪙 ${me.gold} gold${me.origin === 'merchant' ? ' · Haggler: 15% off' : ''}</p>`;
+      body.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { body.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b)); body.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab)); }));
+      body.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => net({ t: 'buy', item: b.dataset.buy, n: +b.dataset.n, caravan: !!m.caravan })));
+      body.querySelectorAll('[data-sell]').forEach((b) => b.addEventListener('click', () => net({ t: 'sell', item: b.dataset.sell, n: +b.dataset.n })));
+    } else if (k === 'property') {
+      title.textContent = '🏠 Lumina Town Property';
+      const only = typeof sheetArg === 'string' ? sheetArg : null;
+      const list = plots.filter((p) => !only || p.id === only);
+      const ownsOne = plots.some((p) => p.mine);
+      body.innerHTML = `<p class="note">Buy or rent with in-game gold only (never real tokens). A home gives you storage, a crafting bench and a respawn point. 1 in-game day = 1 real hour. Owners can rent theirs out and end a lease only at the end of its term.</p>` + list.map((p) => {
+        let act = '';
+        if (!p.owned) act = ownsOne ? '' : `<button class="btn primary sm" data-pbuy="${p.id}">Buy ${p.price}g</button>`;
+        else if (p.mine) act = p.rented ? `<button class="btn ghost sm" data-evict="${p.id}" data-on="${!p.evictAtEnd}">${p.evictAtEnd ? 'Let lease renew' : 'End lease at term end'}</button>` : `<input class="rent-in" data-rp="${p.id}" type="number" min="${G.RENT_MIN}" max="${G.RENT_MAX}" value="${p.rentPrice || 25}" style="width:70px;padding:6px;border-radius:8px;border:1px solid #445;background:#0b1020;color:#fff"> <button class="btn primary sm" data-prent="${p.id}">${p.rentPrice != null ? 'Update' : 'Rent out'}</button>${p.rentPrice != null ? `<button class="btn ghost sm" data-poff="${p.id}">Stop</button>` : ''}`;
+        else if (p.forRent && !p.renting) act = `<select data-days="${p.id}" style="padding:6px;border-radius:8px;background:#0b1020;color:#fff">${Array.from({ length: p.maxDays }, (_, i) => `<option value="${i + 1}">${i + 1} day${i ? 's' : ''}</option>`).join('')}</select> <button class="btn primary sm" data-pr="${p.id}">Rent</button>`;
+        const status = !p.owned ? `For sale · ${p.price} gold` : p.mine ? (p.rented ? `Yours · rented to ${esc(p.renterName)} until ${new Date(p.rentUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : p.rentPrice != null ? `Yours · listed at ${p.rentPrice}g/day` : 'Your home') : p.renting ? `You rent this until ${new Date(p.rentUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : p.forRent ? `${esc(p.ownerName)} rents it out · ${p.rentPrice}g/day (max ${p.maxDays} days)` : p.rented ? `${esc(p.ownerName)}'s · rented` : `${esc(p.ownerName)}'s home`;
+        return `<div class="it ${p.mine || p.renting ? 'ready' : ''}"><span class="ic">${p.mine || p.renting ? '🏡' : !p.owned ? '🪧' : '🏠'}</span><div class="tx"><b>${esc(p.name)}</b><small>${status}</small></div><div>${act}</div></div>`;
+      }).join('') + (only ? `<button class="btn ghost sm" data-all>See all plots</button>` : '') + `<p class="note">🪙 ${me.gold} gold</p>`;
+      body.querySelectorAll('[data-pbuy]').forEach((b) => b.addEventListener('click', () => net({ t: 'plot', op: 'buy', id: b.dataset.pbuy })));
+      body.querySelectorAll('[data-prent]').forEach((b) => b.addEventListener('click', () => net({ t: 'plot', op: 'set-rent', id: b.dataset.prent, price: +body.querySelector(`[data-rp="${b.dataset.prent}"]`).value, maxDays: 7 })));
+      body.querySelectorAll('[data-poff]').forEach((b) => b.addEventListener('click', () => net({ t: 'plot', op: 'set-rent', id: b.dataset.poff, price: null })));
+      body.querySelectorAll('[data-pr]').forEach((b) => b.addEventListener('click', () => net({ t: 'plot', op: 'rent', id: b.dataset.pr, days: +body.querySelector(`[data-days="${b.dataset.pr}"]`).value })));
+      body.querySelectorAll('[data-evict]').forEach((b) => b.addEventListener('click', () => net({ t: 'plot', op: 'evict', id: b.dataset.evict, on: b.dataset.on === 'true' })));
+      body.querySelector('[data-all]')?.addEventListener('click', () => { sheetArg = null; refreshSheet(); });
+    } else if (k === 'party') {
+      title.textContent = '👥 Party';
+      const inv = inviteFrom ? `<div class="it ready"><span class="ic">✉️</span><div class="tx"><b>${esc(inviteFrom.name)}</b> invited you</div><button class="btn primary sm" data-acc>Accept</button></div>` : '';
+      body.innerHTML = inv + (me.party.length ? me.party.map((p) => `<div class="it"><span class="ic">${p.id === myId ? '⭐' : '🙂'}</span><div class="tx"><b>${esc(p.name)}</b><small>Lv ${p.lvl}</small></div></div>`).join('') + '<button class="btn ghost sm" data-leave>Leave party</button>' : '<p class="note">You are adventuring solo. Tap another player in the world to invite them (parties of up to 4 share XP and count for party quests). Type /p in chat to talk to your party.</p>');
+      body.querySelector('[data-acc]')?.addEventListener('click', () => { net({ t: 'party-accept', from: inviteFrom.id }); inviteFrom = null; closeSheet(); });
+      body.querySelector('[data-leave]')?.addEventListener('click', () => { net({ t: 'party-leave' }); closeSheet(); });
+    } else if (k === 'more') {
+      title.textContent = '⋯ Menu';
+      body.innerHTML = `<div class="it"><span class="ic">ℹ️</span><div class="tx"><b>${esc(me.name)}</b><small>${esc(G.ORIGINS[me.origin].name)} · ${esc(G.ORIGINS[me.origin].perk)}: ${esc(G.ORIGINS[me.origin].perkText)}</small><small>HP ${me.stats.hp} · ATK ${me.stats.atk} · DEF ${me.stats.def} · LUCK ${me.stats.luck} · SPD ${me.stats.spd}</small><small>Skills: ${me.skills.map((s) => `${G.SKILLS[s.id].tiers[s.tier - 1]} (${s.uses})`).join(' · ')}</small><small>Unique: ${me.unique.hidden ? (me.unique.exists ? '??? (a hidden condition exists)' : 'none for this combination') : esc(me.unique.name)}</small></div></div>
+        <a class="btn ghost" href="/game/credits">Credits</a><a class="btn ghost" href="/">Back to Pass or Cash</a>`;
+    }
+  }
+  function playerMenu(e) {
+    openSheet('player'); $('sheet-title').textContent = `${e.name}`;
+    $('sheet-body').innerHTML = `<div class="it"><span class="ic">🙂</span><div class="tx"><b>${esc(e.name)}</b><small>Lv ${e.lvl} · Rank ${esc(e.rank)}</small></div></div><button class="btn primary" data-inv>Invite to party</button>`;
+    $('sheet-body').querySelector('[data-inv]').addEventListener('click', () => { net({ t: 'party-invite', id: e.id }); closeSheet(); });
+  }
+
+  // expose a little for tests
+  window.__isekai = { get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; } };
+  boot();
+})();
