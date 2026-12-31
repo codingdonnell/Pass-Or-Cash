@@ -3,6 +3,7 @@
 const db = require('../db');
 const G = require('./data');
 const L = require('./logic');
+const W = require('./law');
 const pool = () => db.pool;
 
 async function tx(fn) {
@@ -74,10 +75,85 @@ function init() {
       evict_at_end BOOLEAN NOT NULL DEFAULT FALSE,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    -- update 2: standing (karma, faction rep, bounty, jail, bank gold), player shops, land, trades, claims, bounty hunts
+    CREATE TABLE IF NOT EXISTS game_standing (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      karma INTEGER NOT NULL DEFAULT 0,
+      rep TEXT NOT NULL DEFAULT '{}',
+      bounty INTEGER NOT NULL DEFAULT 0,
+      jail_until BIGINT NOT NULL DEFAULT 0,
+      bank INTEGER NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS game_shops (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      title TEXT,
+      upkeep_until BIGINT NOT NULL DEFAULT 0,
+      till INTEGER NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS game_shop_stock (
+      shop_id TEXT NOT NULL,
+      item TEXT NOT NULL,
+      qty INTEGER NOT NULL,
+      price INTEGER NOT NULL,
+      PRIMARY KEY (shop_id, item)
+    );
+    CREATE TABLE IF NOT EXISTS game_shop_sales (
+      id SERIAL PRIMARY KEY,
+      shop_id TEXT NOT NULL,
+      buyer_id INTEGER,
+      buyer_name TEXT,
+      item TEXT NOT NULL,
+      qty INTEGER NOT NULL,
+      total INTEGER NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS game_land (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      building TEXT,
+      tax_until BIGINT NOT NULL DEFAULT 0,
+      harvest_at BIGINT NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS game_claims (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      item TEXT,
+      qty INTEGER NOT NULL DEFAULT 0,
+      gold INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS game_trades (
+      id SERIAL PRIMARY KEY,
+      a_id INTEGER NOT NULL,
+      b_id INTEGER NOT NULL,
+      a_offer TEXT NOT NULL,
+      b_offer TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS game_bounty_log (
+      hunter_id INTEGER NOT NULL,
+      target_id INTEGER NOT NULL,
+      day TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (hunter_id, target_id, day)
+    );
   `).then(async () => {
-    for (const p of G.maps().town.plots) {
+    const M = G.maps();
+    for (const p of M.town.plots) {
       await pool().query('INSERT INTO game_plots (id, zone, name, price) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING', [p.id, 'town', p.name, p.price]);
     }
+    for (const s of M.town.stalls) await pool().query('INSERT INTO game_shops (id, name, price) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING', [s.id, s.name, s.price]);
+    for (const l of M.forest.parcels) await pool().query('INSERT INTO game_land (id, name, price) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING', [l.id, l.name, l.price]);
   });
   return ready;
 }
@@ -98,7 +174,10 @@ async function getChar(userId) {
   if (!r) return null;
   const inv = (await pool().query('SELECT place, item, qty FROM game_inventory WHERE user_id = $1', [userId])).rows;
   const bps = (await pool().query('SELECT blueprint FROM game_blueprints WHERE user_id = $1', [userId])).rows;
-  return rowToChar(r, inv, bps);
+  const ch = rowToChar(r, inv, bps);
+  const st = (await pool().query('SELECT * FROM game_standing WHERE user_id = $1', [userId])).rows[0];
+  ch.standing = W.normStanding(st ? { karma: st.karma, rep: J(st.rep, {}), bounty: st.bounty, jailUntil: Number(st.jail_until), bank: st.bank } : null);
+  return ch;
 }
 
 // Character creation step 1: the System rolls a random origin (server side). One reroll, then it's fixed.
@@ -149,10 +228,11 @@ async function create(userId, { name, skills }) {
   });
 }
 
-// Saves a live character (whole state). Inventory rows are replaced.
-async function save(ch) {
-  await init();
-  return tx(async (c) => {
+// Saves a live character (whole state). Inventory rows are replaced. saveWith runs inside a caller's transaction, so a
+// shop sale, a trade or a land purchase writes the gold/items and the other side's rows atomically.
+async function save(ch) { await init(); return tx((c) => saveWith(c, ch)); }
+async function saveWith(c, ch) {
+  {
     await c.query(`UPDATE game_characters SET level = $2, xp = $3, gold = $4, skill_uses = $5, absorb = $6, zone = $7, x = $8, y = $9, hp = $10,
       quest_day = $11, quest_progress = $12, quests_done = $13, buffs = $14, intro_done = $15, updated_at = now() WHERE user_id = $1`,
     [ch.userId, ch.level, ch.xp, Math.max(0, Math.floor(ch.gold)), JSON.stringify(ch.skillUses), JSON.stringify(ch.absorb || {}), ch.zone, ch.x, ch.y, Math.max(0, Math.round(ch.hp || 0)),
@@ -162,7 +242,13 @@ async function save(ch) {
       if (qty > 0 && G.ITEMS[item]) await c.query('INSERT INTO game_inventory (user_id, place, item, qty) VALUES ($1, $2, $3, $4)', [ch.userId, place, item, Math.floor(qty)]);
     }
     for (const bp of ch.blueprints || []) await c.query('INSERT INTO game_blueprints (user_id, blueprint) VALUES ($1, $2) ON CONFLICT DO NOTHING', [ch.userId, bp]);
-  });
+    if (ch.standing) {
+      const st = W.normStanding(ch.standing);
+      const args = [ch.userId, st.karma, JSON.stringify(st.rep), st.bounty, Math.floor(st.jailUntil || 0), st.bank];
+      const u = await c.query('UPDATE game_standing SET karma = $2, rep = $3, bounty = $4, jail_until = $5, bank = $6, updated_at = now() WHERE user_id = $1', args);
+      if (!u.rowCount) await c.query('INSERT INTO game_standing (user_id, karma, rep, bounty, jail_until, bank) VALUES ($1, $2, $3, $4, $5, $6)', args);
+    }
+  }
 }
 
 // ---------- Reward tokens (non-cashable): max 5 per quest/event, 15 per player per New York day ----------
@@ -291,4 +377,4 @@ async function sweepRentals(now = Date.now()) {
   return r.rows.map((x) => x.id);
 }
 
-module.exports = { init, tx, getChar, roll, reroll, create, save, grantTokens, tokensToday, rankFor, plots, homeOf, buyPlot, setRent, rentPlot, creditGold, setEvict, sweepRentals, plotView };
+module.exports = { init, tx, saveWith, getChar, roll, reroll, create, save, grantTokens, tokensToday, rankFor, plots, homeOf, buyPlot, setRent, rentPlot, creditGold, setEvict, sweepRentals, plotView };

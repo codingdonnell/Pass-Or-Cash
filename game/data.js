@@ -119,6 +119,14 @@
     beetle: { name: 'Iron Beetle', sprite: D(124), lvl: 7, hp: 140, atk: 14, def: 7, spd: 1.9, aggro: 4.5, drops: { iron: [1, 3, 0.7], fang: [1, 1, 0.3] } },
     ghost:  { name: 'Wisp', sprite: D(121), lvl: 9, hp: 130, atk: 18, def: 4, spd: 2.8, aggro: 6, drops: { ecto: [1, 1, 0.7], crystal: [1, 1, 0.05] } },
     duelist:{ name: 'Wandering Swordsman', sprite: D(97), lvl: 0, hp: 160, atk: 12, def: 3, spd: 3, aggro: 99, drops: {} },
+    // update 2: bandits (a faction: robbable, friendly to outlaws), the wandering elite, townsfolk/travelers (innocents) and guards
+    bandit: { name: 'Bandit', sprite: D(112), lvl: 6, hp: 110, atk: 12, def: 3, spd: 2.7, aggro: 5.5, faction: 'bandits', drops: { iron: [1, 1, 0.3], potion: [1, 1, 0.15] }, gold: [6, 18] },
+    banditboss: { name: 'Bandit Chief Vex', sprite: D(111), lvl: 12, hp: 600, atk: 20, def: 6, spd: 2.6, aggro: 6.5, faction: 'bandits', scale: 1.5, drops: { crystal: [1, 1, 0.5], iron: [2, 3, 1] }, gold: [40, 80] },
+    elite:  { name: 'Dread Ogre (Elite)', sprite: D(109), lvl: 14, hp: 1400, atk: 24, def: 7, spd: 2.0, aggro: 6, scale: 1.9, elite: true, drops: { crystal: [1, 2, 0.9], core: [1, 1, 0.25], iron: [2, 4, 1] } },
+    wolf:   { name: 'Rabid Wolf', sprite: D(123), lvl: 5, hp: 80, atk: 11, def: 2, spd: 3.1, aggro: 6, drops: { fang: [1, 2, 0.6] } },
+    villager: { name: 'Townsfolk', sprite: D(85), lvl: 1, hp: 60, atk: 0, def: 0, spd: 1.2, aggro: 0, civ: true, drops: {}, gold: [1, 4] },
+    traveler: { name: 'Traveler', sprite: D(88), lvl: 1, hp: 70, atk: 0, def: 0, spd: 1.3, aggro: 0, civ: true, drops: {}, gold: [2, 6] },
+    guard:  { name: 'Town Guard', sprite: D(96), lvl: 20, hp: 900, atk: 26, def: 9, spd: 3.6, aggro: 9, guard: true, drops: {} },
     titan:  { name: 'Forest Titan Gorgath', sprite: D(109), lvl: 15, hp: 5000, atk: 28, def: 8, spd: 1.4, aggro: 7, boss: true, scale: 3.2,
       drops: { crystal: [1, 2, 1], core: [1, 1, 0.5], iron: [2, 4, 1] } }
   };
@@ -151,12 +159,76 @@
     duel:  { name: 'Sudden Duel', icon: '⚔️', ms: 90000, text: 'A Wandering Swordsman challenges you to a duel!', reward: { xp: 160, gold: 60, tokens: 1 } },
     chest: { name: 'Hidden Chest', icon: '🎁', ms: 90000, text: 'Your luck tingles... a hidden chest appeared nearby.', reward: { xp: 40, gold: 50, items: { herb: 2, iron: 1 } } }
   };
-  const WORLD_EVENT_EVERY = [3 * 60000, 6 * 60000];
+  // Update 2 event randomizer: each zone draws from a weighted table; every event has its own cooldown, so the same
+  // thing doesn't fire twice in a row, and an event can fire at any moment after the zone's short gap.
+  Object.assign(WORLD_EVENTS, {
+    banditraid: { zone: 'town', name: 'Bandit Raid', icon: '🗡️', ms: 3 * 60000, defend: true, text: 'Bandits are raiding Lumina Town! Defend the shops before they burn the market.' },
+    monsterraid: { zone: 'town', name: 'Monster Attack', icon: '🐺', ms: 3 * 60000, defend: true, text: 'A pack of monsters broke through the gate! Drive them out of town.' },
+    roadbandits: { zone: 'forest', name: 'Road Ambush', icon: '🏹', ms: 3 * 60000, defend: true, text: 'Bandits are ambushing travelers on the forest road!' },
+    elite: { zone: 'forest', name: 'Wandering Elite', icon: '👹', ms: 4 * 60000, text: 'A Dread Ogre (Elite) wanders the forest. Huge rewards for whoever brings it down.' }
+  });
+  const EVENT_TABLE = {
+    town: [{ key: 'caravan', w: 3, cd: 10 * 60000 }, { key: 'festival', w: 2, cd: 15 * 60000 }, { key: 'banditraid', w: 3, cd: 12 * 60000 }, { key: 'monsterraid', w: 2, cd: 12 * 60000 }],
+    forest: [{ key: 'stampede', w: 3, cd: 8 * 60000 }, { key: 'meteor', w: 2, cd: 10 * 60000 }, { key: 'roadbandits', w: 3, cd: 10 * 60000 }, { key: 'elite', w: 2, cd: 15 * 60000 }]
+  };
+  const WORLD_EVENT_EVERY = [90000, 5 * 60000]; // random gap between events in one zone instance
+  const TOWN_DAMAGE_MS = 10 * 60000; // a failed defense: player shops closed + NPC prices up for 10 minutes
+  const TOWN_DAMAGE_PRICE = 1.3;
   const PERSONAL_EVENT_EVERY = [4 * 60000, 8 * 60000];
 
   // ---------- Property (in-game gold only) ----------
   const GAME_DAY_MS = 60 * 60000; // one in-game day = one real hour
   const RENT_MIN = 5, RENT_MAX = 500, TERM_MAX_DAYS = 7;
+
+  // ---------- Update 2: player shops, land, trade, reputation, crime & law (in-game gold only, never real tokens) ----------
+  const STALL_PRICE = [300, 350, 400, 450, 500, 600];
+    const SHOPS = { upkeep: 15, maxPrepayDays: 7, seizeDays: 3, maxListings: 8, maxUnitPrice: 9999, maxLog: 30 };
+  const LAND = { tax: 20, maxPrepayDays: 7, seizeDays: 3,
+    buildings: {
+      cabin: { name: 'Cabin', icon: '🛖', gold: 300, mats: { wood: 20, stone: 10 }, text: 'Storage + crafting bench + respawn point (if you have no town home).' },
+      farm: { name: 'Farm', icon: '🌾', gold: 150, mats: { wood: 10, fiber: 10 }, text: 'Harvest 5 Herb + 5 Plant Fiber + 3 Wood every in-game day.' },
+      workshop: { name: 'Workshop', icon: '⚒️', gold: 250, mats: { wood: 10, iron: 8, stone: 6 }, text: 'Your own crafting bench; crafting there refunds 1 random material 30% of the time.' }
+    } };
+  const TRADE = { maxItems: 8, maxGold: 1000000, range: 4, idleMs: 120000 };
+  const BANK_MAX = 10000000;
+  // Factions you have standing with (-1000..1000) plus overall karma (-1000..1000).
+  const FACTIONS = { townsfolk: 'Townsfolk', guards: 'Guards', merchants: 'Merchants', bandits: 'Bandits' };
+  // What deeds and crimes do to karma and faction standing.
+  const DEEDS = {
+    defend_kill:   { karma: 2, townsfolk: 2, guards: 1, bandits: -2 },
+    defend_win:    { karma: 25, townsfolk: 20, guards: 10, merchants: 10 },
+    quest:         { karma: 5, townsfolk: 3 },
+    help_traveler: { karma: 15, townsfolk: 10 },
+    kill_bandit:   { karma: 3, guards: 2, bandits: -6 },
+    rob_bandit:    { karma: 1, bandits: -12 },
+    murder:        { karma: -80, townsfolk: -50, guards: -60, merchants: -20, bandits: 15 },
+    murder_guard:  { karma: -120, townsfolk: -40, guards: -150, bandits: 25 },
+    murder_player: { karma: -70, townsfolk: -30, guards: -40, bandits: 10 },
+    theft:         { karma: -15, townsfolk: -10, merchants: -25, guards: -10, bandits: 6 },
+    theft_player:  { karma: -20, townsfolk: -8, guards: -10, bandits: 5 },
+    trespass:      { karma: -5, townsfolk: -3, guards: -5 },
+    unseen:        { karma: -3 },
+    bounty_hunt:   { karma: 10, guards: 15, townsfolk: 5 },
+    jailed:        { guards: 20 }
+  };
+  // Crimes: bounty if a witness saw it (NPC, guard or player with line of sight).
+  const CRIMES = {
+    murder: { name: 'Murder', bounty: 150, deed: 'murder' },
+    murder_guard: { name: 'Killing a guard', bounty: 300, deed: 'murder_guard' },
+    murder_player: { name: 'Murder of a player', bounty: 200, deed: 'murder_player' },
+    theft: { name: 'Theft', bounty: 40, deed: 'theft' },
+    theft_player: { name: 'Pickpocketing a player', bounty: 50, deed: 'theft_player' },
+    trespass: { name: 'Trespassing', bounty: 15, deed: 'trespass' }
+  };
+  const LAW = { witnessNpc: 7, witnessPlayer: 8, guardSight: 9, bountyDecayPerMin: 0.03, bountyDecayFlat: 1, maxBounty: 5000,
+    jailBaseMs: 30000, jailMsPerGold: 400, jailMaxMs: 5 * 60000, newbieLevel: 5, selfDefenseMs: 30000, huntBonusMax: 50, pvpGoldLossPct: 0.1 };
+  const TITLES = [
+    { min: 500, id: 'hero', name: 'Hero of Lumina', color: '#ffe27a' }, { min: 200, id: 'champion', name: 'Champion', color: '#9eeaff' },
+    { min: 60, id: 'respected', name: 'Respected', color: '#7dffb0' }, { min: -59, id: 'wanderer', name: 'Wanderer', color: '#d0d8ee' },
+    { min: -199, id: 'shady', name: 'Shady', color: '#ffb46b' }, { min: -499, id: 'outlaw', name: 'Outlaw', color: '#ff7a7a' }, { min: -1e9, id: 'villain', name: 'Villain', color: '#ff3b5c' }
+  ];
+  // Lawless zones: player-vs-player killing is not a crime here.
+  const PVP_ZONES = [{ zone: 'forest', x0: 40, x1: 70, y0: 0, y1: 50, name: 'Lawless Wilds' }];
 
   // ---------- Maps ----------
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -230,11 +302,24 @@
       plots.push({ id: 'P' + (i + 1), x, y: y - 2, w: 4, door: h.door, sign: [sx, sy], price: [400, 450, 500, 700, 750, 900, 1100, 1500][i], name: ['Willow Cottage', 'Brook House', 'Maple Nook', 'Sunny Loft', 'Corner Shop', 'Plaza Cottage', 'Lantern House', 'Hillside Manor'][i] });
     });
     m.plots = plots;
+    // update 2: Market Row (6 player stalls), jail, boards, banker, unattended crates
+    m.stalls = [25, 28, 31, 34, 37, 40].map((x, i) => { put(m, x, 4, 'obj', T(57), 1); return { id: 'M' + (i + 1), x, y: 4, front: [x, 5], price: STALL_PRICE[i], name: 'Market Stall ' + (i + 1) }; });
+    fenceRow(m, 3, 8, 2); fenceRow(m, 3, 8, 6); for (const y of [3, 4, 5]) { put(m, 3, y, 'obj', T(59), 1); put(m, 8, y, 'obj', T(59), 1); }
+    m.jail = { x0: 4, y0: 3, x1: 7, y1: 5, cell: [5.5, 4.5], release: [10.5, 7.5] };
+    m.stashes = [{ id: 'crate1', x: 4, y: 13, name: "Bram's crates" }, { id: 'crate2', x: 12, y: 12, name: 'Fruit stall' }, { id: 'crate3', x: 40, y: 12, name: 'Smithy supplies' }];
+    for (const c of m.stashes) put(m, c.x, c.y, 'obj', T(107), 1);
+    m.structures = [{ id: 'bram', name: "Bram's Shop", x: 7, y: 12, hp: 700 }, { id: 'market', name: 'Market Row', x: 32, y: 5, hp: 900 }, { id: 'smithy', name: 'Workshop', x: 34, y: 12, hp: 700 }, { id: 'guild', name: 'Guild Hall', x: 20, y: 7, hp: 900 }];
+    m.raidGates = [[41, 16], [21, 30], [3, 16]];
+    m.civArea = { x: 22, y: 17, r: 13 };
+    m.guardPosts = [[22, 19], [40, 16], [21, 28], [12, 16]];
     m.npcs = [
       { id: 'guild', name: 'Guild Receptionist Mira', sprite: D(99), x: guild.door[0], y: guild.door[1] + 1, role: 'quests' },
       { id: 'shop', name: 'Merchant Bram', sprite: D(86), x: shop.door[0], y: shop.door[1] + 1, role: 'shop' },
       { id: 'smith', name: 'Workshop (Crafting Bench)', sprite: D(87), x: smith.door[0], y: smith.door[1] + 1, role: 'craft' },
-      { id: 'clerk', name: 'Property Clerk Odo', sprite: D(100), x: 24, y: 23, role: 'property' }
+      { id: 'clerk', name: 'Property Clerk Odo', sprite: D(100), x: 24, y: 23, role: 'property' },
+      { id: 'board', name: 'Market Board', sprite: 83, x: 29, y: 8, role: 'market' },
+      { id: 'captain', name: 'Guard Captain Rhea', sprite: D(97), x: 11, y: 7, role: 'bounty' },
+      { id: 'bank', name: 'Banker Lys', sprite: D(98), x: 16, y: 8, role: 'bank' }
     ];
     for (const n of m.npcs) put(m, n.x, n.y, 'obj', -1, 1);
     m.portals = [{ x: 43, y: 16, h: 2, to: 'forest', tx: 3, ty: 24 }];
@@ -265,15 +350,28 @@
       else if (r() < 0.012) put(m, x, y, 'obj', T(29), 0);
       else if (r() < 0.04) put(m, x, y, 'ground', T(2));
     }
+    // update 2: the Outskirts (6 land parcels south-west, reached by a trail) and a bandit camp in the Lawless Wilds
+    const clear = (x, y) => { put(m, x, y, 'obj', -1, 0); put(m, x, y, 'ground', GRASS[(x * 7 + y * 3) % GRASS.length]); };
+    for (let y = 34; y <= 46; y++) for (let x = 2; x <= 25; x++) clear(x, y);
+    for (let y = 26; y <= 46; y++) for (const x of [10, 11]) { clear(x, y); put(m, x, y, 'ground', T(25)); }
+    for (let x = 3; x <= 24; x++) for (const y of [40, 41]) { clear(x, y); put(m, x, y, 'ground', T(25)); }
+    m.parcels = [[3, 35], [13, 35], [19, 35], [3, 42], [13, 42], [19, 42]].map(([x, y], i) => ({ id: 'L' + (i + 1), x, y, w: 6, h: 4, door: [x + 2, y + (y < 40 ? 4 : -1)], sign: [x + (i % 3 === 0 ? 5 : 0), y + (y < 40 ? 4 : -1)],
+      price: [600, 650, 700, 650, 700, 800][i], name: ['Mossy Glade', 'Brookside Field', 'Old Oak Lot', 'Fern Hollow', 'Sunny Acre', 'Hunter\'s Rise'][i] }));
+    for (const p of m.parcels) put(m, p.sign[0], p.sign[1], 'obj', T(83), 1);
+    for (let y = 22; y <= 29; y++) for (let x = 54; x <= 66; x++) put(m, x, y, 'obj', -1, 0);
+    m.banditCamp = { x: 60, y: 26, r: 4 };
+    m.stashes = [{ id: 'campchest', x: 63, y: 24, name: 'Bandit loot chest', bandit: true }];
+    put(m, 63, 24, 'obj', -1, 1);
+    m.roadPath = [[4, 24.5], [36, 24.5]];
     m.portals = [{ x: 0, y: 24, h: 2, to: 'town', tx: 41, ty: 16 }];
     m.spawn = [4, 24];
     m.bossSpot = [55, 11];
     // monster spawn areas (x, y, radius, kinds, count)
     m.spawnAreas = [
-      { x: 12, y: 18, r: 6, kinds: ['slime'], n: 6 }, { x: 14, y: 32, r: 6, kinds: ['slime', 'rat'], n: 6 },
+      { x: 12, y: 18, r: 6, kinds: ['slime'], n: 6 }, { x: 17, y: 29, r: 4, kinds: ['slime', 'rat'], n: 6 },
       { x: 26, y: 16, r: 6, kinds: ['rat', 'bat'], n: 6 }, { x: 26, y: 36, r: 6, kinds: ['bat', 'crab'], n: 5 },
       { x: 45, y: 30, r: 7, kinds: ['crab', 'spider'], n: 6 }, { x: 58, y: 38, r: 7, kinds: ['spider', 'beetle'], n: 6 },
-      { x: 46, y: 20, r: 5, kinds: ['beetle', 'ghost'], n: 4 }
+      { x: 46, y: 20, r: 5, kinds: ['beetle', 'ghost'], n: 4 }, { x: 60, y: 26, r: 4, kinds: ['bandit'], n: 4 }
     ];
     // gather nodes
     const nodes = []; let k = 0;
@@ -284,6 +382,7 @@
       if (m.solid[idx] || keep(x, y)) continue;
       const kk = kinds[i % kinds.length];
       if (kk[0] === 'ore' && x < 25) continue; // iron deeper in
+      if ((y >= 26 && x <= 25 && (y >= 34 || x === 10 || x === 11)) || (x >= 54 && x <= 66 && y >= 22 && y <= 29)) continue; // outskirts, trail, bandit camp
       nodes.push({ id: 'n' + (k++), type: kk[0], item: kk[1], x, y });
       m.solid[idx] = 1;
     }
@@ -298,5 +397,5 @@
 
   return { TILE, MAX_LEVEL, RANKS, xpToNext, rankOf, BASE, PER_LEVEL, RANK_BONUS, ORIGINS, SKILLS, SKILL_TIERS, TIER_POWER, TIER_CD, BASIC, UNIQUES, UNIQUE_CD,
     ITEMS, BLUEPRINTS, SHOP, CARAVAN_SHOP, BAG_SLOTS, HOME_SLOTS, STACK_MAX, MONSTERS, monsterXp, monsterGold, BOSS_RESPAWN_MS, QUEST_POOL, TOKENS_PER_QUEST_MAX, TOKENS_PER_DAY_MAX,
-    WORLD_EVENTS, PERSONAL_EVENTS, WORLD_EVENT_EVERY, PERSONAL_EVENT_EVERY, GAME_DAY_MS, RENT_MIN, RENT_MAX, TERM_MAX_DAYS, maps, ZONE_CAP, rng };
+    WORLD_EVENTS, PERSONAL_EVENTS, WORLD_EVENT_EVERY, EVENT_TABLE, TOWN_DAMAGE_MS, TOWN_DAMAGE_PRICE, SHOPS, LAND, TRADE, BANK_MAX, FACTIONS, DEEDS, CRIMES, LAW, TITLES, PVP_ZONES, PERSONAL_EVENT_EVERY, GAME_DAY_MS, RENT_MIN, RENT_MAX, TERM_MAX_DAYS, maps, ZONE_CAP, rng };
 });
