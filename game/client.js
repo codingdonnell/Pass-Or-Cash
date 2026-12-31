@@ -249,7 +249,7 @@
     if (e.sub) {
       const t = e.k === 'p' && TITLE[e.title];
       const stars = e.wanted ? ' ' + '★'.repeat(e.wanted) : '';
-      e.sub.text = e.k === 'p' ? ((e.jailed ? '⛓ Jailed' : t && e.title !== 'wanderer' ? t.name : '') + stars).trim() : e.guard ? '🛡 Guard' : e.civ ? '' : e.raid ? '⚔ Raider' : '';
+      e.sub.text = e.k === 'p' ? ((e.jailed ? '⛓ Jailed' : t && e.title !== 'wanderer' ? t.name : '') + stars).trim() : '';
       e.sub.style.fill = e.wanted ? '#ff4d6d' : t ? t.color : '#b9d4ff';
     }
   }

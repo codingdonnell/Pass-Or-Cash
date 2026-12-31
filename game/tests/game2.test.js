@@ -187,27 +187,27 @@ const withRandom = async (v, fn) => { Math.random = () => v; try { return await 
 
   // ---------- player shop over the socket ----------
   await tp(pd, 'town', 29.5, 9.5);
-  bd.send({ t: 'shop', op: 'buy-stall', id: 'M4' }); await waitFor(bd, (m) => m.t === 'sys' && /Shop Acquired/.test(m.title));
-  bd.send({ t: 'shop', op: 'stock', id: 'M4', item: 'iron', n: 3, price: 25 }); await waitFor(bd, (m) => m.t === 'toast' && /Stocked 3/.test(m.text));
-  bd.send({ t: 'shop', op: 'rename', id: 'M4', title: 'Dax <b>Iron</b>' }); await waitFor(bd, (m) => m.t === 'toast' && /Shop name/.test(m.text));
-  bd.send({ t: 'shop', op: 'rename', id: 'M4', title: 'Dax Ironworks' }); await sleep(150);
+  await sleep(260); bd.send({ t: 'shop', op: 'buy-stall', id: 'M4' }); await waitFor(bd, (m) => m.t === 'sys' && /Shop Acquired/.test(m.title));
+  await sleep(260); bd.send({ t: 'shop', op: 'stock', id: 'M4', item: 'iron', n: 3, price: 25 }); await waitFor(bd, (m) => m.t === 'toast' && /Stocked 3/.test(m.text));
+  await sleep(260); bd.send({ t: 'shop', op: 'rename', id: 'M4', title: 'Dax <b>Iron</b>' }); await waitFor(bd, (m) => m.t === 'toast' && /Shop name/.test(m.text));
+  await sleep(260); bd.send({ t: 'shop', op: 'rename', id: 'M4', title: 'Dax Ironworks' }); await sleep(150);
   await tp(pf, 'town', 34.5, 5.5); // in front of stall M4
   bf.msgs.length = 0; bd.msgs.length = 0;
-  bf.send({ t: 'shop', op: 'buy', id: 'M4', item: 'iron', n: 2 });
+  await sleep(260); bf.send({ t: 'shop', op: 'buy', id: 'M4', item: 'iron', n: 2 });
   await waitFor(bf, (m) => m.t === 'toast' && /Dax Ironworks/.test(m.text));
   await waitFor(bd, (m) => m.t === 'toast' && /bought 2 Iron/.test(m.text));
   assert.strictEqual(pf.ch.bag.iron, 3); assert.strictEqual(pf.ch.gold, 1050);
   await tp(pf, 'town', 12.5, 25.5); bf.msgs.length = 0;
-  bf.send({ t: 'shop', op: 'buy', id: 'M4', item: 'iron', n: 1 }); await waitFor(bf, (m) => m.t === 'toast' && /Market Board/.test(m.text));
+  await sleep(260); bf.send({ t: 'shop', op: 'buy', id: 'M4', item: 'iron', n: 1 }); await waitFor(bf, (m) => m.t === 'toast' && /Market Board/.test(m.text));
   // owner goes offline: the NPC clerk keeps selling, gold waits in the till
   bd.ws.close(); await sleep(400);
   await tp(pf, 'town', 34.5, 5.5);
-  bf.send({ t: 'shop', op: 'buy', id: 'M4', item: 'iron', n: 1 }); await waitFor(bf, (m) => m.t === 'toast' && /Bought 1/.test(m.text));
+  await sleep(260); bf.send({ t: 'shop', op: 'buy', id: 'M4', item: 'iron', n: 1 }); await waitFor(bf, (m) => m.t === 'toast' && /Bought 1/.test(m.text));
   const bd2 = await connect(D); await waitFor(bd2, (m) => m.t === 'zone'); const pd2 = gs.online.get(D.userId);
   await tp(pd2, 'town', 34.5, 5.5);
-  const g0 = pd2.ch.gold; bd2.send({ t: 'shop', op: 'collect', id: 'M4' }); await waitFor(bd2, (m) => m.t === 'toast' && /Collected 75/.test(m.text));
+  const g0 = pd2.ch.gold; await sleep(260); bd2.send({ t: 'shop', op: 'collect', id: 'M4' }); await waitFor(bd2, (m) => m.t === 'toast' && /Collected 75/.test(m.text));
   assert.strictEqual(pd2.ch.gold, g0 + 75);
-  bd2.send({ t: 'shop', op: 'list' }); const sl = await waitFor(bd2, (m) => m.t === 'shops' && m.sales.length >= 2);
+  await sleep(260); bd2.send({ t: 'shop', op: 'list' }); const sl = await waitFor(bd2, (m) => m.t === 'shops' && m.sales.length >= 2);
   ok(`shops live: bought Market Stall 4, stocked + renamed (HTML refused), customer bought at the stall (owner notified), must stand at the stall/board, owner offline → NPC clerk still sells, till 75g collected, sales log ${sl.sales.length} rows`);
 
   // ---------- stealing + witnesses + guards + jail ----------
@@ -305,7 +305,9 @@ const withRandom = async (v, fn) => { Math.random = () => v; try { return await 
   assert.ok(gs.townDamagedUntil > Date.now(), 'failed defense damages the town');
   bd2.msgs.length = 0; await tp(pd2, 'town', 7.5, 14.5); bd2.send({ t: 'talk', npc: 'shop' });
   const pricey = await waitFor(bd2, (m) => m.t === 'panel' && m.panel === 'shop');
-  assert.strictEqual(pricey.items.find((x) => x.id === 'potion').price, Math.round(W.priceMult(W.defaultStanding(), true) * 25 * (pd2.ch.origin === 'merchant' ? 0.85 : pd2.ch.origin === 'goblin' ? 1.1 : 1)) || pricey.items.find((x) => x.id === 'potion').price > 25);
+  const Lg = require('../logic');
+  assert.strictEqual(pricey.items.find((x) => x.id === 'potion').price, Math.max(1, Math.round(Lg.buyPrice(pd2.ch, 25) * W.priceMult(pd2.ch.standing, true))));
+  assert.ok(W.priceMult(pd2.ch.standing, true) > W.priceMult(pd2.ch.standing, false), 'damaged town costs more');
   const shopsNow = await E.shops(null, { townDamagedUntil: gs.townDamagedUntil });
   assert.ok(shopsNow.every((x) => !x.open));
   ok(`monster attack (${wolves.length} monsters) not stopped in time → town damaged for ${G.TOWN_DAMAGE_MS / 60000} min: player shops closed, NPC prices ×${G.TOWN_DAMAGE_PRICE}`);
@@ -335,22 +337,22 @@ const withRandom = async (v, fn) => { Math.random = () => v; try { return await 
 
   // ---------- land via socket + trespassing ----------
   await tp(pf, 'town', 24.5, 22.5); pf.ch.gold = 2000;
-  bf.send({ t: 'land', op: 'buy', id: 'L4' }); await waitFor(bf, (m) => m.t === 'sys' && /Land Acquired/.test(m.title));
+  await sleep(260); bf.send({ t: 'land', op: 'buy', id: 'L4' }); await waitFor(bf, (m) => m.t === 'sys' && /Land Acquired/.test(m.title));
   const L4 = G.maps().forest.parcels.find((x) => x.id === 'L4');
   await tp(pf, 'forest', L4.x + 2.5, L4.y + 1.5); pf.ch.bag.wood = 30; pf.ch.bag.stone = 15;
-  bf.send({ t: 'land', op: 'build', id: 'L4', kind: 'cabin' }); await waitFor(bf, (m) => m.t === 'sys' && /Cabin built/.test(m.title));
+  await sleep(260); bf.send({ t: 'land', op: 'build', id: 'L4', kind: 'cabin' }); await waitFor(bf, (m) => m.t === 'sys' && /Cabin built/.test(m.title));
   assert.strictEqual((await E.lands(F.userId)).find((x) => x.id === 'L4').building, 'cabin');
   await tp(pd2, 'forest', L4.x + 3.5, L4.y + 2.5); pd2.ch.standing.bounty = 0; pd2.trespAt = 0; bd2.msgs.length = 0; pf.x = L4.x + 1.5; pf.y = L4.y + 3.5;
-  await waitFor(bd2, (m) => m.t === 'toast' && /Private land/.test(m.text), 2000);
+  await waitFor(bd2, (m) => m.t === 'toast' && /Private land/.test(m.text), 5000);
   const tr = await waitFor(bd2, (m) => m.t === 'crime', 8000);
   assert.ok(tr.seen && pd2.ch.standing.bounty >= G.CRIMES.trespass.bounty, 'owner saw the trespasser');
   ok(`land live: bought Fern Hollow at the clerk, built a Cabin on the parcel; a stranger lingering 5 s on it → warning, then trespassing witnessed by the owner (bounty ${pd2.ch.standing.bounty})`);
 
   // ---------- bank ----------
   await tp(pd2, 'town', 16.5, 9.5); pd2.ch.standing.bounty = 0; pd2.ch.gold = 300; pd2.ch.standing.bank = 0;
-  bd2.send({ t: 'bank', op: 'deposit', n: 200 }); await waitFor(bd2, (m) => m.t === 'toast' && /Deposited 200/.test(m.text));
+  await sleep(260); bd2.send({ t: 'bank', op: 'deposit', n: 200 }); await waitFor(bd2, (m) => m.t === 'toast' && /Deposited 200/.test(m.text));
   assert.strictEqual(pd2.ch.gold, 100); assert.strictEqual(pd2.ch.standing.bank, 200);
-  bd2.send({ t: 'bank', op: 'withdraw', n: 999 }); await waitFor(bd2, (m) => m.t === 'toast' && /Not that much/.test(m.text));
+  await sleep(260); bd2.send({ t: 'bank', op: 'withdraw', n: 999 }); await waitFor(bd2, (m) => m.t === 'toast' && /Not that much/.test(m.text));
   ok('bank: deposit/withdraw at Banker Lys; banked gold can\'t be stolen, fined or dropped');
 
   // ---------- rate limits on new actions ----------
