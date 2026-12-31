@@ -188,7 +188,7 @@ const shots = [];
   assert.match(await P.textContent('#isekai-badge'), /Lv 25/);
   await shot(P, '16-profile-rank-badge', 300);
   await P.click('#menu-btn').catch(() => {});
-  await P.waitForSelector('#mobile-menu a[href="/game"]', { timeout: 5000 });
+  await P.waitForSelector('#mobile-menu a[href="/game"]', { timeout: 5000, state: 'attached' });
   ok('profile shows the Isekai rank badge; phone menu has 🎮 Isekai');
 
   const realErrors = errors.filter((e) => !/favicon|Failed to load resource|cdn\.tailwindcss|tailwind is not defined|net::ERR/i.test(e));

@@ -117,7 +117,7 @@ window.POC = window.POC || {};
   };
 
   // ---------- Phone bottom tab bar ----------
-  const NO_TABBAR = /^\/(admin|advertise\/status)/;
+  const NO_TABBAR = /^\/(admin|advertise\/status|game)/; // /game: full-screen Isekai, no tab bar or social overlays
   function tabbar() {
     if (NO_TABBAR.test(location.pathname) || document.getElementById('pop-tabbar') || !document.querySelector('header')) return;
     const nav = document.createElement('nav');
