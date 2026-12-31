@@ -140,7 +140,7 @@ function completeQuest(p, q) {
   const day = p.ch.questDay;
   store.grantTokens(p.ch.userId, 'quest:' + q.id, q.tokens).then((r) => {
     p.tokensToday = r.today ?? p.tokensToday;
-    sys(p, 'Quest Complete!', `【${q.text}】\n+${q.xp} XP · +${q.gold} gold` + (r.granted ? ` · +${r.granted} reward token${r.granted > 1 ? 's' : ''}` : r.reason === 'cap' ? ' · (daily token cap reached)' : r.reason === 'not-joined' ? ' · Join Pass or Cash (free) to earn tokens' : ''), { kind: 'quest' });
+    sys(p, 'Quest Complete!', `“${q.text}”\n+${q.xp} XP · +${q.gold} gold` + (r.granted ? ` · +${r.granted} reward token${r.granted > 1 ? 's' : ''}` : r.reason === 'cap' ? ' · (daily token cap reached)' : r.reason === 'not-joined' ? ' · Join Pass or Cash (free) to earn tokens' : ''), { kind: 'quest' });
     send(p, meMsg(p));
   }).catch((e) => console.error('quest tokens failed:', e.message, day));
 }
@@ -305,9 +305,9 @@ function useSkill(p, slot, targetId) {
     if (after > before) {
       const S = G.SKILLS[key];
       bcast(inst, { t: 'fx', fx: 'evolve', id: p.id, rank: 'skill' });
-      sys(p, 'Skill Evolution', `${S.tiers[before - 1]} has evolved into【${S.tiers[after - 1]}】!\nPower ×${G.TIER_POWER[after - 1]} · Cooldown −${Math.round((1 - G.TIER_CD[after - 1]) * 100)}%`, { kind: 'skill' });
+      sys(p, 'Skill Evolution', `${S.tiers[before - 1]} has evolved into“${S.tiers[after - 1]}”!\nPower ×${G.TIER_POWER[after - 1]} · Cooldown −${Math.round((1 - G.TIER_CD[after - 1]) * 100)}%`, { kind: 'skill' });
       const u = L.uniqueUnlocked(p.ch);
-      if (u && after === 2) sys(p, '⚠ Hidden Condition Met', `Your three skills resonate...\nUnique Skill unlocked:【${u.name}】`, { kind: 'unique' });
+      if (u && after === 2) sys(p, '⚠ Hidden Condition Met', `Your three skills resonate...\nUnique Skill unlocked:“${u.name}”`, { kind: 'unique' });
       saveNow(p);
     }
     send(p, meMsg(p));
@@ -779,4 +779,7 @@ function attach(server, opts = {}) {
 }
 function stop() { timers.forEach(clearInterval); timers = []; }
 
-module.exports = { attach, stop, _internal: { instances, online, instanceFor, startWorldEvent, endWorldEvent, startPersonal, MAPS, tick } };
+// _internal: used by the tests to set up scenes (teleport, grant XP, trigger events).
+const partyInviteById = (fromUid, toUid) => { const a = online.get(fromUid), b = online.get(toUid); if (a && b) partyInvite(a, b.id); };
+module.exports = { attach, stop, _internal: { instances, online, instanceFor, startWorldEvent, endWorldEvent, startPersonal, MAPS, tick,
+  enter: enterZone, gainXp, recalc: (p) => { recalc(p); send(p, meMsg(p)); }, sendMe: (p) => send(p, meMsg(p)), partyInviteById } };

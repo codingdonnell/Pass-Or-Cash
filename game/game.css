@@ -28,7 +28,7 @@ input { font: inherit; }
 .title-box { position: relative; text-align: center; max-width: 560px; margin-top: 30vh; }
 .kicker { letter-spacing: .35em; text-transform: uppercase; font-size: 11px; color: var(--muted); margin: 0; }
 .logo { margin: 6px 0 10px; font-size: clamp(54px, 15vw, 96px); font-weight: 900; letter-spacing: .06em; line-height: .9; background: linear-gradient(180deg, #fff, #9be7ff 55%, #8c7bff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgba(89, 214, 255, .55)); }
-.logo span { display: block; font-size: 14px; letter-spacing: .3em; font-weight: 700; color: #cfe9ff; -webkit-text-fill-color: #cfe9ff; text-transform: uppercase; margin-top: 10px; filter: none; }
+.logo span { display: block; font-size: clamp(11px, 3.2vw, 14px); letter-spacing: .22em; font-weight: 700; color: #cfe9ff; -webkit-text-fill-color: #cfe9ff; text-transform: uppercase; margin-top: 10px; filter: none; }
 .sub { color: #d7e3ff; margin: 0 0 18px; }
 .title-box .row { justify-content: center; margin-bottom: 18px; }
 .credits-link { color: var(--muted); font-size: 13px; }
@@ -158,7 +158,7 @@ input { font: inherit; }
 
 /* sheet */
 .sheet { position: fixed; inset: 0; z-index: 40; display: grid; align-items: end; justify-items: center; background: rgba(0, 0, 10, .35); }
-.sheet-card { width: min(100vw, 560px); max-height: 78vh; display: flex; flex-direction: column; border-radius: 22px 22px 0 0; padding: 0 0 env(safe-area-inset-bottom); animation: sheetIn .35s cubic-bezier(.2, 1.2, .4, 1); background: rgba(12, 18, 38, .82); }
+.sheet-card { width: min(100vw, 560px); max-height: 78vh; display: flex; flex-direction: column; border-radius: 22px 22px 0 0; padding: 0 0 env(safe-area-inset-bottom); animation: sheetIn .35s cubic-bezier(.2, 1.2, .4, 1); background: rgba(12, 18, 38, .93); }
 @media (min-width: 700px) { .sheet { align-items: center; } .sheet-card { border-radius: 22px; } }
 @keyframes sheetIn { from { transform: translateY(40px); opacity: 0; } }
 .sheet-card header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
@@ -177,3 +177,5 @@ input { font: inherit; }
 .loading { position: fixed; inset: 0; z-index: 70; display: grid; place-content: center; justify-items: center; gap: 12px; background: #070a14; transition: opacity .5s; }
 .loading.gone { opacity: 0; pointer-events: none; }
 .spinner { width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(89, 214, 255, .2); border-top-color: #59d6ff; animation: spin 1s linear infinite; }
+
+.sys-tag { letter-spacing: .16em; }

@@ -30,7 +30,7 @@
     sysOpen = true;
     const el = document.createElement('div');
     el.className = 'sysbox sys-pop ' + (s.kind || '');
-    el.innerHTML = `<div class="sys-head"><span>【System】</span><span class="sys-sub">${esc(s.title)}</span></div><div class="sys-body"></div><div class="row"><button class="btn primary sm">${esc(s.btn)}</button></div>`;
+    el.innerHTML = `<div class="sys-head"><span class="sys-tag">◆ SYSTEM</span><span class="sys-sub">${esc(s.title)}</span></div><div class="sys-body"></div><div class="row"><button class="btn primary sm">${esc(s.btn)}</button></div>`;
     $('sys-layer').appendChild(el);
     const body = el.querySelector('.sys-body'); let i = 0;
     const type = setInterval(() => { i += 2; body.textContent = s.text.slice(0, i); if (i >= s.text.length) clearInterval(type); }, 16);
@@ -358,7 +358,7 @@
 
   // ---------- day / night ----------
   function daylight() {
-    const ph = (((Date.now() + clockSkew - dayT0) % dayMs) + dayMs) % dayMs / dayMs; // 0..1
+    const ph = window.__isekai?.dayPhase ?? (((Date.now() + clockSkew - dayT0) % dayMs) + dayMs) % dayMs / dayMs; // 0..1 (tests may pin it)
     // 0-.45 day, .45-.55 dusk, .55-.9 night, .9-1 dawn
     const day = [1, 1, 1], dusk = [1, 0.72, 0.55], night = [0.32, 0.38, 0.62];
     let c;
@@ -376,7 +376,7 @@
     let n = 0;
     const L = (x, y, r, color, a = 1) => {
       let s = lightPool[n]; if (!s) { s = new PIXI.Sprite(tex.light); s.anchor.set(0.5); s.blendMode = PIXI.BLEND_MODES.ADD; lightCont.addChild(s); lightPool.push(s); }
-      const p = toScreen(x, y); s.visible = true; s.position.set(p.x / 2, p.y / 2); s.width = s.height = r * 16 * zoom; s.tint = color; s.alpha = a; n++;
+      const p = toScreen(x, y); s.visible = true; s.position.set(p.x / 2, p.y / 2); s.width = s.height = r * 16 * zoom / 2; s.tint = color; s.alpha = a; n++;
     };
     const night = 1 - dl.color[0];
     if (pred) L(pred.x, pred.y - 0.4, me?.bag?.lantern ? 9 : 5.5, me?.bag?.lantern ? 0xffd9a0 : 0xc8d8ff, 0.35 + night * 0.9);
@@ -888,6 +888,6 @@
   }
 
   // expose a little for tests
-  window.__isekai = { get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; } };
+  window.__isekai = { dayPhase: undefined, get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; } };
   boot();
 })();
