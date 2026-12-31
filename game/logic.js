@@ -150,7 +150,7 @@ function blocked(map, x, y, extra) {
 }
 // One movement step from an input direction. The input is clamped to length 1, so speed can't be exceeded.
 function stepMove(pos, input, speed, dtSec, map, extra) {
-  let dx = Number(input?.x) || 0, dy = Number(input?.y) || 0;
+  let dx = Number(input?.x), dy = Number(input?.y);
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return { x: pos.x, y: pos.y };
   const len = Math.hypot(dx, dy);
   if (len > 1) { dx /= len; dy /= len; }
