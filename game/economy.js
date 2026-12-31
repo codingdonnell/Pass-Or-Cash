@@ -14,6 +14,8 @@ const MAPS = G.maps();
 const STALL = Object.fromEntries(MAPS.town.stalls.map((s) => [s.id, s]));
 const PARCEL = Object.fromEntries(MAPS.forest.parcels.map((p) => [p.id, p]));
 const n0 = (v) => Number(v) || 0;
+// Compare-and-set on top of FOR UPDATE: every write checks the value it read, so a concurrent buyer/claimer loses cleanly.
+async function cas(c, sql, args, msg = 'Someone else just got there first. Try again.') { const r = await c.query(sql, args); if (!r.rowCount) throw err(msg, 409); return r; }
 // a copy of a live character with a change applied, for saveWith inside the transaction
 function after(ch, { gold = 0, add = {}, take = {} } = {}) {
   const bag = { ...ch.bag };
@@ -58,7 +60,7 @@ async function buyStall(ch, id, now = Date.now()) {
     if ((await c.query('SELECT 1 FROM game_shops WHERE owner_id = $1', [ch.userId])).rows.length) throw err('You can run one shop at a time.', 409);
     const cost = s.price + G.SHOPS.upkeep;
     await store.saveWith(c, after(ch, { gold: -cost }));
-    await c.query('UPDATE game_shops SET owner_id = $2, title = $3, upkeep_until = $4, till = 0, updated_at = now() WHERE id = $1', [id, ch.userId, `${ch.name}'s Shop`.slice(0, 24), now + G.GAME_DAY_MS]);
+    await cas(c, 'UPDATE game_shops SET owner_id = $2, title = $3, upkeep_until = $4, till = 0, updated_at = now() WHERE id = $1 AND owner_id IS NULL', [id, ch.userId, `${ch.name}'s Shop`.slice(0, 24), now + G.GAME_DAY_MS]);
     return { cost };
   });
 }
@@ -80,7 +82,7 @@ async function stock(ch, id, item, qty, price) {
     if (!cur && rows.length >= G.SHOPS.maxListings) throw err(`A stall holds up to ${G.SHOPS.maxListings} listings.`);
     if ((cur?.qty || 0) + n > G.STACK_MAX) throw err('Too many of that item in the stall.');
     await store.saveWith(c, after(ch, { take: { [item]: n } }));
-    if (cur) await c.query('UPDATE game_shop_stock SET qty = $3, price = $4 WHERE shop_id = $1 AND item = $2', [id, item, cur.qty + n, pr]);
+    if (cur) await cas(c, 'UPDATE game_shop_stock SET qty = $3, price = $4 WHERE shop_id = $1 AND item = $2 AND qty = $5', [id, item, cur.qty + n, pr, cur.qty]);
     else await c.query('INSERT INTO game_shop_stock (shop_id, item, qty, price) VALUES ($1, $2, $3, $4)', [id, item, n, pr]);
     return { take: { [item]: n } };
   });
@@ -98,8 +100,8 @@ async function unstock(ch, id, item, qty) {
     if (!cur) throw err('Not listed.');
     const n = Math.min(cur.qty, Math.floor(Number(qty)) || cur.qty);
     await store.saveWith(c, after(ch, { add: { [item]: n } }));
-    if (n >= cur.qty) await c.query('DELETE FROM game_shop_stock WHERE shop_id = $1 AND item = $2', [id, item]);
-    else await c.query('UPDATE game_shop_stock SET qty = $3 WHERE shop_id = $1 AND item = $2', [id, item, cur.qty - n]);
+    if (n >= cur.qty) await cas(c, 'DELETE FROM game_shop_stock WHERE shop_id = $1 AND item = $2 AND qty = $3', [id, item, cur.qty]);
+    else await cas(c, 'UPDATE game_shop_stock SET qty = $3 WHERE shop_id = $1 AND item = $2 AND qty = $4', [id, item, cur.qty - n, cur.qty]);
     return { add: { [item]: n } };
   });
 }
@@ -116,9 +118,9 @@ async function buyFromShop(ch, id, item, qty, { now = Date.now(), townDamagedUnt
     if (!row || row.qty < n) throw err('Not enough in stock.', 409);
     const total = row.price * n;
     await store.saveWith(c, after(ch, { gold: -total, add: { [item]: n } }));
-    if (row.qty === n) await c.query('DELETE FROM game_shop_stock WHERE shop_id = $1 AND item = $2', [id, item]);
-    else await c.query('UPDATE game_shop_stock SET qty = $3 WHERE shop_id = $1 AND item = $2', [id, item, row.qty - n]);
-    await c.query('UPDATE game_shops SET till = $2, updated_at = now() WHERE id = $1', [id, s.till + total]);
+    if (row.qty === n) await cas(c, 'DELETE FROM game_shop_stock WHERE shop_id = $1 AND item = $2 AND qty = $3', [id, item, n], 'Not enough in stock.');
+    else await cas(c, 'UPDATE game_shop_stock SET qty = $3 WHERE shop_id = $1 AND item = $2 AND qty = $4', [id, item, row.qty - n, row.qty], 'Not enough in stock.');
+    await cas(c, 'UPDATE game_shops SET till = $2, updated_at = now() WHERE id = $1 AND till = $3', [id, s.till + total, s.till]);
     await c.query('INSERT INTO game_shop_sales (shop_id, buyer_id, buyer_name, item, qty, total) VALUES ($1, $2, $3, $4, $5, $6)', [id, ch.userId, ch.name, item, n, total]);
     await c.query(`DELETE FROM game_shop_sales WHERE shop_id = $1 AND id NOT IN (SELECT id FROM game_shop_sales WHERE shop_id = $1 ORDER BY id DESC LIMIT ${G.SHOPS.maxLog})`, [id]);
     return { total, add: { [item]: n }, ownerId: s.owner_id, shopTitle: s.title };
@@ -129,7 +131,7 @@ async function collectTill(ch, id) {
     const s = await ownShop(c, ch.userId, id);
     if (!(s.till > 0)) throw err('The till is empty.');
     await store.saveWith(c, after(ch, { gold: s.till }));
-    await c.query('UPDATE game_shops SET till = 0 WHERE id = $1', [id]);
+    await cas(c, 'UPDATE game_shops SET till = 0 WHERE id = $1 AND till = $2', [id, s.till]);
     return { gold: s.till };
   });
 }
@@ -172,7 +174,7 @@ async function takeClaim(ch, claimId) {
     if (!cl) throw err('Nothing to collect.', 404);
     const add = cl.item ? { [cl.item]: cl.qty } : {};
     await store.saveWith(c, after(ch, { gold: cl.gold, add }));
-    await c.query('DELETE FROM game_claims WHERE id = $1', [claimId]);
+    await cas(c, 'DELETE FROM game_claims WHERE id = $1', [claimId]);
     return { gold: cl.gold, add };
   });
 }
@@ -194,7 +196,7 @@ async function buyLand(ch, id, now = Date.now()) {
     if ((await c.query('SELECT 1 FROM game_land WHERE owner_id = $1', [ch.userId])).rows.length) throw err('You can own one land parcel at a time.', 409);
     const cost = l.price + G.LAND.tax;
     await store.saveWith(c, after(ch, { gold: -cost }));
-    await c.query('UPDATE game_land SET owner_id = $2, building = NULL, tax_until = $3, harvest_at = 0, updated_at = now() WHERE id = $1', [id, ch.userId, now + G.GAME_DAY_MS]);
+    await cas(c, 'UPDATE game_land SET owner_id = $2, building = NULL, tax_until = $3, harvest_at = 0, updated_at = now() WHERE id = $1 AND owner_id IS NULL', [id, ch.userId, now + G.GAME_DAY_MS]);
     return { cost };
   });
 }
@@ -209,7 +211,7 @@ async function build(ch, id, kind) {
     const l = await ownLand(c, ch.userId, id);
     if (l.building) throw err('This parcel already has a building.', 409);
     await store.saveWith(c, after(ch, { gold: -B.gold, take: B.mats }));
-    await c.query('UPDATE game_land SET building = $2, harvest_at = 0 WHERE id = $1', [id, kind]);
+    await cas(c, 'UPDATE game_land SET building = $2, harvest_at = 0 WHERE id = $1 AND building IS NULL', [id, kind]);
     return { cost: B.gold, take: B.mats };
   });
 }
@@ -230,7 +232,7 @@ async function harvest(ch, id, now = Date.now()) {
     if (W.dueStatus(n0(l.tax_until), now, G.LAND.seizeDays).status !== 'ok') throw err('Pay your land tax first: the farmhands won\'t work.');
     if (n0(l.harvest_at) > now) throw err('The crops are still growing.');
     await store.saveWith(c, after(ch, { add: FARM_YIELD }));
-    await c.query('UPDATE game_land SET harvest_at = $2 WHERE id = $1', [id, now + G.GAME_DAY_MS]);
+    await cas(c, 'UPDATE game_land SET harvest_at = $2 WHERE id = $1 AND harvest_at = $3', [id, now + G.GAME_DAY_MS, l.harvest_at]);
     return { add: FARM_YIELD };
   });
 }
