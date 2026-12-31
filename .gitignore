@@ -2,3 +2,4 @@
 # offline geo data) are installed by `npm install` on Render from package.json / package-lock.json.
 node_modules/
 .dbtest.js
+shots/

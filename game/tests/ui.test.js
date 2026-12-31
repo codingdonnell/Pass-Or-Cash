@@ -189,7 +189,7 @@ const shots = [];
   await P.waitForSelector('#mobile-menu a[href="/game"]', { timeout: 5000 });
   ok('profile shows the Isekai rank badge; phone menu has 🎮 Isekai');
 
-  const realErrors = errors.filter((e) => !/favicon|Failed to load resource|cdn\.tailwindcss|net::ERR/i.test(e));
+  const realErrors = errors.filter((e) => !/favicon|Failed to load resource|cdn\.tailwindcss|tailwind is not defined|net::ERR/i.test(e));
   if (realErrors.length) console.log('page errors:', realErrors);
   assert.strictEqual(realErrors.length, 0, 'no page errors');
   await b.close();
