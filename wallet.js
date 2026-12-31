@@ -75,6 +75,10 @@ window.POC = window.POC || {};
     if (ri) { $('auth-ref-row').classList.toggle('hidden', m !== 'signup'); if (m === 'signup' && !ri.value) ri.value = savedRef(); }
     $('auth-forgot-row')?.classList.toggle('hidden', m !== 'login');
     $('auth-pass').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
+    // Payments paused (stripe-checkout.js): a short note on the sign-up form; joining free still works.
+    const pb = $('auth-paused');
+    if (m === 'signup' && POC.isPaymentsPaused?.() && POC.pausedBanner) { if (!pb) ($('auth-title').closest('.flex') || $('auth-title')).insertAdjacentHTML('afterend', `<div id="auth-paused">${POC.pausedBanner(true)}</div>`); else pb.classList.remove('hidden'); }
+    else if (pb) pb.classList.add('hidden');
     hide('auth-error');
   }
   POC.openAuth = (m = 'signup') => { setMode(m); show('auth-modal'); $('auth-user').focus(); };
@@ -317,6 +321,7 @@ window.POC = window.POC || {};
           const note = document.createElement('span');
           note.className = 'block mt-1 text-xs text-slate-400';
           note.textContent = 'Includes your first month, then $1.99/month. You start from 0 tokens; old balances and pending cash-outs are forfeited.';
+          if (POC.isPaymentsPaused?.()) { b.disabled = true; b.classList.add('opacity-60', 'cursor-not-allowed'); note.textContent = POC.pausedMessage?.() || 'Card payments are briefly paused. Reinstatement will be back soon.'; }
           b.addEventListener('click', async () => {
             b.disabled = true; b.textContent = 'Opening checkout...';
             try { const r = await api('/api/checkout/reinstate', { token: err.data.reinstateToken }); location.href = r.url; }

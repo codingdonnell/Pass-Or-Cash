@@ -36,6 +36,14 @@
   .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
   .stat { background: #1a0f2a; border-radius: 10px; padding: 8px 10px; font-size: 13px; } .stat b { display: block; font-size: 18px; }
   .clip { overflow-wrap: anywhere; }
+  .switch { position: relative; display: inline-block; width: 56px; height: 32px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch .slider { position: absolute; inset: 0; cursor: pointer; background: #47305e; border-radius: 999px; transition: background .2s; border: 1px solid rgba(255,219,154,.22); }
+  .switch .slider::before { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; border-radius: 50%; background: #fffaf2; transition: transform .25s cubic-bezier(.34,1.56,.64,1); }
+  .switch input:checked + .slider { background: linear-gradient(100deg, #ff6fb5, #ffb84d); }
+  .switch input:checked + .slider::before { transform: translateX(24px); }
+  .switch input:focus-visible + .slider { outline: 2px solid #57d8ff; outline-offset: 2px; }
+  .switch input:disabled + .slider { opacity: .6; cursor: wait; }
 </style>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#241438">
@@ -46,7 +54,16 @@
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens, pending cash-outs forfeited). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="#payments-pause">Card payments</a> · <a href="/">Home</a></p>
+  <div id="payments-pause" class="card">
+    <h2>⏸ Card payments</h2>
+    <p class="muted">Pause every card checkout (the $20 join, upgrades, token packs, reinstatement, Shop “Buy now”, boosts and self-serve ads) while Stripe reviews the account. Players see a friendly banner; free join, existing members, tips, fan subscriptions and unlocks paid with tokens keep working. Existing $1.99 renewals and webhooks are not touched. Takes effect within a few seconds, no deploy.</p>
+    <label class="row" style="justify-content:space-between;margin-top:14px">
+      <span><b id="pp-state">Loading…</b><br><span id="pp-source" class="muted"></span></span>
+      <span class="switch"><input id="pp-toggle" type="checkbox" role="switch" aria-label="Card payments paused" disabled><span class="slider"></span></span>
+    </label>
+    <p id="pp-pause-msg" class="status"></p>
+  </div>
   <form id="find" class="card">
     <label for="user"><b>Username</b></label>
     <div class="row"><input id="user" type="text" placeholder="$username" autocomplete="off" required style="flex:1"><button class="go">Look up</button></div>
@@ -118,6 +135,20 @@
     if (!res.ok) throw new Error(data.error || 'Something went wrong.');
     return data;
   };
+  // Card payments paused switch (app_settings payments_paused; PAYMENTS_PAUSED env is the default until first flipped here).
+  const ppShow = (d) => {
+    $('pp-toggle').checked = !!d.paused; $('pp-toggle').disabled = false;
+    $('pp-state').innerHTML = d.paused ? '<span class="err">Paused</span>: card checkouts are off' : '<span class="ok">On</span>: card checkouts are open';
+    $('pp-source').textContent = d.source === 'admin' ? 'Set here on /admin.' : `Default from PAYMENTS_PAUSED (${d.envDefault ? 'paused' : 'open'}) until you flip this switch.`;
+  };
+  api('GET', '/api/admin/payments-paused').then(ppShow).catch((e) => { $('pp-state').textContent = 'Could not load'; $('pp-pause-msg').innerHTML = `<span class="err">${esc(e.message)}</span>`; });
+  $('pp-toggle').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    if (!want && !confirm('Turn card payments back on? Only do this once Stripe has lifted the pause.')) { e.target.checked = true; return; }
+    e.target.disabled = true; $('pp-pause-msg').textContent = '';
+    try { ppShow(await api('POST', '/api/admin/payments-paused', { paused: want })); $('pp-pause-msg').innerHTML = `<span class="ok">Saved. Card payments are ${want ? 'paused' : 'back on'}.</span>`; }
+    catch (err) { e.target.checked = !want; e.target.disabled = false; $('pp-pause-msg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  });
   let current = null;
   const name = () => $('user').value.trim().replace(/^\$/, '');
   function show(u) {

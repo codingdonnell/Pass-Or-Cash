@@ -5,6 +5,43 @@ window.POC = window.POC || {};
   const $ = (id) => document.getElementById(id);
   let cfg = { stripeEnabled: false, pack15DailyLimit: 2 };
 
+  // ---------- Payments paused (admin switch on /admin) ----------
+  // While on, every card checkout is off (the server answers 503 too). Free join, tips and token features keep working.
+  const PAUSED_MSG = 'Card payments are briefly paused while we finish a routine payment-provider review. You can still join free and use the app; paid memberships and token packs will be back soon.';
+  let pausedResolve;
+  POC.paymentsPausedReady = new Promise((r) => { pausedResolve = r; });
+  POC.isPaymentsPaused = () => !!cfg.paymentsPaused;
+  const pausedMsg = () => cfg.paymentsPausedMessage || PAUSED_MSG;
+  POC.pausedMessage = pausedMsg;
+  (() => {
+    if (document.getElementById('poc-paused-css')) return;
+    const st = document.createElement('style'); st.id = 'poc-paused-css';
+    st.textContent = `.poc-paused { display: flex; gap: 10px; align-items: flex-start; text-align: left; margin: 0 0 16px; padding: 12px 14px; border-radius: 16px;
+        background: linear-gradient(120deg, rgba(255,207,100,.16), rgba(255,111,181,.14) 55%, rgba(87,216,255,.12)); border: 1px solid rgba(255,207,100,.45);
+        color: #fffaf2; font-size: 14px; line-height: 1.45; box-shadow: 0 0 0 1px rgba(255,255,255,.04), 0 10px 30px rgba(10,5,25,.28), 0 0 24px rgba(255,207,100,.12); }
+      .poc-paused .poc-paused-ico { flex: none; width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; font-size: 15px;
+        background: linear-gradient(135deg, #ffcf64, #ff6fb5); color: #241438; box-shadow: 0 0 14px rgba(255,111,181,.35); }
+      .poc-paused b { display: block; font-weight: 800; color: #ffcf64; margin-bottom: 1px; }
+      .poc-paused.compact { margin: 6px 0; padding: 8px 10px; gap: 8px; font-size: 11.5px; border-radius: 12px; line-height: 1.35; }
+      .poc-paused.compact .poc-paused-ico { width: 22px; height: 22px; font-size: 11px; }
+      .poc-paused.compact b { font-size: 12px; }
+      @media (max-width: 480px) { .poc-paused { font-size: 13px; padding: 10px 12px; } }`;
+    document.head.appendChild(st);
+  })();
+  POC.pausedBanner = (compact = false) => `<div class="poc-paused${compact ? ' compact' : ''}" role="status" data-poc-paused><span class="poc-paused-ico" aria-hidden="true">⏸</span><span><b>Card payments paused</b>${esc(pausedMsg())}</span></div>`;
+  const putBanner = (where, pos = 'afterbegin', compact = false) => {
+    if (!where || where.querySelector(':scope > [data-poc-paused]') || (pos !== 'afterbegin' && pos !== 'beforeend' && where.parentElement?.querySelector(':scope > [data-poc-paused]'))) return;
+    where.insertAdjacentHTML(pos, POC.pausedBanner(compact));
+  };
+  // Dynamic screens (pay-to-unlock cards, fan subscribe sheet, boost buttons): add the banner wherever they show up.
+  function decoratePaused(rootEl = document) {
+    if (!cfg.paymentsPaused) return;
+    rootEl.querySelectorAll?.('[data-buy]').forEach((b) => putBanner(b.parentElement, 'afterbegin', true));
+    rootEl.querySelectorAll?.('.w3-sheet').forEach((sh) => { if (/subscri/i.test(sh.getAttribute('aria-label') || '')) putBanner(sh.firstElementChild, 'afterend', true); });
+    rootEl.querySelectorAll?.('[data-boost]').forEach((b) => { b.disabled = true; b.classList.add('opacity-50', 'cursor-not-allowed'); putBanner(b.parentElement, 'beforebegin', true); });
+  }
+  POC.decoratePaused = decoratePaused;
+
   function toast(text, ok = true) {
     let el = $('poc-toast');
     if (!el) {
@@ -23,6 +60,7 @@ window.POC = window.POC || {};
 
   async function startCheckout(path, body, btn) {
     if (!cfg.stripeEnabled) return;
+    if (cfg.paymentsPaused && path !== '/api/checkout/portal') { toast(pausedMsg(), false); return; }
     if (!POC.me) { POC.openAuth?.('signup'); return; }
     const label = btn?.textContent;
     if (btn) { btn.disabled = true; btn.textContent = 'Opening checkout...'; }
@@ -30,6 +68,7 @@ window.POC = window.POC || {};
       const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.url) { location.href = data.url; return; }
+      if (data.paymentsPaused) { cfg.paymentsPaused = true; decoratePaused(); }
       toast(data.error || 'Could not start checkout.', false);
       if (res.status === 409) await POC.refresh?.();
     } catch { toast('Could not start checkout.', false); }
@@ -104,6 +143,12 @@ window.POC = window.POC || {};
       : '';
     $('join-modal-btn').textContent = upgrade ? 'Upgrade for $20' : 'Join for $20';
     $('join-modal-free').classList.toggle('hidden', upgrade || POC.me?.tier === 'free' || POC.me?.tier === 'paid');
+    // Payments paused: no $20 button; the banner explains, and Join free stays.
+    const paused = !!cfg.paymentsPaused;
+    $('join-modal-btn').classList.toggle('hidden', paused);
+    let pb = $('join-modal-paused');
+    if (paused && !pb) { $('join-modal-text').insertAdjacentHTML('beforebegin', `<div id="join-modal-paused">${POC.pausedBanner(true)}</div>`); pb = $('join-modal-paused'); }
+    if (pb) pb.classList.toggle('hidden', !paused);
     m.classList.remove('hidden');
   }
   POC.showJoin = () => openModal(null);
@@ -122,12 +167,13 @@ window.POC = window.POC || {};
   function render() {
     const join = $('join-btn'), p15 = $('pack15-btn'), p100 = $('pack100-btn'), lim = $('pack15-limit');
     const on = cfg.stripeEnabled;
+    const paused = !!(on && cfg.paymentsPaused);
     const style = (b, enabled) => { if (!b) return; b.disabled = !enabled; b.classList.toggle('cursor-not-allowed', !enabled); b.classList.toggle('opacity-60', !enabled); };
     if (join) {
       const member = !!POC.me?.member;
       const free = POC.me?.tier === 'free';
-      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : free ? 'Upgrade for $20' : POC.me ? 'Join for $20' : 'Sign up & join for $20';
-      style(join, on && !member);
+      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : paused ? 'Paid membership paused' : free ? 'Upgrade for $20' : POC.me ? 'Join for $20' : 'Sign up & join for $20';
+      style(join, on && !member && !paused);
     }
     const jf = $('join-free-btn');
     if (jf) {
@@ -138,15 +184,24 @@ window.POC = window.POC || {};
     const left = POC.me?.pack15Left;
     if (p15) {
       const usedUp = on && POC.me && left === 0;
-      p15.textContent = !on ? 'Coming soon' : usedUp ? '15 for $3 · limit reached' : 'Buy 15 for $3';
-      style(p15, on && !usedUp);
+      p15.textContent = !on ? 'Coming soon' : paused ? 'Paused for now' : usedUp ? '15 for $3 · limit reached' : 'Buy 15 for $3';
+      style(p15, on && !usedUp && !paused);
     }
     if (lim) {
       lim.textContent = on && POC.me && typeof left === 'number' ? `Limit ${cfg.pack15DailyLimit} per day · ${left} left today` : `Limit ${cfg.pack15DailyLimit} per day`;
     }
     const bill = $('billing-btn');
     if (bill) bill.classList.toggle('hidden', !(on && POC.me?.billing));
-    if (p100) { p100.textContent = on ? 'Buy 100 for $10' : 'Coming soon'; style(p100, on); }
+    if (p100) { p100.textContent = !on ? 'Coming soon' : paused ? 'Paused for now' : 'Buy 100 for $10'; style(p100, on && !paused); }
+    // Banner on the pricing / join section (join + token packs) and next to the wallet's "Buy tokens".
+    const pricing = $('pricing');
+    if (pricing) {
+      const grid = pricing.querySelector(':scope > .grid');
+      const have = $('pricing-paused');
+      if (paused && !have && grid) grid.insertAdjacentHTML('beforebegin', `<div id="pricing-paused">${POC.pausedBanner()}</div>`);
+      else if (!paused && have) have.remove();
+    }
+    if (paused) decoratePaused();
   }
   POC.renderPayments = render;
 
@@ -170,7 +225,13 @@ window.POC = window.POC || {};
 
   (async () => {
     try { cfg = { ...cfg, ...(await (await fetch('/api/config')).json()) }; } catch {}
+    pausedResolve(!!(cfg.stripeEnabled && cfg.paymentsPaused));
     render();
+    if (cfg.paymentsPaused) {
+      let queued = false; // one pass per frame, however many nodes were added
+      new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; decoratePaused(); }); })
+        .observe(document.body, { childList: true, subtree: true });
+    }
     const q = new URLSearchParams(location.search);
     const paid = q.get('paid');
     if (paid || q.get('canceled')) {

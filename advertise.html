@@ -275,7 +275,9 @@ items-center justify-between text-sm text-slate-400">
   const radio = (name, value, label, sub, checked) => `<label class="cursor-pointer"><input type="radio" name="${name}" value="${esc(value)}" class="peer sr-only"${checked ? ' checked' : ''}>
     <span class="block h-full rounded-xl border border-dark-700 bg-dark-900/60 px-2 py-2 text-center peer-checked:border-amber-300 peer-checked:bg-indigo-600/25 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-300"><span class="block text-sm font-semibold">${esc(label)}</span>${sub ? `<span class="block text-xs text-slate-400">${esc(sub)}</span>` : ''}</span></label>`;
   function pkg() { return I.packages.find((p) => p.id === sel.package) || I.packages[0]; }
+  let advPaused = false;
   function availability() {
+    if (advPaused) { const b = $('adv-submit'); b.disabled = true; b.textContent = 'Payments paused for now'; }
     const start = $('adv-start').value, p = pkg();
     const btn = $('adv-submit'), out = $('adv-avail');
     if (!start || !p) { out.textContent = ''; return true; }
@@ -290,7 +292,7 @@ items-center justify-between text-sm text-slate-400">
     }
     out.className = 'text-sm -mt-2 text-emerald-300';
     out.textContent = `Available · ${I.slotsPerDay - max} of ${I.slotsPerDay} spots open on your busiest day.`;
-    btn.disabled = false; return true;
+    btn.disabled = advPaused; return true;
   }
   function summary() {
     const p = pkg(), pl = I.placements.find((x) => x.id === sel.placement);
@@ -328,6 +330,9 @@ items-center justify-between text-sm text-slate-400">
     if (I.prefill && !$('adv-email').value) $('adv-email').value = I.prefill.email || '';
     $('adv-hl-count').textContent = $('adv-headline').value.length;
     $('adv-form').classList.remove('hidden');
+    // Card payments paused (admin switch): show the banner and keep the pay button off. You can still look around.
+    advPaused = !!(await (window.POC?.paymentsPausedReady || Promise.resolve(false)));
+    if (advPaused && POC.pausedBanner && !$('adv-paused')) $('adv-form').insertAdjacentHTML('afterbegin', `<div id="adv-paused">${POC.pausedBanner()}</div>`);
     $('adv-form').addEventListener('change', (e) => { if (e.target.name === 'placement' || e.target.name === 'package') sel[e.target.name] = e.target.value; summary(); });
     st.addEventListener('input', summary);
     $('adv-form').addEventListener('input', () => err(''));
@@ -350,6 +355,7 @@ items-center justify-between text-sm text-slate-400">
   });
   $('adv-form').addEventListener('submit', async (e) => {
     e.preventDefault(); err('');
+    if (advPaused) return err(POC.pausedMessage?.() || 'Card payments are briefly paused.');
     const headline = $('adv-headline').value.trim(), url = $('adv-url').value.trim(), business = $('adv-business').value.trim(), email = $('adv-email').value.trim();
     if (!availability()) return err($('adv-avail').textContent);
     if (!imageData) return err('Upload your banner image.');

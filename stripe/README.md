@@ -20,6 +20,7 @@ The browser side is `/stripe-checkout.js` at the repo root.
 | `STRIPE_WEBHOOK_SECRET` | yes | `whsec_...` from the webhook endpoint in the Stripe dashboard. If missing, the webhook returns 503. |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | for the Shop | `whsec_...` of the **Connect** webhook endpoint (`/api/stripe/connect-webhook`). Falls back to `STRIPE_WEBHOOK_SECRET` if unset. |
 | `SHOP_SELLING` | no | Set to `off` to pause new selling (browsing/buying keep working). |
+| `PAYMENTS_PAUSED` | no | Default for the **Card payments** switch on `/admin` until it is first flipped there (the switch is saved in `app_settings` key `payments_paused` and wins from then on). Unset or `1` = paused; `0` / `false` / `off` = open. While paused, every Stripe Checkout route (join, upgrade, token packs, reinstate, Shop Buy now, boosts, self-serve ads) answers 503 with a friendly message and the pages show a banner; free join, tips and token features, webhooks, the billing portal and the $1.99 renewals keep working. |
 | `PUBLIC_URL` | no | Defaults to `https://passorcash.com`. Used for Checkout success/cancel URLs. |
 
 ## Webhook endpoint

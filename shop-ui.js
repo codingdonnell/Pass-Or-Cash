@@ -183,6 +183,7 @@ window.POC = window.POC || {};
     let r;
     try { r = await api('GET', `/api/shop/listings/${id}`); } catch (e) { root().innerHTML = subnav('') + notice(esc(e.message), 'warn'); return; }
     const l = r.listing;
+    const paused = !!(await (POC.paymentsPausedReady || Promise.resolve(false))); // card payments paused (admin switch)
     document.title = `${l.title} · Shop · Pass or Cash`;
     const photos = l.photos.length ? l.photos : [{ url: '' }];
     const media = `<div class="relative aspect-square bg-black rounded-2xl overflow-hidden"><img id="it-main" src="${esc(photos[0].url)}" alt="" class="w-full h-full object-contain"></div>`;
@@ -207,8 +208,8 @@ window.POC = window.POC || {};
               <div class="flex items-center gap-3"><label class="text-sm text-slate-300" for="it-qty">Quantity</label>
                 <select id="it-qty" class="bg-dark-900 border border-dark-700 rounded-lg px-2 py-1.5">${Array.from({ length: Math.max(1, Math.min(l.quantity, cfg.buyQtyMax)) }, (_, i) => `<option>${i + 1}</option>`).join('')}</select>
                 <span id="it-total" class="ml-auto text-sm text-slate-300"></span></div>
-              <button id="it-buy" class="match-btn w-full py-3 rounded-xl font-extrabold text-lg disabled:opacity-40" ${r.canBuy ? '' : 'disabled'}>${l.soldOut ? 'Sold out' : 'Buy now'}</button>
-              <p id="it-buy-note" class="text-xs text-slate-400">${!cfg.stripeEnabled ? 'Payments are coming soon.' : !r.loggedIn ? 'Log in to buy.' : 'Secure checkout by Stripe. You enter your shipping address at checkout. The seller is paid only after they ship with tracking (or you confirm you got it). Not shipped in ' + cfg.cancelAfterDays + ' days? Cancel for a full refund.'}</p>
+              <button id="it-buy" class="match-btn w-full py-3 rounded-xl font-extrabold text-lg disabled:opacity-40" ${r.canBuy && !paused ? '' : 'disabled'}>${l.soldOut ? 'Sold out' : paused ? 'Checkout paused' : 'Buy now'}</button>
+              ${paused ? POC.pausedBanner(true) : `<p id="it-buy-note" class="text-xs text-slate-400">${!cfg.stripeEnabled ? 'Payments are coming soon.' : !r.loggedIn ? 'Log in to buy.' : 'Secure checkout by Stripe. You enter your shipping address at checkout. The seller is paid only after they ship with tracking (or you confirm you got it). Not shipped in ' + cfg.cancelAfterDays + ' days? Cancel for a full refund.'}</p>`}
             </div>`}
           <a href="/shop/${encodeURIComponent(l.seller.username)}" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-dark-700 p-3 hover:border-amber-200/60">${avatar(l.seller, 'w-11 h-11 text-xl')}
             <div class="min-w-0"><p class="font-bold truncate">$${esc(l.seller.username)}</p><div class="flex flex-wrap gap-1 mt-0.5">${(l.badges || []).map((b) => `<span class="badge-soft">${esc(b.label)}</span>`).join('')}</div></div><span class="ml-auto text-sm text-slate-400">Visit shop ›</span></a>
@@ -228,12 +229,13 @@ window.POC = window.POC || {};
     const total = () => { const q = +($('it-qty')?.value || 1); if ($('it-total')) $('it-total').textContent = `Total ${money(l.priceCents * q + l.shippingCents)}`; };
     $('it-qty')?.addEventListener('change', total); total();
     $('it-buy')?.addEventListener('click', async () => {
+      if (paused) { toast(POC.pausedMessage?.() || 'Card payments are briefly paused.', false); return; }
       if (!cfg.loggedIn) { POC.openAuth?.('login'); return; }
       const b = $('it-buy'); b.disabled = true; b.textContent = 'Opening checkout…';
       try { const x = await api('POST', '/api/shop/checkout', { listingId: l.id, quantity: +$('it-qty').value }); location.href = x.url; }
       catch (e) { toast(e.message, false); b.disabled = false; b.textContent = 'Buy now'; }
     });
-    if (!r.loggedIn && $('it-buy')) { $('it-buy').disabled = false; }
+    if (!r.loggedIn && $('it-buy') && !paused) { $('it-buy').disabled = false; }
     $('it-report')?.addEventListener('click', async () => {
       if (!cfg.loggedIn) { POC.openAuth?.('login'); return; }
       const why = prompt('Why are you reporting this listing? (prohibited item, explicit photos, scam, other)');

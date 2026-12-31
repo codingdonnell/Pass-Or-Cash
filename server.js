@@ -30,6 +30,7 @@ const explore = require('./explore'); // wave 2
 const schedule = require('./schedule');
 const twofa = require('./twofa'); // wave 3
 const moderation = require('./moderation'); // wave 3
+const paymentsPause = require('./payments-pause'); // admin switch: card payments paused (no Stripe Checkout)
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -45,6 +46,8 @@ stripePay.mount(app, { db, notifyUser: (...a) => notifyFromStripe(...a) });
 // /advertise checkout carries the banner image, so it gets its own larger JSON limit before the global parser.
 require('./advertise').mountEarly(app);
 app.use(express.json());
+// Payments paused (admin toggle on /admin, PAYMENTS_PAUSED env fallback): paid checkout routes answer 503 before any Stripe call.
+app.use(paymentsPause.guard());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
 for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'reset', 'feed', 'challenges']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
@@ -146,12 +149,13 @@ async function requireUser(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please log in.' });
   next();
 }
+paymentsPause.mount(app, { requireAdmin, needDb });
 app.get('/api/turn', needDb, requireUser, wrap(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ iceServers: [GOOGLE_STUN, ...(await meteredIceServers())] });
 }));
 
-app.get('/api/config', (req, res) => res.json({ accounts: db.enabled, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled(),
+app.get('/api/config', async (req, res) => res.json({ accounts: db.enabled, paymentsPaused: await paymentsPause.isPaused(), paymentsPausedMessage: paymentsPause.MESSAGE, stripeEnabled: stripePay.enabled && db.enabled, joinTokens: db.JOIN_TOKENS, pack15DailyLimit: stripePay.PRICES.pack15DailyLimit, feePercent: db.FEE_BPS / 100, signupBonus: db.SIGNUP_BONUS, minCashout: db.MIN_CASHOUT, cashoutFeePercent: db.CASHOUT_FEE_BPS / 100, tokenCents: db.TOKEN_CENTS, dailyBonus: db.DAILY_BONUS, referralBonus: referrals.REFERRAL_BONUS, referralMonthlyCap: referrals.MONTHLY_CAP, liveEnabled: db.enabled && sfu.enabled(),
   freeTier: true, freeCashoutMin: tiers.FREE_CASHOUT_MIN, paidCashoutMin: tiers.PAID_CASHOUT_MIN, paidOnly: tiers.PAID_ONLY }));
 app.post('/api/signup', needDb, wrap(async (req, res) => {
   if (!req.body.adult) throw new Error('You must confirm you are 18 or older.');
