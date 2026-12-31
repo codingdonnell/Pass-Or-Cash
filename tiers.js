@@ -15,8 +15,7 @@ const PAID_ONLY = {
   goLive:         'Go Live (host your own live streams)',
   sell:           'Sell in the Shop (Start selling and listings)',
   boosts:         'Boost your listings and spotlight your shop',
-  sellPosts:      'Sell locked posts',
-  fanSubs:        'Fan subscriptions (offer a monthly token subscription; anyone who has joined can subscribe)',
+  // sellPosts and fanSubs were removed 2026-12-31: paid posts and token fan subscriptions are turned off for everyone.
   premiumFilters: 'Unlock premium camera filters',
   reactions:      'Like and dislike posts',
   commentLikes:   'Like comments'
@@ -49,7 +48,7 @@ const lockedList = (u) => Object.keys(PAID_ONLY).filter((f) => locked(u, f));
 
 // The 403 body for a locked feature. The client shows "Upgrade to unlock" with the $10 join.
 function upgradeError(feature) {
-  return { error: `Upgrade to unlock: ${PAID_ONLY[feature] || 'this feature'}. Join for $10 (first month + 50 tokens).`, upgradeRequired: true, feature };
+  return { error: `Upgrade to unlock: ${PAID_ONLY[feature] || 'this feature'}. Join for $10: full site access (plus 50 tokens) until your monthly bill is due, then $1.99/month for site and shop maintenance.`, upgradeRequired: true, feature };
 }
 function joinError(what) {
   return { error: `Join to ${what} — it's free.`, joinRequired: true };

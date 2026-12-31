@@ -1044,35 +1044,13 @@ async function history(userId) {
   }));
 }
 
-// Move tokens between players. Sender pays `amount`; receiver gets amount minus 20% fee.
-// The sender's regular tokens are used first, then whole reward tokens. Whatever part of the net was
-// paid from reward tokens (after the fee, which comes out of the reward part first) lands in the
-// receiver's reward balance, so promotional rewards can never be turned into cash-out eligible tokens.
-// Token sends and tips between players were turned off 2026-12-31 (owner decision: tokens are only for site purchases).
+// Tokens never move from one member to another (owner decision 2026-12-31: tokens are only for site purchases such as
+// features and games). Sends, tips, paid-post unlocks and fan subscriptions are all off. This is the one token-transfer
+// function, and it refuses every member-to-member movement; platform credits (daily bonus, challenge rewards, packs)
+// and spends on site features (filters) don't go through it.
 const TRANSFERS_OFF_MESSAGE = 'Sending and tipping tokens between players is turned off. Tokens are only for site purchases: unlocking features and games.';
-async function transfer(fromId, toId, amount, kind = 'transfer') {
-  throw Object.assign(new Error(TRANSFERS_OFF_MESSAGE), { status: 410 });
-  amount = Number.parseInt(amount, 10);
-  if (!Number.isInteger(amount) || amount < 5 || amount > 100000) throw new Error('Send between 5 and 100,000 tokens.');
-  if (fromId === toId) throw new Error("You can't send tokens to yourself.");
-  const fee = Math.ceil((amount * FEE_BPS) / 10000);
-  const net = amount - fee;
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const rows = (await client.query('SELECT id, tokens, reward_halves, is_banned FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [fromId, toId])).rows;
-    const from = rows.find((r) => r.id === fromId), to = rows.find((r) => r.id === toId);
-    if (!to || to.is_banned) throw new Error('That player is not available.');
-    if (!from || spendable(from) < amount) throw new Error('Not enough tokens.');
-    const fromTokens = Math.min(from.tokens, amount), fromReward = amount - fromTokens;
-    const rewardNet = Math.max(0, fromReward - fee), cashNet = net - rewardNet;
-    await client.query('UPDATE users SET tokens = tokens - $1::int, reward_halves = reward_halves - $2::int WHERE id = $3', [fromTokens, fromReward * 2, fromId]);
-    await client.query('UPDATE users SET tokens = tokens + $1::int, earned = earned + $1::int, reward_halves = reward_halves + $2::int WHERE id = $3', [cashNet, rewardNet * 2, toId]);
-    await client.query('INSERT INTO ledger (kind, from_user, to_user, amount, fee, net) VALUES ($1, $2, $3, $4, $5, $6)',
-      [kind, fromId, toId, amount, fee, net]);
-    await client.query('COMMIT');
-    return { amount, fee, net, rewardNet };
-  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+async function transfer(fromId, toId) {
+  throw Object.assign(new Error(TRANSFERS_OFF_MESSAGE), { status: 410, memberToMember: !!(fromId && toId) });
 }
 
 // Whole tokens a user can spend: regular tokens plus whole reward tokens (a lone half stays put).

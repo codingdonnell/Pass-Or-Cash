@@ -319,16 +319,12 @@ justify-between">
 <input id="c-key" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Custom key (optional, 6-20 letters/numbers) – leave empty for one like ABCD-2345" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 font-mono">
 </div>
 </fieldset>
-<div id="c-sell" class="max-w-xl rounded-xl border border-dark-700 bg-dark-900/60 p-3 space-y-2 text-sm">
-<label class="flex items-start gap-2"><input id="c-sell-on" type="checkbox" class="mt-1"> <span><b>💰 Pay to unlock</b>: everyone sees a blurred, locked preview with your price; buyers unlock it for good. You get 80% as earned tokens (the platform keeps 20%). Paid posts are Public and earn no post reward or likes.</span></label>
-<p id="c-sell-upgrade" class="hidden text-amber-300">Selling locked posts is for paid members. <button type="button" id="c-sell-upgrade-btn" class="underline font-semibold">Upgrade to unlock</button></p>
-<div id="c-sell-box" class="hidden ml-6 space-y-2">
-<label class="flex items-center gap-2">Price <input id="c-price" type="number" min="5" max="1000" step="1" inputmode="numeric" placeholder="5-1000" class="w-28 bg-dark-800 border border-dark-700 rounded-lg px-3 py-1.5"> tokens</label>
-<label class="flex items-start gap-2"><input id="c-content-ok" type="checkbox" class="mt-1"> <span>No nudity or sexual content; I own this content.</span></label>
-</div></div>
+<div id="c-sell" class="hidden" hidden aria-hidden="true"><!-- Pay-to-unlock posts were turned off 2026-12-31; kept as empty inputs so older scripts never break -->
+<input id="c-sell-on" type="checkbox" disabled><p id="c-sell-upgrade" class="hidden"><button type="button" id="c-sell-upgrade-btn"></button></p>
+<div id="c-sell-box" class="hidden"><input id="c-price" type="number"><input id="c-content-ok" type="checkbox"></div></div>
 <div class="flex items-center gap-3"><button id="c-post" class="match-btn px-6 py-2 rounded-xl font-bold disabled:opacity-40" disabled>Post</button><span id="c-msg" class="text-sm"></span></div>
 <div id="c-key-result" class="hidden max-w-xl rounded-xl border border-amber-300/40 bg-amber-300/10 p-3 text-sm"></div>
-<p class="text-xs text-slate-500">Photos up to 5 MB (location data is removed), videos up to 60 seconds / 15 MB, songs up to 10 MB. Up to 30 posts during the beta. No nudity or sexual content in any post, paid ones especially. Posts must follow the <a href="/guidelines" class="underline">Community Guidelines</a>, friends-only and private ones too; posts reported by 3 members are hidden. Reward tokens can be spent but not cashed out.</p>
+<p class="text-xs text-slate-500">Photos up to 5 MB (location data is removed), videos up to 60 seconds / 15 MB, songs up to 10 MB. Up to 30 posts during the beta. No nudity or sexual content in any post. Posts must follow the <a href="/guidelines" class="underline">Community Guidelines</a>, friends-only and private ones too; posts reported by 3 members are hidden. Reward tokens can be spent but not cashed out.</p>
 </div>
 <div id="c-grid" role="tabpanel" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 <div id="c-empty" class="hidden"><div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">📸</div><p class="pop-empty-title">No posts yet.</p><p class="pop-empty-sub">Photos, videos, songs and links show up here.</p></div></div>
@@ -375,7 +371,7 @@ items-center justify-between text-sm text-slate-400">
 <button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
 <p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
 <p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
-<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $10 to get 50 tokens and every feature.</p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or pay $10 one time for full site access (plus 50 tokens) until your monthly bill is due, then $1.99/month for site and shop maintenance.</p>
 </form>
 </div>
 <!-- Wallet modal -->

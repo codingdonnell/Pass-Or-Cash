@@ -136,8 +136,8 @@ window.POC = window.POC || {};
     const upgrade = !!feature;
     $('join-modal-title').textContent = upgrade ? 'Upgrade to unlock' : 'Join Pass or Cash';
     $('join-modal-text').innerHTML = upgrade
-      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. $10 to upgrade (your first month and 50 tokens), then $1.99/month. Cancel anytime.`
-      : 'Join free to match, chat, post, message friends, join rooms, watch live and tip. Or join for $10 (first month + 50 tokens, then $1.99/month) to unlock everything.';
+      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. $10 one time grants access to the full site (plus 50 tokens) until your monthly bill is due; then $1.99/month for maintenance of the site and shops. Cancel anytime.`
+      : 'Join free to match, chat, post, message friends, join rooms, watch live and play games. Or pay $10 one time for access to the full site (plus 50 tokens) until your monthly bill is due; then $1.99/month for maintenance of the site and shops.';
     $('join-modal-perks').innerHTML = Object.values(paidOnly).length
       ? `<li class="text-xs uppercase tracking-wider text-indigo-300 font-semibold">${upgrade ? 'Paid members also get' : 'Paid unlocks'}</li>` + Object.values(paidOnly).map((t) => `<li>✓ ${esc(t)}</li>`).join('')
       : '';

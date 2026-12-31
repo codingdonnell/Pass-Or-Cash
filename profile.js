@@ -494,7 +494,7 @@ function POC_setAvatar(el, p) {
   const keyRadio = () => document.querySelector('input[name="c-vis"][value="key"]');
   function setMode(m) {
     mode = m;
-    $('c-sell').classList.toggle('hidden', m === 'link'); // links can't be sold
+    $('c-sell').classList.add('hidden'); // paid posts are turned off (2026-12-31)
     for (const k of ['photo', 'video', 'music', 'reel', 'link']) {
       $(`c-${k}-box`).classList.toggle('hidden', m !== k);
       $(`c-mode-${k}`).className = 'px-4 py-2 rounded-lg font-semibold ' + (m === k ? 'bg-indigo-600 text-white' : 'bg-dark-700 hover:bg-dark-600');
@@ -786,7 +786,7 @@ function POC_setAvatar(el, p) {
     if (mode === 'link') { await postLink(); return; }
     if (mode === 'music' && !$('c-title').value.trim()) { msg('Give your song a title.', false); return; }
     if (mode === 'music' && !$('c-rights').checked) { msg('Confirm that you own or have the rights to this music.', false); return; }
-    const selling = $('c-sell-on').checked;
+    const selling = false; // paid posts are turned off (2026-12-31)
     const price = selling ? $('c-price').value.trim() : '';
     if (selling && !(/^\d+$/.test(price) && +price >= 5 && +price <= 1000)) { msg('Set a price from 5 to 1000 tokens.', false); return; }
     if (selling && !$('c-content-ok').checked) { msg('Confirm there is no nudity or sexual content and that you own this content.', false); return; }

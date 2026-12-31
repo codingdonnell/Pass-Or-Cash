@@ -29,6 +29,12 @@ const TITLE_MAX = 100;
 // regular tokens are used first, then whole reward tokens; the fee comes out of the reward part first, and whatever
 // part of the creator's 80% was paid with reward tokens lands as reward tokens (never cash-out eligible).
 const PRICE_MIN = 5, PRICE_MAX = 1000;
+// Turned off 2026-12-31 (owner decision: tokens are only for site purchases, never moved between members).
+// No new paid posts or subscriber-only posts; unlocking returns 410. Existing paid posts stay visible to the creator,
+// admins and people who already unlocked them; everyone else simply doesn't see them (no price, no pay button).
+const PAID_POSTS_OFF_MESSAGE = 'Paid posts are turned off. Tokens are only for site purchases (features and games), so posts can no longer be sold or unlocked with tokens.';
+const SUBS_POSTS_OFF_MESSAGE = 'Subscriber-only posts are turned off along with fan subscriptions. Post it as Public, Friends, Private or Key-locked instead.';
+const gone = (m) => Object.assign(new Error(m), { status: 410 });
 const PAID_REPORTS_TO_HIDE = 3; // reports by buyers: hide the post and pause sales until an admin reviews it
 // Reels: posts with kind 'reel', a vertical video up to 60 seconds / 15 MB (stored like other post videos, in the
 // database for the beta). Free and paid members can post them. Public, Friends ('locked') or Private (no key-locked
@@ -52,10 +58,7 @@ const REEL_VISIBILITIES = ['public', 'locked', 'private', 'subs'];
 const subsMod = () => require('./subs');
 const privacyMod = () => require('./privacy');
 // Subscriber-only posts need the poster to offer fan subscriptions (a price set, paid member).
-async function assertSubsOffer(userId) {
-  const u = (await pool().query('SELECT id, username, member_status, is_banned, sub_price FROM users WHERE id = $1', [userId])).rows[0];
-  if (!subsMod().offering(u)) throw Object.assign(new Error('Turn on fan subscriptions (set a monthly price on your Stats page) before posting for subscribers.'), { status: 403 });
-}
+async function assertSubsOffer() { throw gone(SUBS_POSTS_OFF_MESSAGE); } // fan subscriptions are off (2026-12-31)
 const likesHidden = (p) => { try { return JSON.parse(p.privacy || '{}').hideLikes === true; } catch { return false; } };
 
 // Link posts: kind 'link', a URL from another site shown as a rich preview card or that site's official player
@@ -244,7 +247,7 @@ async function canView(post, viewerId, opts = {}) {
   if (post.visibility === 'public') return true;
   if (!viewerId) return false;
   if (viewerId === post.user_id) return true;
-  if (post.visibility === 'subs') return !!opts.admin || subsMod().isSubscriber(viewerId, post.user_id);
+  if (post.visibility === 'subs') return !!opts.admin || subsMod().everSubscribed(viewerId, post.user_id);
   if (post.visibility === 'private') return inAudience(post.id, viewerId);
   if (post.visibility === 'key') return hasCurrentUnlock(post, viewerId);
   return isFriend(post.user_id, viewerId);
@@ -368,6 +371,7 @@ async function rewardedLast24h(client, userId) {
 // Price in tokens: empty / 0 = free post; otherwise a whole number from 5 to 1000.
 function parsePrice(price) {
   if (price == null || String(price).trim() === '' || String(price).trim() === '0') return 0;
+  throw gone(PAID_POSTS_OFF_MESSAGE); // paid posts are off (2026-12-31): only free posts can be made
   const n = Number(String(price).trim());
   if (!Number.isInteger(n) || n < PRICE_MIN || n > PRICE_MAX) throw new Error(`Set a price from ${PRICE_MIN} to ${PRICE_MAX} tokens, or leave it empty for a free post.`);
   return n;
@@ -581,11 +585,11 @@ async function getPostImage(id, viewerId, which, opts = {}) {
   const meta = await getPostMeta(id);
   if (!meta || meta.removed || meta.is_banned) return { status: 404 };
   if (viewerId !== meta.user_id && !(await access.canSeeAccount(meta.user_id, viewerId, { admin: !!opts.admin, ownerPrivate: meta.private_account }))) return { status: 403 };
-  if (!(meta.price > 0 && meta.visibility === 'public') && !(await canView(meta, viewerId, opts))) return { status: 403 };
+  if (!(await canView(meta, viewerId, opts))) return { status: 403 }; // paid storefronts are gone (2026-12-31)
   const col = which === 'cover' ? 'cover' : 'preview';
   const d = (await pool().query(`SELECT ${col} AS data, ${col}_mime AS mime FROM posts WHERE id = $1`, [id])).rows[0];
   if (!d || !d.data) return { status: 404 };
-  return { status: 200, data: d.data, mime: d.mime, public: meta.visibility === 'public' };
+  return { status: 200, data: d.data, mime: d.mime, public: meta.visibility === 'public' && !(meta.price > 0) };
 }
 
 // ---------- Pay-to-unlock ----------
@@ -598,32 +602,12 @@ function splitPrice(price, buyer) {
   const rewardNet = Math.max(0, fromReward - fee), cashNet = net - rewardNet;
   return { price, fee, net, fromTokens, fromReward, rewardNet, cashNet };
 }
-async function buyPost(buyerId, postId) {
-  return tx(async (client) => {
-    const p = (await client.query('SELECT id, user_id, visibility, price, removed, sales_paused FROM posts WHERE id = $1 FOR UPDATE', [postId])).rows[0];
-    if (!p || p.removed) throw notFound();
-    if (!(p.price > 0)) throw new Error('This post is free.');
-    if (p.user_id === buyerId) throw new Error("You can't unlock your own post.");
-    const had = (await client.query('SELECT id FROM post_purchases WHERE post_id = $1 AND buyer_id = $2 AND NOT refunded', [postId, buyerId])).rows[0];
-    if (had) return { unlocked: true, already: true, charged: 0 }; // never charged twice
-    if (p.sales_paused) throw Object.assign(new Error('Sales of this post are paused right now.'), { status: 409 });
-    const rows = (await client.query('SELECT id, tokens, reward_halves, is_banned FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [buyerId, p.user_id])).rows;
-    const buyer = rows.find((r) => r.id === buyerId), creator = rows.find((r) => r.id === p.user_id);
-    if (!creator || creator.is_banned) throw notFound();
-    if (!buyer || db.spendable(buyer) < p.price) throw Object.assign(new Error(`Not enough tokens. Unlocking costs ${p.price} tokens.`), { status: 402 });
-    const s = splitPrice(p.price, buyer);
-    await client.query('UPDATE users SET tokens = tokens - $1::int, reward_halves = reward_halves - $2::int WHERE id = $3', [s.fromTokens, s.fromReward * 2, buyerId]);
-    await client.query('UPDATE users SET tokens = tokens + $1::int, earned = earned + $1::int, reward_halves = reward_halves + $2::int WHERE id = $3', [s.cashNet, s.rewardNet * 2, p.user_id]);
-    await client.query("INSERT INTO ledger (kind, from_user, to_user, amount, fee, net) VALUES ('post_unlock', $1, $2, $3, $4, $5)", [buyerId, p.user_id, s.price, s.fee, s.net]);
-    await client.query(
-      `INSERT INTO post_purchases (post_id, buyer_id, creator_id, price, from_tokens, from_reward, fee, cash_net, reward_net)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [postId, buyerId, p.user_id, s.price, s.fromTokens, s.fromReward, s.fee, s.cashNet, s.rewardNet]);
-    await client.query('UPDATE posts SET sale_count = sale_count + 1, sale_cash = sale_cash + $2::int, sale_reward = sale_reward + $3::int WHERE id = $1', [postId, s.cashNet, s.rewardNet]);
-    return { unlocked: true, charged: s.price, fee: s.fee, creatorId: p.user_id };
-  });
-}
+// Turned off 2026-12-31: unlocking a post with tokens moved tokens from one member to another, which is no longer
+// allowed (tokens are only for site purchases). Purchases made before stay in post_purchases and keep their access.
+async function buyPost() { throw gone(PAID_POSTS_OFF_MESSAGE); }
 // Owner: stop or restart new sales (buyers keep access). An admin review pause can only be lifted by an admin.
 async function setSalesPaused(ownerId, postId, paused) {
+  if (!paused) throw gone(PAID_POSTS_OFF_MESSAGE); // sales can't be restarted
   return tx(async (client) => {
     const p = (await client.query('SELECT id, user_id, price, review_status FROM posts WHERE id = $1 AND NOT removed FOR UPDATE', [postId])).rows[0];
     if (!p || p.user_id !== ownerId) throw notFound();
@@ -825,8 +809,11 @@ async function myPurchases(viewerId, ids) {
 }
 
 // Wave 3: like counts hidden by the owner come back as null (likesHidden: true) for everyone else.
+// Paid and subscriber-only posts the viewer can't open return null (callers drop them): no storefront, no price.
 function shape(p, o) {
-  const r = shapeCore(p, o);
+  if (!o.visible && (p.price > 0 || p.visibility === 'subs')) return null;
+  const r = shapeCore({ ...p, price: 0 }, o); // a paid post someone may open reads as a normal post
+  if (p.price > 0) r.canReact = false; // old paid posts still can't be liked (react() refuses them)
   if (r.likesHidden) { r.likes = null; r.dislikes = null; }
   return r;
 }
@@ -876,7 +863,7 @@ async function listForProfile(ownerId, viewerId, { admin = false } = {}) {
   // Wave 3: the owner also sees their own posts waiting for moderation review ("Under review").
   const r = await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
     WHERE p.user_id = $1 AND (NOT p.removed${mine ? " OR p.mod_status = 'pending'" : ''}) ORDER BY p.id DESC`, [ownerId]);
-  const isSub = !mine && !!viewerId && r.rows.some((p) => p.visibility === 'subs') && await subsMod().isSubscriber(viewerId, ownerId);
+  const isSub = !mine && !!viewerId && r.rows.some((p) => p.visibility === 'subs') && await subsMod().everSubscribed(viewerId, ownerId);
   const friend = mine || (await isFriend(ownerId, viewerId));
   // Private posts: the owner sees all (with audience size); others only those they were picked for. No placeholder.
   const priv = r.rows.filter((p) => p.visibility === 'private').map((p) => p.id);
@@ -914,12 +901,15 @@ async function listForProfile(ownerId, viewerId, { admin = false } = {}) {
   const visibleFor = (p) => (p.price > 0 ? mine || admin || bought.has(p.id)
     : p.visibility === 'subs' ? mine || admin || isSub
     : p.visibility === 'public' || p.visibility === 'private' || (p.visibility === 'key' ? mine || opened.has(p.id) : friend));
-  return decorate(viewerId, rows.map((p) => ({ ...shape(p, { visible: visibleFor(p), mine, myReaction: reacts[p.id], audienceCount: counts[p.id], unlocks: unlocks[p.id], bought: bought.has(p.id), admin }),
-    ...(p.visibility === 'key' && !mine ? { keyLocked: !opened.has(p.id) } : {}) })));
+  return decorate(viewerId, rows.map((p) => {
+    const sh = shape(p, { visible: visibleFor(p), mine, myReaction: reacts[p.id], audienceCount: counts[p.id], unlocks: unlocks[p.id], bought: bought.has(p.id), admin });
+    return sh && { ...sh, ...(p.visibility === 'key' && !mine ? { keyLocked: !opened.has(p.id) } : {}) };
+  }));
 }
 
 // Wave 1: per-viewer flags on shaped posts (saved 🔖, reposted ↻).
 async function decorate(viewerId, list) {
+  list = list.filter(Boolean); // hidden paid / subscriber-only posts
   const ids = list.filter((p) => !p.locked || p.payLocked).map((p) => p.id);
   // Follow state for the Follow button next to each author (none | following | requested).
   const authors = [...new Set(list.filter((p) => !p.mine).map((p) => p.author.username.toLowerCase()))];
@@ -968,7 +958,7 @@ async function shapeRows(rows, viewerId, { admin = false } = {}) {
     const mine = !!viewerId && viewerId === p.user_id;
     if (!mine && !(await access.canSeeAccount(p.user_id, viewerId, { admin, ownerPrivate: p.private_account }))) continue;
     const visible = await canView(p, viewerId, { admin });
-    if (!visible && !(p.price > 0 && p.visibility === 'public')) continue;
+    if (!visible) continue;
     out.push(shape(p, { visible, mine, myReaction: reacts[p.id], bought: bought.has(p.id), admin }));
   }
   return decorate(viewerId, out);
@@ -1004,7 +994,7 @@ async function followeeIds(viewerId) {
 async function followingFeed(viewerId, before, { admin = false } = {}) {
   if (!viewerId) return { filter: 'following', posts: [], next: null, needLogin: true };
   const ids = await followeeIds(viewerId);
-  const subIds = await subsMod().subscribedCreatorIds(viewerId); // wave 3: subscriber posts of creators you subscribe to
+  const subIds = await subsMod().everSubscribedCreatorIds(viewerId); // wave 3: subscriber posts of creators you subscribe to
   if (!ids.length && !subIds.length) return { filter: 'following', posts: [], next: null, noFollows: true };
   const b = Number(before);
   const cut = Number.isFinite(b) && b > 0 ? new Date(b) : new Date(Date.now() + 60000);
@@ -1048,7 +1038,7 @@ function reelScore(p, now) {
 async function shapeReels(rows, viewerId, admin) {
   const reacts = await myReactions(viewerId, rows.filter((p) => p.visibility === 'public' && !(p.price > 0)).map((p) => p.id));
   const bought = await myPurchases(viewerId, rows.filter((p) => p.price > 0 && p.user_id !== viewerId).map((p) => p.id));
-  const subbed = new Set(rows.some((p) => p.visibility === 'subs') ? await subsMod().subscribedCreatorIds(viewerId) : []);
+  const subbed = new Set(rows.some((p) => p.visibility === 'subs') ? await subsMod().everSubscribedCreatorIds(viewerId) : []);
   return decorate(viewerId, rows.map((p) => {
     const mine = !!viewerId && viewerId === p.user_id;
     return shape(p, { visible: p.price > 0 ? mine || admin || bought.has(p.id) : p.visibility === 'subs' ? mine || admin || subbed.has(p.user_id) : true, mine, myReaction: reacts[p.id], bought: bought.has(p.id), admin });
@@ -1062,7 +1052,7 @@ async function reelsFeed(viewerId, { tab = 'foryou', offset, before, admin = fal
       'SELECT a.friend_id AS id FROM friends a JOIN friends b ON b.owner_id = a.friend_id AND b.friend_id = a.owner_id WHERE a.owner_id = $1', [viewerId]);
     const friendIds = f.rows.map((x) => x.id);
     const follow = (await followeeIds(viewerId)).filter((id) => !friendIds.includes(id));
-    const subIds = await subsMod().subscribedCreatorIds(viewerId);
+    const subIds = await subsMod().everSubscribedCreatorIds(viewerId);
     if (!friendIds.length && !follow.length && !subIds.length) return { tab, reels: [], next: null, noFriends: true };
     const params = [viewerId, REELS_PAGE + 1];
     const inList = (arr) => arr.map((id) => { params.push(id); return '$' + params.length; }).join(',');
@@ -1084,7 +1074,9 @@ async function reelsFeed(viewerId, { tab = 'foryou', offset, before, admin = fal
   const af = await access.authorFilter(viewerId, fp, { admin });
   const r = await pool().query(`SELECT ${LIST_COLS} FROM posts p JOIN users u ON u.id = p.user_id
     WHERE p.kind = 'reel' AND p.visibility = 'public' AND NOT p.removed AND NOT u.is_banned${af} ORDER BY p.id DESC LIMIT 500`, fp);
-  const sorted = r.rows.map((p) => ({ p, s: reelScore(p, now) })).sort((x, y) => y.s - x.s || y.p.id - x.p.id).map((x) => x.p);
+  // Old paid reels (selling is off since 2026-12-31) only for their creator, buyers and admins, so pages stay full.
+  const owned = await myPurchases(viewerId, r.rows.filter((p) => p.price > 0 && p.user_id !== viewerId).map((p) => p.id));
+  const sorted = r.rows.filter((p) => !(p.price > 0) || admin || p.user_id === viewerId || owned.has(p.id)).map((p) => ({ p, s: reelScore(p, now) })).sort((x, y) => y.s - x.s || y.p.id - x.p.id).map((x) => x.p);
   const off = Math.max(0, parseInt(offset, 10) || 0);
   const rows = sorted.slice(off, off + REELS_PAGE);
   return { tab: 'foryou', reels: await shapeReels(rows, viewerId, admin), next: off + REELS_PAGE < sorted.length ? off + REELS_PAGE : null };
@@ -1101,7 +1093,9 @@ async function getReel(id, viewerId, { admin = false } = {}) {
   if (!mine && !(await access.canSeeAccount(p.user_id, viewerId, { admin, ownerPrivate: p.private_account }))) return { status: 403, privateAccount: true };
   if (p.visibility === 'private' && !mine && !admin && !(await inAudience(p.id, viewerId))) return { status: 404 };
   if (p.visibility === 'locked' && !mine && !admin && !(await isFriend(p.user_id, viewerId))) return { status: 403 };
-  return { status: 200, reel: (await shapeReels([p], viewerId, admin))[0] };
+  const reel = (await shapeReels([p], viewerId, admin))[0];
+  if (!reel) return { status: 404 }; // a paid / subscriber-only reel this viewer never unlocked
+  return { status: 200, reel };
 }
 // Count a view: once per viewer (member id, or a hashed IP + browser for logged-out viewers) per reel per New York day.
 // The poster's own views don't count. Only viewers who may watch it count (paid reels: buyers).
@@ -1139,7 +1133,7 @@ async function postIdForLegacyVideo(videoId) {
   return r.rows[0]?.id || null;
 }
 
-module.exports = { recordMediaView, assertSubsOffer, VISIBILITIES, REEL_VISIBILITIES, creditReward, rewardedLast24h, mediaUsed, remixSource, setDuetsAllowed, createPollPost, POLL_POSTS_PER_DAY, REMIX_KINDS, shape, myReactions, myPurchases, decorate, shapeRows, followeeIds, followingFeed, LIST_COLS, getPostMeta, createLinkPost, LINK_POSTS_PER_DAY, REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
+module.exports = { PAID_POSTS_OFF_MESSAGE, SUBS_POSTS_OFF_MESSAGE, recordMediaView, assertSubsOffer, VISIBILITIES, REEL_VISIBILITIES, creditReward, rewardedLast24h, mediaUsed, remixSource, setDuetsAllowed, createPollPost, POLL_POSTS_PER_DAY, REMIX_KINDS, shape, myReactions, myPurchases, decorate, shapeRows, followeeIds, followingFeed, LIST_COLS, getPostMeta, createLinkPost, LINK_POSTS_PER_DAY, REPLAY_MAX_MS, MAX_REPLAYS, mediaStorageCap, REEL_CAPTION_MAX, REEL_MAX_MS, MAX_REELS, REELS_PAGE, reelsStorageCap, reelsFeed, getReel, recordView, reelScore, nyDay,
   TITLE_MAX, PRICE_MIN, PRICE_MAX, PAID_REPORTS_TO_HIDE, parsePrice, splitPrice, setCover, setPreview, getPostImage, buyPost, hasPurchase,
   setSalesPaused, adminRefundPurchase, adminRefundPost, adminRestorePost, adminSetSalesPaused, adminListPaid, adminPurchases, MAX_POSTS, CAPTION_MAX, POST_REWARD_HALVES, REWARDED_POSTS_PER_DAY, REACTION_HALVES, REPORTS_TO_HIDE, FEED_PAGE,
   sendFriendRequest, acceptFriendRequest, declineFriendRequest, cancelFriendRequest, listFriendRequests, incomingRequestCount,

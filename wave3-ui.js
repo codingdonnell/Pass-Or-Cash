@@ -132,6 +132,7 @@ window.POC = window.POC || {};
 
   // ---------- Fan subscriptions ----------
   POC.openSubscribe = async (username) => {
+    POC.toast?.('Fan subscriptions are turned off.'); return; // 2026-12-31
     username = String(username || '').replace(/^\$/, '');
     if (!POC.me) { POC.openAuth?.('login'); return; }
     let offer;
@@ -190,7 +191,8 @@ window.POC = window.POC || {};
     const m = /^\/u\/([^/?#]+)/.exec(location.pathname); if (!m) return;
     const name = decodeURIComponent(m[1]);
     for (let i = 0; i < 60 && !document.querySelector('#p-page:not(.hidden) #p-match'); i++) await new Promise((r) => setTimeout(r, 100));
-    const anchor = document.getElementById('p-match'); // p-send (Send tokens) was removed 2026-12-31 if (!anchor || document.getElementById('p-subscribe')) return;
+    const anchor = document.getElementById('p-match'); // p-send (Send tokens) was removed 2026-12-31
+    if (!anchor || document.getElementById('p-subscribe')) return;
     const mine = POC.me && POC.me.username.toLowerCase() === name.toLowerCase();
     if (mine) {
       const a = document.createElement('a'); a.id = 'p-subscribe'; a.href = '/stats';
@@ -199,7 +201,9 @@ window.POC = window.POC || {};
       anchor.parentElement.appendChild(a);
       return;
     }
-    let offer = null; try { offer = (await api('GET', '/api/subs/offer/' + encodeURIComponent(name))).offer; } catch {}
+    return; // fan subscriptions are turned off (2026-12-31): no Subscribe button or perks card on other profiles
+    // eslint-disable-next-line no-unreachable
+    let offer = null;
     if (!offer) return;
     const b = document.createElement('button'); b.id = 'p-subscribe'; b.type = 'button'; b.dataset.subscribe = name;
     b.className = 'px-5 py-3 rounded-xl font-extrabold w3-subbtn';
@@ -216,6 +220,8 @@ window.POC = window.POC || {};
   // Composer: "Subscribers only" next to Public / Friends / Private / Key when you offer subscriptions.
   function composerOption() {
     const pub = document.querySelector('input[name="c-vis"][value="public"]');
+    return; // fan subscriptions are turned off (2026-12-31): no "Subscribers only" option
+    // eslint-disable-next-line no-unreachable
     if (!pub || document.querySelector('input[name="c-vis"][value="subs"]') || !POC.me?.fanSubs) return;
     const lbl = document.createElement('label'); lbl.className = 'flex items-start gap-2'; lbl.id = 'c-vis-subs';
     lbl.innerHTML = POC.me.fanSubs.on

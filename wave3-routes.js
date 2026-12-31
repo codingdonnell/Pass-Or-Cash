@@ -57,11 +57,8 @@ function mount(app, { requireUser, requireAdmin, viewer, limited, setSession, cl
     if (!u) return res.status(404).json({ error: 'No player with that username.' });
     res.json({ offer: await subs.offerFor(u, me ? me.id : null) });
   }));
-  app.post('/api/subs/:username', needDb, requireUser, rate('sub', 30), wrap(async (req, res) => {
-    const r = await subs.subscribe(req.user, req.params.username);
-    if (r.charged) notifyUser(req.user.id, { type: 'tokens-received' });
-    res.json(r);
-  }));
+  // Turned off 2026-12-31: subscribing (paying tokens to a creator) always returns 410. Canceling still works.
+  app.post('/api/subs/:username', (req, res) => res.status(410).json({ error: subs.OFF_MESSAGE, gone: true }));
   app.delete('/api/subs/:username', needDb, requireUser, rate('sub', 30), wrap(async (req, res) => res.json(await subs.cancel(req.user.id, req.params.username))));
 
   // ---------- Creator stats ----------
@@ -158,6 +155,14 @@ function mount(app, { requireUser, requireAdmin, viewer, limited, setSession, cl
 let timer = null;
 function startJobs() {
   if (timer || !db.enabled) return;
+  // Fan subscriptions + paid posts turned off 2026-12-31: stop renewals once and log what was affected.
+  subs.turnOff().then(async (r) => {
+    const p = (await db.pool.query(`SELECT count(*)::int AS paid_posts, count(*) FILTER (WHERE NOT removed)::int AS paid_posts_live,
+      COALESCE(sum(sale_count), 0)::int AS sales FROM posts WHERE price > 0`)).rows[0];
+    const sp = (await db.pool.query("SELECT count(*)::int AS subs_posts FROM posts WHERE visibility = 'subs'")).rows[0];
+    const b = (await db.pool.query('SELECT count(*)::int AS purchases, count(DISTINCT buyer_id)::int AS buyers FROM post_purchases WHERE NOT refunded')).rows[0];
+    console.log(JSON.stringify({ event: 'paid-content-off', at: new Date().toISOString(), ...r, ...p, ...sp, ...b }));
+  }).catch((e) => console.error('paid-content-off failed:', e.message));
   const run = () => subs.sweep().then((r) => { if (r.renewed || r.grace || r.lapsed || r.ended) console.log(JSON.stringify({ event: 'fan-sub-sweep', ...r })); })
     .catch((e) => console.error('fan sub sweep failed:', e.message));
   setTimeout(run, 30 * 1000).unref();

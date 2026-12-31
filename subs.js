@@ -12,6 +12,13 @@
 //   end of the period already paid.
 // - "Subscribers only" posts, reels and stories (visibility / audience 'subs') are visible to the creator, admins and
 //   anyone whose fan_subs row has access_until in the future (active: the paid period; grace: the grace end).
+// TURNED OFF 2026-12-31 (owner decision): fan subscriptions moved tokens from fans to creators, and tokens are now only
+// for site purchases, never moved between members. No one can start, resume or renew a subscription: subscribe() and
+// a new price return 410, offering() is always false, charge() refuses, and turnOff() (run once at boot, idempotent)
+// stops renewal of every live subscription (access runs to the end of the period already paid), ends grace periods
+// (nothing was owed) and clears creators' prices. Anyone who ever paid for a subscription keeps seeing that creator's
+// existing subscriber-only posts and stories (everSubscribed). Rows are kept; nothing is deleted or refunded.
+const OFF_MESSAGE = 'Fan subscriptions are turned off. Tokens are only for site purchases (features and games), so they can no longer be paid to other members.';
 const db = require('./db');
 const tiers = require('./tiers');
 const access = require('./access');
@@ -47,6 +54,8 @@ async function creatorRow(userId, client = pool()) {
 }
 // A creator is "offering" when they set a price and (with payments on) are a paid member. Admins count as paid.
 function offering(u) {
+  return false; // fan subscriptions are off (2026-12-31)
+  // eslint-disable-next-line no-unreachable
   if (!u || u.is_banned || !(u.sub_price > 0)) return false;
   const admins = require('./admins');
   return admins.isAdmin(u) || !tiers.locked(u, 'fanSubs');
@@ -62,6 +71,8 @@ async function setSettings(user, { price, perks, on } = {}) {
     await pool().query('UPDATE users SET sub_price = NULL WHERE id = $1', [user.id]);
     return getSettings(user.id);
   }
+  throw err(OFF_MESSAGE, 410); // no new prices (2026-12-31)
+  // eslint-disable-next-line no-unreachable
   if (tiers.locked(user, 'fanSubs') && !admins.isAdmin(user)) throw Object.assign(err(tiers.upgradeError('fanSubs').error, 403), { body: tiers.upgradeError('fanSubs') });
   const p = parsePrice(price);
   const k = String(perks ?? '').replace(/\r\n/g, '\n').trim();
@@ -76,6 +87,31 @@ async function isSubscriber(fanId, creatorId) {
   if (fanId === creatorId) return true;
   const r = await pool().query(`SELECT 1 FROM fan_subs WHERE fan_id = $1 AND creator_id = $2 AND status IN ${LIVE} AND access_until > $3`, [fanId, creatorId, new Date(clock.now())]);
   return r.rows.length > 0;
+}
+// After the turn-off: anyone who ever paid for a subscription to this creator keeps the creator's existing
+// subscriber-only posts / stories (they already paid for them).
+async function everSubscribed(fanId, creatorId) {
+  if (!fanId || !creatorId) return false;
+  if (fanId === creatorId) return true;
+  return (await pool().query('SELECT 1 FROM fan_subs WHERE fan_id = $1 AND creator_id = $2 LIMIT 1', [fanId, creatorId])).rows.length > 0;
+}
+async function everSubscribedCreatorIds(fanId) {
+  if (!fanId) return [];
+  return (await pool().query('SELECT DISTINCT creator_id FROM fan_subs WHERE fan_id = $1', [fanId])).rows.map((x) => x.creator_id);
+}
+// One-time turn-off (safe to run on every boot): returns counts for the log.
+async function turnOff() {
+  const now = new Date(clock.now());
+  const stopped = (await pool().query(`UPDATE fan_subs SET cancel_at_period_end = TRUE WHERE status = 'active' AND NOT cancel_at_period_end
+    RETURNING id, fan_id, creator_id, period_end`)).rows;
+  const graceEnded = (await pool().query(`UPDATE fan_subs SET status = 'canceled', access_until = $1, ended_at = $1 WHERE status = 'grace' RETURNING id`, [now])).rows;
+  const prices = (await pool().query('UPDATE users SET sub_price = NULL WHERE sub_price IS NOT NULL RETURNING id')).rows;
+  for (const s of stopped) {
+    const until = new Date(s.period_end).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+    await tell(s.fan_id, 'sub_ended', { actorId: s.creator_id, text: `Fan subscriptions are turned off, so yours won't renew and you won't be charged again. You keep access until ${until}, and to their subscriber posts you already paid for.`, link: '/', dedupe: `suboff:${s.id}` });
+  }
+  const totals = (await pool().query(`SELECT count(*)::int AS all_rows, count(*) FILTER (WHERE status = 'active')::int AS active FROM fan_subs`)).rows[0];
+  return { renewalsStopped: stopped.length, graceEnded: graceEnded.length, pricesCleared: prices.length, ...totals };
 }
 // Creator ids this viewer currently has subscriber access to.
 async function subscribedCreatorIds(fanId) {
@@ -94,19 +130,7 @@ async function subscribersAmong(creatorId, fanIds) {
 
 // ---------- Charging ----------
 // Moves `price` from fan to creator inside `client`'s transaction. Returns the split, or null when the fan can't pay.
-async function charge(client, sub, kind) {
-  const rows = (await client.query('SELECT id, tokens, reward_halves, is_banned FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE', [sub.fan_id, sub.creator_id])).rows;
-  const fan = rows.find((r) => r.id === sub.fan_id), creator = rows.find((r) => r.id === sub.creator_id);
-  if (!fan || !creator || creator.is_banned || fan.is_banned) return null;
-  if (db.spendable(fan) < sub.price) return null;
-  const s = require('./posts').splitPrice(sub.price, fan);
-  await client.query('UPDATE users SET tokens = tokens - $1::int, reward_halves = reward_halves - $2::int WHERE id = $3', [s.fromTokens, s.fromReward * 2, sub.fan_id]);
-  await client.query('UPDATE users SET tokens = tokens + $1::int, earned = earned + $1::int, reward_halves = reward_halves + $2::int WHERE id = $3', [s.cashNet, s.rewardNet * 2, sub.creator_id]);
-  await client.query("INSERT INTO ledger (kind, from_user, to_user, amount, fee, net) VALUES ('fan_sub', $1, $2, $3, $4, $5)", [sub.fan_id, sub.creator_id, s.price, s.fee, s.net]);
-  await client.query('INSERT INTO fan_sub_payments (sub_id, fan_id, creator_id, kind, price, fee, cash_net, reward_net) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-    [sub.id, sub.fan_id, sub.creator_id, kind, s.price, s.fee, s.cashNet, s.rewardNet]);
-  return s;
-}
+async function charge() { throw err(OFF_MESSAGE, 410); } // never moves tokens between members (off 2026-12-31)
 
 const shapeSub = (r) => (!r ? null : { price: r.price, status: r.status, cancelAtPeriodEnd: !!r.cancel_at_period_end, periodEnd: r.period_end, graceUntil: r.grace_until,
   accessUntil: r.access_until, startedAt: r.started_at, active: ['active', 'grace'].includes(r.status) && new Date(r.access_until).getTime() > clock.now() });
@@ -118,45 +142,7 @@ async function findCreator(username) {
   return u;
 }
 
-async function subscribe(fan, username) {
-  if (!tiers.hasJoined(fan)) throw Object.assign(err(tiers.joinError('subscribe').error, 403), { body: tiers.joinError('subscribe') });
-  const c = await findCreator(username);
-  if (c.id === fan.id) throw err("You can't subscribe to yourself.");
-  if (await access.isBlocked(fan.id, c.id)) throw err('No player with that username.', 404);
-  if (!offering(c)) throw err(`$${c.username} doesn't offer subscriptions right now.`, 409);
-  const now = new Date(clock.now());
-  const r = await tx(async (client) => {
-    const cur = (await client.query('SELECT * FROM fan_subs WHERE fan_id = $1 AND creator_id = $2 FOR UPDATE', [fan.id, c.id])).rows[0];
-    if (cur && ['active', 'grace'].includes(cur.status) && new Date(cur.access_until) > now) {
-      if (cur.status === 'active' && cur.cancel_at_period_end) { // changed their mind: keep renewing, no charge now
-        const u = await client.query('UPDATE fan_subs SET cancel_at_period_end = FALSE WHERE id = $1 RETURNING *', [cur.id]);
-        return { resumed: true, row: u.rows[0], charged: 0 };
-      }
-      if (cur.status === 'active') return { already: true, row: cur, charged: 0 };
-      // In grace: subscribing again pays the overdue renewal now.
-    }
-    const price = cur && cur.status === 'grace' && new Date(cur.access_until) > now ? cur.price : c.sub_price;
-    const fanRow = (await client.query('SELECT tokens, reward_halves FROM users WHERE id = $1 FOR UPDATE', [fan.id])).rows[0];
-    if (!fanRow || db.spendable(fanRow) < price) throw err(`Not enough tokens. A subscription to $${c.username} costs ${price} tokens a month.`, 402);
-    let row = cur;
-    const end = new Date(now.getTime() + PERIOD_MS);
-    if (!row) row = (await client.query('INSERT INTO fan_subs (fan_id, creator_id, price, status, period_end, access_until, started_at) VALUES ($1,$2,$3,\'active\',$4,$4,$5) RETURNING *', [fan.id, c.id, price, end, now])).rows[0];
-    const s = await charge(client, { ...row, price }, cur ? (cur.status === 'grace' ? 'renewal' : 'restart') : 'start');
-    if (!s) throw err(`Not enough tokens. A subscription to $${c.username} costs ${price} tokens a month.`, 402);
-    const u = await client.query(`UPDATE fan_subs SET price = $2, status = 'active', cancel_at_period_end = FALSE, period_end = $3, grace_until = NULL, access_until = $3,
-      ended_at = NULL${cur && cur.status !== 'grace' ? ', started_at = $4' : ''} WHERE id = $1 RETURNING *`, cur && cur.status !== 'grace' ? [row.id, price, end, now] : [row.id, price, end]);
-    return { row: u.rows[0], charged: price, fee: s.fee, net: s.net, creatorId: c.id, wasGrace: cur?.status === 'grace' };
-  });
-  if (r.charged) {
-    sink(c.id, { type: 'tokens-received' });
-    if (r.wasGrace) {
-      await tell(c.id, 'sub_renewed', { actorId: fan.id, text: `renewed their subscription (${r.charged} tokens)`, link: '/stats' });
-    } else {
-      await tell(c.id, 'sub_new', { actorId: fan.id, text: `subscribed to you for ${r.charged} tokens/mo`, link: '/stats' });
-    }
-  }
-  return { creator: c.username, charged: r.charged || 0, already: !!r.already, resumed: !!r.resumed, subscription: shapeSub(r.row) };
-}
+async function subscribe() { throw err(OFF_MESSAGE, 410); } // off 2026-12-31
 
 async function cancel(fanId, username) {
   const c = await findCreator(username);
@@ -269,5 +255,5 @@ async function endAllFor(userId, client = pool()) {
   await client.query(`UPDATE fan_subs SET status = 'canceled', access_until = $2, ended_at = $2 WHERE (fan_id = $1 OR creator_id = $1) AND status IN ${LIVE}`, [userId, now]);
 }
 
-module.exports = { clock, PRICE_MIN, PRICE_MAX, PERKS_MAX, PERIOD_MS, GRACE_MS, wire, parsePrice, offering, getSettings, setSettings, isSubscriber,
+module.exports = { OFF_MESSAGE, everSubscribed, everSubscribedCreatorIds, turnOff, clock, PRICE_MIN, PRICE_MAX, PERKS_MAX, PERIOD_MS, GRACE_MS, wire, parsePrice, offering, getSettings, setSettings, isSubscriber,
   subscribedCreatorIds, subscribersAmong, subscribe, cancel, offerFor, mySubscriptions, creatorSummary, subscriberList, sweep, endAllFor };

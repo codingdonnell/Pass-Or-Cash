@@ -138,7 +138,7 @@ function setSession(res, token) {
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}${process.env.NODE_ENV === 'development' ? '' : '; Secure'}`);
 }
 const wrap = (fn) => async (req, res) => {
-  try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
+  try { await fn(req, res); } catch (e) { res.status(e.status === 410 ? 410 : 400).json({ error: e.message }); } // 410: a turned-off feature
 };
 // Like wrap, but keeps the error's own status (404, 409, 429...).
 const postWrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } };
@@ -449,19 +449,9 @@ for (const which of ['cover', 'preview']) {
     media.sendBytes(req, res, r.data, r.mime, r.public ? 'public, max-age=86400' : 'private, no-store');
   }));
 }
-// Pay-to-unlock: spend tokens to unlock a paid post for good. Free and paid members can buy; selling is paid-only.
-app.post('/api/posts/:id/buy', needDb, requireUser, postWrap(async (req, res) => {
-  if (!tiers.hasJoined(req.user)) return res.status(403).json(tiers.joinError('unlock posts'));
-  if (limited('post-buy:' + req.user.id, 60, 60 * 60 * 1000)) return res.status(429).json({ error: 'Slow down a little. Try again soon.' });
-  const r = await posts.buyPost(req.user.id, parseInt(req.params.id, 10) || 0);
-  if (r.charged) {
-    notifyUser(r.creatorId, { type: 'tokens-received' });
-    const pid = parseInt(req.params.id, 10) || 0, meta = await posts.getPostMeta(pid);
-    notifications.notify(r.creatorId, 'unlock', { actorId: req.user.id, postId: pid, text: `unlocked your ${meta?.kind === 'reel' ? 'reel' : meta?.kind === 'music' ? 'song' : 'post'} for ${r.charged} tokens`,
-      link: meta?.kind === 'reel' ? `/reels?r=${pid}` : `/u/${encodeURIComponent(meta?.username || '')}?p=${pid}` });
-  }
-  res.json({ unlocked: true, already: !!r.already, charged: r.charged || 0 });
-}));
+// Pay-to-unlock (spend tokens to unlock a paid post).
+// Turned off 2026-12-31 (tokens are only for site purchases, never moved between members): always 410.
+app.post('/api/posts/:id/buy', (req, res) => res.status(410).json({ error: posts.PAID_POSTS_OFF_MESSAGE, gone: true }));
 // Creator: pause / resume new sales (buyers keep access).
 app.put('/api/posts/:id/sales', needDb, requireUser, postWrap(async (req, res) => {
   res.json(await posts.setSalesPaused(req.user.id, parseInt(req.params.id, 10) || 0, !!req.body?.paused));

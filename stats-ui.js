@@ -1,4 +1,4 @@
-// Pass or Cash: Creator stats (/stats, your own account) + Fan subscriptions settings. Charts are inline SVG.
+// Pass or Cash: Creator stats (/stats, your own account). Charts are inline SVG. (Fan subscriptions were turned off 2026-12-31.)
 window.POC = window.POC || {};
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -142,10 +142,7 @@ window.POC = window.POC || {};
         <section class="w3-card"><h2 class="font-extrabold text-lg">Posts</h2>${table(d.posts, 'No posts yet.')}</section>
         <section class="w3-card"><h2 class="font-extrabold text-lg">Reels</h2>${table(d.reels, 'No reels yet.')}</section>
       </div>
-      <section id="subs" class="w3-card mt-4"></section>
       <p class="text-xs text-slate-500 mt-3">Views count once per viewer per day (photos and videos since this update; reels since launch). Your own views don't count.</p>`;
-    await subsCard($('subs'));
-    if (location.hash === '#subs') $('subs').scrollIntoView({ block: 'start' });
   }
   let started = false, loggedOut = false;
   const go = () => { if (started) return; started = true; loggedOut = !POC.me; render(); };

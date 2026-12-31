@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pass or Cash</title>
+<meta name="description" content="Pass or Cash is a social media site that allows you to video chat, play games, post, and sell items in our shop.">
+<meta property="og:title" content="Pass or Cash">
+<meta property="og:description" content="Pass or Cash is a social media site that allows you to video chat, play games, post, and sell items in our shop.">
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
 tailwind.config = {
@@ -105,7 +108,7 @@ justify-between">
 <main id="main" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow w-full relative"> <div id="hero" class="text-center py-16">
 <div class="eyebrow"><span class="eyebrow-dot"></span> Rooms are open &amp; ready</div>
 <h1 class="hero-title mb-6">Meet, play, and <span>pass the good vibes</span></h1>
-<p class="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">Get matched face to face with someone new. Pass to meet the next person, or Cash to keep talking.</p>
+<p class="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">Pass or Cash is a social media site where you video chat, play games, post, and sell items in our shop. Get matched face to face with someone new: Pass to meet the next person, or Cash to keep talking.</p>
 <button id="start-room-button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3
 rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <div id="cam-help" class="hidden max-w-md mx-auto mt-4 text-left"></div>
@@ -119,7 +122,7 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <!-- Pricing -->
 <section id="pricing" class="max-w-4xl mx-auto py-12">
 <h2 class="text-3xl font-bold text-center mb-2">Pricing</h2>
-<p class="text-center text-slate-400 mb-8">Join free, or $10 to join (includes your first month and 50 tokens), then $1.99/month. Tokens are in-app rewards used to unlock features and games.</p>
+<p class="text-center text-slate-400 mb-8">Join free, or pay $10 one time: it grants access to the full site (plus 50 tokens) until your monthly bill is due. After that, $1.99/month covers maintenance of the site and shops. Tokens are in-app rewards used to unlock features and games.</p>
 <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
 <div class="bg-dark-800 border border-dark-700 rounded-2xl p-6 flex flex-col">
 <p class="text-sm uppercase tracking-wider text-slate-300 font-semibold">Free</p>
@@ -128,18 +131,17 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
 <li>✓ Pass or Cash 1:1 video matches</li>
 <li>✓ Post photos, videos and music; feed, friends and private messages</li>
-<li>✓ Unlock paid posts with tokens</li>
 <li>✓ Join group rooms and watch live streams</li>
 <li>✓ Buy token packs to unlock features and games</li>
-<li>✓ Daily challenges and a daily 10-token bonus (reward tokens)</li>
+<li>✓ Daily challenges: earn tokens to unlock features and games, plus a daily 10-token bonus (reward tokens)</li>
 <li>✓ Shop as a buyer</li>
-<li class="text-slate-500">🔒 Creating rooms, Go Live, selling (Shop and locked posts), boosts, premium filters and likes are for paid members</li></ul>
+<li class="text-slate-500">🔒 Creating rooms, Go Live, selling in the Shop, boosts, premium filters and likes are for paid members</li></ul>
 <button id="join-free-btn" class="mt-6 w-full bg-dark-700 hover:bg-dark-600 text-white font-medium px-6 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Coming soon</button>
 </div>
 <div class="bg-dark-800 border border-indigo-500/60 rounded-2xl p-6">
 <p class="text-sm uppercase tracking-wider text-indigo-400 font-semibold">Membership</p>
 <p class="text-4xl font-extrabold mt-2">$10 <span class="text-base font-medium text-slate-400">to join</span></p>
-<p class="text-sm text-slate-400 mt-1">Includes your first month and 50 tokens, then $1.99/month. Cancel anytime.</p>
+<p class="text-sm text-slate-400 mt-1">One time: full site access (plus 50 tokens) until your first monthly bill is due. Then $1.99/month for maintenance of the site and shops. Cancel anytime.</p>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
 <li>✓ Everything in Free, plus:</li>
 <li>✓ 50 tokens to start</li>
@@ -147,7 +149,6 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <li>✓ Create group rooms (friends-only and public) and Go Live</li>
 <li>✓ Sell in the Shop and get paid: you keep 95% of each sale (5% fee)</li>
 <li>✓ Earn from advertising on your page (coming soon)</li>
-<li>✓ Sell locked posts (photos, videos, music) for 5-1000 tokens: you keep 80%</li>
 <li>✓ Premium camera filters and likes on posts</li>
 <li>✓ Invite friends: you both get 50 tokens when they join for $10</li>
 <li>✓ Report and block tools</li></ul>
@@ -248,7 +249,7 @@ items-center justify-between text-sm text-slate-400">
 <button class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg" id="auth-submit">Create account</button>
 <p class="text-sm text-slate-400 text-center"><a href="#" id="auth-switch" class="underline">Have an account? Log in</a></p>
 <p id="auth-forgot-row" class="text-sm text-slate-400 text-center hidden"><a href="/reset" class="underline">Forgot password?</a></p>
-<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or join for $10 to get 50 tokens and every feature.</p>
+<p id="auth-bonus" class="text-xs text-emerald-400 text-center">Creating an account is free. Join free to start matching, or pay $10 one time for full site access (plus 50 tokens) until your monthly bill is due, then $1.99/month for site and shop maintenance.</p>
 </form>
 </div>
 <!-- Wallet modal -->

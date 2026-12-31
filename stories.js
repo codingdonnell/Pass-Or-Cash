@@ -148,7 +148,7 @@ async function canSeeOwner(ownerId, viewerId, { admin = false } = {}) {
 // Wave 3: stories under moderation review show only to their owner; 'subs' stories only to current fan subscribers.
 const visibleSql = (alias = 's') => `${alias}.expires_at > $2 AND (${alias}.user_id = $1 OR (${alias}.mod_status = 'ok' AND (${alias}.audience = 'all'
   OR (${alias}.audience = 'close' AND ${alias}.user_id IN (SELECT owner_id FROM close_friends WHERE friend_id = $1))
-  OR (${alias}.audience = 'subs' AND ${alias}.user_id IN (SELECT creator_id FROM fan_subs WHERE fan_id = $1 AND status IN ('active','grace') AND access_until > $2)))))`;
+  OR (${alias}.audience = 'subs' AND ${alias}.user_id IN (SELECT creator_id FROM fan_subs WHERE fan_id = $1)))))`; // fan subs off 2026-12-31: anyone who ever subscribed (already paid)
 async function canSeeStory(storyId, viewerId) {
   if (!viewerId) return false;
   const s = (await pool().query('SELECT id, user_id, audience, expires_at, mod_status FROM stories WHERE id = $1', [parseInt(storyId, 10) || 0])).rows[0];
@@ -156,7 +156,7 @@ async function canSeeStory(storyId, viewerId) {
   if (s.user_id === viewerId) return true;
   if (s.mod_status !== 'ok') return false;
   if (!(await canSeeOwner(s.user_id, viewerId))) return false;
-  if (s.audience === 'subs') return require('./subs').isSubscriber(viewerId, s.user_id);
+  if (s.audience === 'subs') return require('./subs').everSubscribed(viewerId, s.user_id);
   return s.audience === 'all' || isCloseFriend(s.user_id, viewerId);
 }
 

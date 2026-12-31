@@ -199,12 +199,7 @@ POC.LiveReplay = (() => {
         <div id="pl-aud" class="hidden ml-6"></div>
         <label id="pl-key-row" class="hidden flex items-start gap-2"><input type="radio" name="pl-vis" value="key" class="mt-1"> <span><b>🔑 Key-locked</b>: anyone with the key you share</span></label>
       </fieldset>
-      <div class="rounded-xl border border-dark-700 bg-dark-900/60 p-3 space-y-2 text-sm">
-        <label class="flex items-start gap-2"><input id="pl-sell" type="checkbox" class="mt-1"> <span><b>💰 Pay to unlock</b> (paid members): a blurred preview with your price; you keep 80%.</span></label>
-        <p id="pl-sell-up" class="${sellLocked ? '' : 'hidden'} text-amber-300 text-xs">Selling is for paid members. <button type="button" id="pl-upgrade" class="underline font-semibold">Upgrade</button></p>
-        <div id="pl-sell-box" class="hidden ml-6 space-y-2"><label class="flex items-center gap-2">Price <input id="pl-price" type="number" min="5" max="1000" inputmode="numeric" placeholder="5-1000" class="w-28 bg-dark-800 border border-dark-700 rounded-lg px-3 py-1.5"> tokens</label>
-        <label class="flex items-start gap-2"><input id="pl-ok" type="checkbox" class="mt-1"> <span>No nudity or sexual content; I own this content.</span></label></div>
-      </div>
+      <div hidden class="hidden"><input id="pl-sell" type="checkbox" disabled><p id="pl-sell-up"></p><div id="pl-sell-box"><input id="pl-price"><input id="pl-ok" type="checkbox"></div></div><!-- paid posts off 2026-12-31 -->
       <div id="pl-progress" class="hidden"><div class="h-2 rounded-full bg-dark-900 overflow-hidden"><i id="pl-bar" class="block h-full" style="width:0%;background:linear-gradient(90deg,#ff6fb5,#ffcf64,#57d8ff);transition:width .3s"></i></div><p id="pl-step" class="text-xs text-slate-300 mt-1"></p></div>
       <p id="pl-msg" class="text-sm" aria-live="polite"></p>
       <div id="pl-key" class="hidden rounded-xl border border-amber-300/40 bg-amber-300/10 p-3 text-sm"></div>
@@ -323,7 +318,7 @@ POC.LiveReplay = (() => {
     const visibility = m.querySelector('input[name="pl-vis"]:checked')?.value || 'public';
     const audience = visibility === 'private' ? (audPicker ? audPicker.selected() : []) : [];
     if (visibility === 'private' && !audience.length) { say('Pick at least one friend who can see it.'); return; }
-    const selling = $('pl-sell').checked, price = selling ? $('pl-price').value.trim() : '';
+    const selling = false, price = ''; // paid posts are turned off (2026-12-31)
     if (selling && !(/^\d+$/.test(price) && +price >= 5 && +price <= 1000)) { say('Set a price from 5 to 1000 tokens.'); return; }
     if (selling && !$('pl-ok').checked) { say('Confirm there is no nudity or sexual content and that you own this content.'); return; }
     btn.disabled = true; $('pl-discard').disabled = true; say('', true);
