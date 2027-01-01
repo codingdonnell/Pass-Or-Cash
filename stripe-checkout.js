@@ -61,7 +61,7 @@ window.POC = window.POC || {};
   // ---------- Required consent checkbox (compliance 2026-12-31) ----------
   // The text comes from /api/config (consent.js) so what is shown is exactly what the server stores.
   const consentText = (product) => cfg.consent?.texts?.[product] || '';
-  const merchantLine = () => cfg.consent?.merchant || 'Merchant: Ancient Intelligenz LLC · Danville, Virginia, United States';
+  const merchantLine = () => cfg.consent?.merchant || 'Merchant: Ancient Intelligenz LLC · Danville, Virginia, United States · support@passorcash.com · Phone: (434) 347-9316';
   const linkify = (t) => esc(t).replace('Terms and Refund Policy', '<a href="/terms" target="_blank" class="underline">Terms</a> and <a href="/refunds" target="_blank" class="underline">Refund Policy</a>');
   POC.consentBoxHtml = (product, id) => `<label class="flex gap-2 text-left text-xs text-slate-300 items-start"><input type="checkbox" id="${id}" data-consent="${esc(product)}" class="mt-0.5 shrink-0"> <span>${linkify(consentText(product))}</span></label><p class="text-xs text-slate-400 text-left" data-merchant>${esc(merchantLine())}</p>`;
   POC.consentBody = () => ({ consent: true, consentVersion: cfg.consent?.version });

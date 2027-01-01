@@ -8,9 +8,9 @@ const db = require('./db');
 
 const VERSION = '2026-12-31';
 // Merchant line shown next to every checkout button (Visa Core Rules §5.8.4.1: merchant country on the checkout screen).
-// TODO(owner): switch the email to support@passorcash.com and add a support phone number once they exist.
-const SUPPORT_EMAIL = 'codingdonnell@gmail.com';
-const MERCHANT_LINE = `Merchant: Ancient Intelligenz LLC · Danville, Virginia, United States · ${SUPPORT_EMAIL}`;
+const SUPPORT_EMAIL = 'support@passorcash.com';
+const SUPPORT_PHONE = '(434) 347-9316';
+const MERCHANT_LINE = `Merchant: Ancient Intelligenz LLC · Danville, Virginia, United States · ${SUPPORT_EMAIL} · Phone: ${SUPPORT_PHONE}`;
 
 const TERMS = 'I agree to the Terms and Refund Policy.';
 const TEXTS = {
@@ -64,4 +64,4 @@ async function forUser(userId) {
   return r.rows;
 }
 
-module.exports = { VERSION, TEXTS, MERCHANT_LINE, SUPPORT_EMAIL, texts, requireConsent, check, forUser };
+module.exports = { VERSION, TEXTS, MERCHANT_LINE, SUPPORT_EMAIL, SUPPORT_PHONE, texts, requireConsent, check, forUser };

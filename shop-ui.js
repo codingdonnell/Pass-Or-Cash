@@ -454,7 +454,7 @@ window.POC = window.POC || {};
     if (q.get('onboard') === 'done' || q.get('onboard') === 'refresh') { try { await api('POST', '/api/shop/seller/refresh', {}); await loadConfig(); } catch {} }
     const s = cfg.seller || {};
     const st = $('sell-status');
-    if (s.suspended) st.innerHTML = notice('<b>Selling suspended — under review.</b> Your listings are hidden and any payouts are held while the Pass or Cash team reviews reports. Contact codingdonnell@gmail.com if you think this is a mistake.', 'warn');
+    if (s.suspended) st.innerHTML = notice('<b>Selling suspended — under review.</b> Your listings are hidden and any payouts are held while the Pass or Cash team reviews reports. Contact support@passorcash.com if you think this is a mistake.', 'warn');
     else if (!cfg.sellingOpen) st.innerHTML = notice('🛍 <b>Selling opens soon.</b> We’re finishing payment setup. You can still browse and buy.');
     else if (!cfg.member) {
       st.innerHTML = notice('Selling is for paid members. You can browse and buy now. <button type="button" id="s-upgrade" class="underline font-semibold">Upgrade to unlock</button> selling.');

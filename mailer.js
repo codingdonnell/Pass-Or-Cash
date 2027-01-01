@@ -33,7 +33,7 @@ async function sendPasswordReset(to, username, link) {
   });
 }
 
-const REPLY_TO = process.env.MAIL_REPLY_TO || 'codingdonnell@gmail.com';
+const REPLY_TO = 'support@passorcash.com'; // public support inbox (lifecycle emails reply here)
 
 // Sent once to each new member after their $10 join payment is credited.
 async function sendWelcome(to, username, { referralTokens = 0 } = {}) {
@@ -63,7 +63,7 @@ async function sendWelcomeBack(to, username) {
 const SITE = (process.env.PUBLIC_URL || 'https://passorcash.com').replace(/\/+$/, '');
 const CANCEL_LINK = `${SITE}/?account=cancel`;
 const APPEAL_LINK = `${SITE}/?account=strikes`;
-const FOOTER = `\n--\nAncient Intelligenz LLC · 431 W Thomas Street, Danville, VA 24540, United States\nQuestions: reply to this email or write to ${REPLY_TO}\n`;
+const FOOTER = `\n--\nAncient Intelligenz LLC · 431 W Thomas Street, Danville, VA 24540, United States\nSupport, advertising & business inquiries: ${REPLY_TO} · Phone: (434) 347-9316\n`;
 const usd = (c) => `$${(c / 100).toFixed(2)}`;
 const day = (d) => new Date(d).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' });
 const htmlOf = (text) => text.split('\n\n').map((p) => `<p>${esc(p).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</p>`).join('');
@@ -85,7 +85,7 @@ async function sendFirstChargeReminder(to, username, { chargeAt, monthlyCents = 
 }
 async function sendReceipt(to, username, { amountCents, description, paidAt = new Date(), nextChargeAt = null, monthlyCents = 199, recurring = true } = {}) {
   return mail(to, `Your Pass or Cash receipt: ${usd(amountCents)}`,
-    `Hi ${username || 'there'},\n\nWe received your payment.\n\n${description}: ${usd(amountCents)}\nDate: ${day(paidAt)}\nMerchant: Ancient Intelligenz LLC, Danville, Virginia, United States\n\n${recurring ? `Your membership renews at ${usd(monthlyCents)}/month${nextChargeAt ? ` (next charge ${day(nextChargeAt)})` : ''} until you cancel. Cancel anytime at ${CANCEL_LINK}.` : 'This was a one-time purchase, not a subscription.'}\n\nRefund Policy: ${SITE}/refunds`);
+    `Hi ${username || 'there'},\n\nWe received your payment.\n\n${description}: ${usd(amountCents)}\nDate: ${day(paidAt)}\nMerchant: Ancient Intelligenz LLC, Danville, Virginia, United States · support@passorcash.com · (434) 347-9316\n\n${recurring ? `Your membership renews at ${usd(monthlyCents)}/month${nextChargeAt ? ` (next charge ${day(nextChargeAt)})` : ''} until you cancel. Cancel anytime at ${CANCEL_LINK}.` : 'This was a one-time purchase, not a subscription.'}\n\nRefund Policy: ${SITE}/refunds`);
 }
 async function sendAnnualReminder(to, username, { monthlyCents = 199, nextChargeAt = null } = {}) {
   return mail(to, 'Your yearly Pass or Cash membership reminder',
