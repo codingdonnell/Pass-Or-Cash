@@ -1060,6 +1060,9 @@ if (db.enabled) {
   setInterval(petJobs, 15 * 60 * 1000).unref();
 }
 
+// ---------- Aethelgard: Reborn (aethelgard-routes.js): 3D open-world RPG at /aethelgard, signed-in saves in aeth_saves. ----------
+require('./aethelgard-routes').mount(app, { requireUser, needDb, limited });
+
 app.get('/healthz', (req, res) => res.json({ ok: true, online: activeCount(), waiting: queue.length, rooms: roomLive.size }));
 
 const server = http.createServer(app);

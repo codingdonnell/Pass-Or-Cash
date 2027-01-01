@@ -1002,6 +1002,14 @@ async function init() {
       PRIMARY KEY (user_id, pet_id, need)
     );
   `);
+  // Aethelgard: Reborn (aethelgard-routes.js): one 3D-RPG save per player as JSON. In-game gold/merit only; no money or tokens.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS aeth_saves (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      data JSONB NOT NULL DEFAULT '{}',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `);
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
   // Find friends: username prefix search (lower(username) LIKE 'ab%') uses this index whatever the database collation.

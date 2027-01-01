@@ -35,6 +35,10 @@
       tagline: 'Adopt, raise and pamper puppies, dragons and more',
     },
     {
+      id: 'aethelgard', name: 'Aethelgard', emoji: '🏔️', path: '/aethelgard', badge: 'New',
+      tagline: 'Explore a 3D open world: awaken, quest, delve a rift',
+    },
+    {
       id: 'tow', name: 'Tow Tycoon', emoji: '🚛', path: '/tow', badge: 'New',
       tagline: 'Run a 24/7 towing company: hook, haul, grow the fleet',
     },
