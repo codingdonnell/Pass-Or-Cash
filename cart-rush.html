@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#1a0e2e">
-<meta name="description" content="Cart Rush: grab groceries, gadgets and toys off the shelves and hit the target total before time runs out. A free Pass or Cash mini-game with pretend money.">
+<meta name="description" content="Cart Rush: hit the target total, guess grocery prices, or race your cart down the aisle. A free Pass or Cash mini-game with pretend money.">
 <title>Cart Rush · Pass or Cash</title>
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="stylesheet" href="/cart-rush.css">
@@ -73,22 +73,175 @@
   <div class="pop-text" id="pop-text" aria-hidden="true"></div>
   <div class="sr" id="sr" aria-live="polite"></div>
 
-  <!-- Start screen -->
-  <section class="overlay" id="ov-start" aria-label="Cart Rush start">
+  <!-- Start screen: mode picker -->
+  <section class="overlay" id="ov-start" aria-label="Cart Rush: choose a mode">
     <div class="start">
-      <div class="floaters" aria-hidden="true"><span>🍓</span><span>🎧</span><span>🧸</span><span>🍩</span><span>🥑</span><span>🚀</span></div>
+      <div class="floaters" aria-hidden="true"><span>🍓</span><span>🏷️</span><span>🧸</span><span>🍩</span><span>🥑</span><span>🏁</span></div>
       <p class="kicker">Pass or Cash Arcade</p>
-      <h1 class="logo">CART<br><span>RUSH</span></h1>
-      <div class="hero-cart" aria-hidden="true">🛒</div>
-      <ul class="how">
+      <h1 class="logo">CART <span>RUSH</span></h1>
+      <p class="pick-lbl">Choose a mode</p>
+      <div class="modes">
+        <article class="mode-card mc-classic" aria-labelledby="mc-classic-h">
+          <div class="mc-top">
+            <span class="mc-ico" aria-hidden="true">🛒</span>
+            <div class="mc-txt"><h3 id="mc-classic-h">Cart Rush <small>Classic</small></h3><p>Grab items off the shelves and hit the target total before time runs out.</p></div>
+          </div>
+          <div class="bests"><div><span>Best score</span><b id="best-score">0</b></div><div><span>Best level</span><b id="best-level">–</b></div><div><span>Stars</span><b id="best-stars">0★</b></div></div>
+          <div class="mc-actions"><button class="big-btn" id="btn-play">Play</button><button class="how-btn" data-how="classic" data-title="Cart Rush Classic">How to play</button></div>
+        </article>
+        <article class="mode-card mc-guess" aria-labelledby="mc-guess-h">
+          <div class="mc-top">
+            <span class="mc-ico" aria-hidden="true">🏷️</span>
+            <div class="mc-txt"><h3 id="mc-guess-h">Price Guess <small>New</small></h3><p>What does a gallon of milk cost? 10 groceries, score by how close you get.</p></div>
+          </div>
+          <div class="bests two"><div><span>Best score</span><b id="best-guess">0</b></div><div><span>Best streak</span><b id="best-guess-streak">0</b></div></div>
+          <div class="mc-actions"><button class="big-btn" id="btn-guess">Play</button><button class="how-btn" data-how="guess" data-title="Price Guess">How to play</button></div>
+        </article>
+        <article class="mode-card mc-racer" aria-labelledby="mc-racer-h">
+          <div class="mc-top">
+            <span class="mc-ico" aria-hidden="true">🏁</span>
+            <div class="mc-txt"><h3 id="mc-racer-h">Aisle Racer <small>New</small></h3><p>Race your cart down the aisle. Dodge spills and carts, grab your shopping list.</p></div>
+          </div>
+          <div class="bests two"><div><span>Best distance</span><b id="best-racer-dist">0 m</b></div><div><span>Best score</span><b id="best-racer-score">0</b></div></div>
+          <div class="mc-actions"><button class="big-btn" id="btn-racer">Play</button><button class="how-btn" data-how="racer" data-title="Aisle Racer">How to play</button></div>
+        </article>
+      </div>
+      <p class="fine">Just for fun: all prices are pretend play money. No real money, no tokens, nothing to buy.</p>
+      <template id="how-classic"><ul class="how">
         <li><b>🎯</b><span>Hit the <em>target total</em> before the clock runs out.</span></li>
         <li><b>👆</b><span>Tap items to toss them in. Tap your cart to put one back.</span></li>
         <li><b>💥</b><span>Exact = <em>PERFECT</em>. Go over and you <em>BUST</em>.</span></li>
         <li><b>🎟️</b><span>Grab <em>-20%</em> coupons, <em>2×</em> deals and ✨golden✨ items.</span></li>
-      </ul>
-      <div class="bests"><div><span>Best score</span><b id="best-score">0</b></div><div><span>Best level</span><b id="best-level">–</b></div><div><span>Stars</span><b id="best-stars">0★</b></div></div>
-      <button class="big-btn" id="btn-play">Play</button>
-      <p class="fine">Just for fun: all prices are pretend play money. No real money, no tokens, nothing to buy.</p>
+      </ul></template>
+      <template id="how-guess"><ul class="how">
+        <li><b>🏷️</b><span>See a grocery item and its size, then guess its <em>typical U.S. price</em>.</span></li>
+        <li><b>👆</b><span>Items 1–3: <em>pick from 4</em>. Items 4–10: type the price on the keypad (or your keyboard).</span></li>
+        <li><b>🎯</b><span><em>Exact</em> 1,000 · within <em>5%</em> 700 · <em>10%</em> 450 · <em>25%</em> 200.</span></li>
+        <li><b>🔥</b><span>Stay within 10% to build a <em>streak</em> multiplier. Answer fast for a speed bonus.</span></li>
+      </ul><p class="how-note">Prices are typical U.S. prices, approximate. They vary by store and region.</p></template>
+      <template id="how-racer"><ul class="how">
+        <li><b>↔️</b><span>Swipe, tap the left/right side, or use <em>← →</em> to switch lanes.</span></li>
+        <li><b>⚠️</b><span>Dodge wet-floor signs, spilled boxes, other carts and ladders. <em>3 hits</em> and you crash.</span></li>
+        <li><b>🛍️</b><span>Grab groceries for points. Collect all 5 on your <em>shopping list</em> for +1,000 and a heart back.</span></li>
+        <li><b>⚡</b><span><em>Boost</em> smashes through anything. 🎟️ <em>Coupons</em> double your points for a few seconds.</span></li>
+      </ul></template>
+    </div>
+  </section>
+
+  <!-- How to play (any mode) -->
+  <section class="overlay hidden sub-ov" id="ov-how" aria-label="How to play">
+    <div class="card">
+      <p class="kicker">How to play</p>
+      <h2 id="how-title">Cart Rush</h2>
+      <div id="how-body"></div>
+      <button class="big-btn" id="how-play">Play</button>
+      <button class="ghost-btn link" id="how-back">Back</button>
+    </div>
+  </section>
+
+  <!-- ===== Price Guess ===== -->
+  <section class="screen hidden" id="scr-guess" aria-label="Price Guess">
+    <header class="hud">
+      <button class="icon-btn" data-act="menu" aria-label="Back to modes">‹</button>
+      <div class="hud-mid">
+        <div class="pill lvl">ITEM <b id="g-num">1</b>/10</div>
+        <div class="pill score" aria-label="Score"><span aria-hidden="true">★</span> <b id="g-score">0</b></div>
+        <div class="pill streak" id="g-streak" aria-label="Streak">🔥 <b>0</b></div>
+      </div>
+      <button class="icon-btn mute-sync" aria-label="Mute sound" aria-pressed="false">🔊</button>
+      <button class="icon-btn pause-btn" id="g-pause" aria-label="Pause">❚❚</button>
+    </header>
+    <div class="g-dots" id="g-dots" aria-hidden="true"></div>
+    <main class="g-stage">
+      <div class="g-card" id="g-card">
+        <div class="g-art" aria-hidden="true"><span class="g-ring"></span><span id="g-emoji">🛒</span></div>
+        <div class="g-tag" id="g-tag" aria-live="polite"><span id="g-price">$?.??</span></div>
+        <h2 id="g-name">Item</h2>
+        <p class="g-size" id="g-size">size</p>
+        <p class="g-note">Typical U.S. price, approx.</p>
+      </div>
+      <div class="g-input" id="g-input">
+        <div class="g-choices hidden" id="g-choices" role="group" aria-label="Pick a price"></div>
+        <div class="g-pad hidden" id="g-pad">
+          <div class="g-display" id="g-display" aria-live="polite">$0.00</div>
+          <div class="g-keys" id="g-keys">
+            <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+            <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+            <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+            <button data-k="C" class="k-soft" aria-label="Clear">C</button><button data-k="0">0</button><button data-k="B" class="k-soft" aria-label="Delete">⌫</button>
+          </div>
+          <button class="big-btn" id="g-lock" disabled>Lock in</button>
+        </div>
+      </div>
+      <div class="g-reveal hidden" id="g-reveal">
+        <div class="g-stamp" id="g-stamp">EXACT!</div>
+        <div class="g-scale" aria-hidden="true">
+          <div class="g-bands"><i class="b25"></i><i class="b10"></i><i class="b5"></i></div>
+          <i class="g-mark real" id="g-real"><span>price</span></i>
+          <i class="g-mark you" id="g-you"><span>you</span></i>
+        </div>
+        <p class="g-line" id="g-line"></p>
+        <p class="g-pts" id="g-pts">+0</p>
+        <button class="big-btn" id="g-next">Next item ▸</button>
+      </div>
+    </main>
+  </section>
+
+  <!-- ===== Aisle Racer ===== -->
+  <section class="screen hidden" id="scr-racer" aria-label="Aisle Racer">
+    <header class="hud">
+      <button class="icon-btn" data-act="menu" aria-label="Back to modes">‹</button>
+      <div class="hud-mid">
+        <div class="pill lvl" aria-label="Distance"><b id="r-dist">0</b> m</div>
+        <div class="pill score" aria-label="Score"><span aria-hidden="true">★</span> <b id="r-score">0</b></div>
+        <div class="hearts" id="r-hearts" aria-label="3 hits left"></div>
+      </div>
+      <button class="icon-btn mute-sync" aria-label="Mute sound" aria-pressed="false">🔊</button>
+      <button class="icon-btn pause-btn" id="r-pause" aria-label="Pause">❚❚</button>
+    </header>
+    <div class="r-list" id="r-list" aria-label="Shopping list"></div>
+    <div class="r-wrap" id="r-wrap">
+      <canvas id="r-canvas" aria-label="Store aisle. Swipe or tap left and right to change lanes."></canvas>
+      <div class="r-chips" id="r-chips" aria-live="polite"></div>
+      <div class="r-hint" id="r-hint">Swipe or tap ◀ ▶ · arrow keys</div>
+    </div>
+  </section>
+
+  <!-- Pause (Price Guess / Aisle Racer) -->
+  <section class="overlay hidden sub-ov" id="ov-pause2" aria-label="Paused">
+    <div class="card">
+      <h2>Paused</h2>
+      <p class="muted" id="p2-line">Take a breather.</p>
+      <button class="big-btn" id="p2-resume">Resume</button>
+      <div class="row"><button class="ghost-btn" id="p2-restart">Restart</button><button class="ghost-btn mute-label">Sound: on</button></div>
+      <button class="ghost-btn link" data-act="menu">Back to modes</button>
+    </div>
+  </section>
+
+  <!-- Price Guess results -->
+  <section class="overlay hidden sub-ov" id="ov-guess-done" aria-label="Price Guess results">
+    <div class="card result">
+      <div class="res-badge" id="gd-badge">🏷️</div>
+      <h2 id="gd-title">Sharp shopper!</h2>
+      <p class="new-best hidden" id="gd-best">New best!</p>
+      <div class="go-score"><span>Score</span><b id="gd-score">0</b></div>
+      <ul class="breakdown" id="gd-break"></ul>
+      <ul class="g-recap" id="gd-recap"></ul>
+      <button class="big-btn" id="gd-again">Play again</button>
+      <button class="ghost-btn link" data-act="menu">Back to modes</button>
+    </div>
+  </section>
+
+  <!-- Aisle Racer results -->
+  <section class="overlay hidden sub-ov" id="ov-racer-done" aria-label="Aisle Racer results">
+    <div class="card result">
+      <div class="res-badge">💥</div>
+      <h2 id="rd-title">Crashed!</h2>
+      <p class="new-best hidden" id="rd-best">New best!</p>
+      <div class="r-final"><div><span>Distance</span><b id="rd-dist">0 m</b></div><div><span>Score</span><b id="rd-score">0</b></div></div>
+      <ul class="breakdown" id="rd-break"></ul>
+      <button class="big-btn" id="rd-again">Race again</button>
+      <button class="ghost-btn link" data-act="menu">Back to modes</button>
     </div>
   </section>
 
@@ -99,6 +252,7 @@
       <p class="muted">The shelves will wait for you.</p>
       <button class="big-btn" id="btn-resume">Resume</button>
       <div class="row"><button class="ghost-btn" id="btn-restart">Restart</button><button class="ghost-btn" id="btn-mute2">Sound: on</button></div>
+      <button class="ghost-btn link" data-act="menu">Back to modes</button>
       <a class="ghost-btn link" href="/">Quit to Pass or Cash</a>
     </div>
   </section>
@@ -112,7 +266,7 @@
       <p class="res-line" id="res-line"></p>
       <ul class="breakdown" id="res-break"></ul>
       <button class="big-btn" id="btn-next">Next level</button>
-      <a class="ghost-btn link" href="/">Quit</a>
+      <button class="ghost-btn link" data-act="menu">Back to modes</button>
     </div>
   </section>
 
@@ -125,10 +279,13 @@
       <div class="go-score"><span>Final score</span><b id="go-score">0</b></div>
       <p class="muted" id="go-line"></p>
       <button class="big-btn" id="btn-again">Play again</button>
+      <button class="ghost-btn link" data-act="menu">Back to modes</button>
       <a class="ghost-btn link" href="/">Back to Pass or Cash</a>
     </div>
   </section>
 </div>
 <script src="/cart-rush.js"></script>
+<script src="/cart-rush-guess.js"></script>
+<script src="/cart-rush-racer.js"></script>
 </body>
 </html>

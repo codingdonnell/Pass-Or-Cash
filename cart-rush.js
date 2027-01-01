@@ -446,6 +446,7 @@
     if (m === 'pause') $('ov-pause').classList.remove('hidden');
     el.checkout.disabled = !S.cart.length || m !== 'play';
     document.body.dataset.mode = m;
+    if (m !== 'other') document.body.dataset.game = 'classic';
   }
   // ?level=N starts a practice run at level N (handy for trying later levels and for tests). Practice runs keep no
   // best score or stars on this device.
@@ -458,12 +459,15 @@
     $('best-score').textContent = store.get('best', 0).toLocaleString('en-US');
     const bl = store.get('bestLevel', 0); $('best-level').textContent = bl ? bl : '–';
     const st = store.get('stars', {}); $('best-stars').textContent = Object.values(st).reduce((a, b) => a + b, 0) + '★';
+    Object.values(subs).forEach((m) => m.bests && m.bests());
     setMode('start');
   }
   function setMuted(v) {
     muted = v; store.set('muted', v);
     $('btn-mute').textContent = v ? '🔇' : '🔊'; $('btn-mute').setAttribute('aria-pressed', String(v)); $('btn-mute').setAttribute('aria-label', v ? 'Unmute sound' : 'Mute sound');
     $('btn-mute2').textContent = 'Sound: ' + (v ? 'off' : 'on');
+    document.querySelectorAll('.mute-sync').forEach((b) => { b.textContent = v ? '🔇' : '🔊'; b.setAttribute('aria-pressed', String(v)); b.setAttribute('aria-label', v ? 'Unmute sound' : 'Mute sound'); });
+    document.querySelectorAll('.mute-label').forEach((b) => { b.textContent = 'Sound: ' + (v ? 'off' : 'on'); });
     if (!v) sfx.click();
   }
 
@@ -485,12 +489,59 @@
     if (act === 'next') { S.level += 1; startRound(); } else if (act === 'retry') startRound(); else gameOver();
   });
   document.addEventListener('keydown', (e) => {
+    if ((e.key === 'm' || e.key === 'M') && S.mode === 'other') { setMuted(!muted); return; }
+    if (S.mode === 'other' || S.mode === 'start' && !$('ov-how').classList.contains('hidden') && e.key === 'Escape') { if (S.mode === 'start') $('ov-how').classList.add('hidden'); return; }
     if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { S.mode === 'pause' ? resume() : pause(); }
     else if ((e.key === 'm' || e.key === 'M')) setMuted(!muted);
     else if (e.key === 'Enter' && S.mode === 'play' && S.cart.length && !(e.target.closest && e.target.closest('.item, .cart-chip, button'))) checkout(false);
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  document.querySelectorAll('[data-act="menu"]').forEach((b) => b.addEventListener('click', () => { sfx.click(); toMenu(); }));
+  document.querySelectorAll('.mute-sync').forEach((b) => b.addEventListener('click', () => setMuted(!muted)));
+  document.querySelectorAll('.mute-label').forEach((b) => b.addEventListener('click', () => setMuted(!muted)));
+  // How-to-play sheet, one per mode (text lives in the start screen as <template>s).
+  let howFor = 'classic';
+  document.querySelectorAll('.how-btn').forEach((b) => b.addEventListener('click', () => {
+    howFor = b.dataset.how; sfx.click();
+    $('how-title').textContent = b.dataset.title;
+    $('how-body').innerHTML = $('how-' + howFor).innerHTML;
+    $('ov-how').classList.remove('hidden'); $('how-play').focus({ preventScroll: true });
+  }));
+  $('how-back').addEventListener('click', () => $('ov-how').classList.add('hidden'));
+  $('how-play').addEventListener('click', () => { $('ov-how').classList.add('hidden'); audio(); sfx.click(); howFor === 'classic' ? newGame() : enter(howFor); });
+  $('btn-guess').addEventListener('click', () => { audio(); sfx.click(); enter('guess'); });
+  $('btn-racer').addEventListener('click', () => { audio(); sfx.click(); enter('racer'); });
   window.addEventListener('resize', () => { measure(); S.items.forEach(place); });
+
+  // ---------- Other modes (Price Guess, Aisle Racer live in their own files and plug in here) ----------
+  const subs = {};
+  let active = null;
+  function enter(name) {
+    const m = subs[name]; if (!m) return;
+    S.items.forEach((it) => it.el.remove()); S.items = [];
+    setMode('other'); document.body.dataset.game = name;
+    $('ov-start').classList.add('hidden'); $('ov-how').classList.add('hidden');
+    active = m; m.start();
+  }
+  function toMenu() {
+    if (active) { active.stop(); active = null; }
+    document.querySelectorAll('.sub-ov').forEach((o) => o.classList.add('hidden'));
+    S.items.forEach((it) => it.el.remove()); S.items = []; S.cart = []; renderCart(); renderTotals(true);
+    showStart();
+  }
+  window.CartRushKit = {
+    $, sfx, tone, buzz, burst, confetti, popText, announce, store, reduced, rnd, rint, pick, shuffle, money, clamp, audio,
+    noise(dur = 0.25, vol = 0.2, hp = 600) {
+      const a = audio(); if (!a) return;
+      const n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2);
+      const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+      src.buffer = buf; f.type = 'highpass'; f.frequency.value = hp; g.gain.value = vol;
+      src.connect(f).connect(g).connect(a.destination); src.start();
+    },
+    register(name, m) { subs[name] = m; if (m.bests) m.bests(); },
+    menu: toMenu,
+  };
 
   // ---------- Loop ----------
   let last = performance.now();
@@ -505,6 +556,8 @@
 
   // Read-only peek for automated tests and debugging (no way to change score from here).
   window.CartRush = Object.freeze({
-    state: () => ({ mode: S.mode, level: S.level, score: S.score, hearts: S.hearts, target: S.target, tol: S.tol, total: total(), timeLeft: S.timeLeft, cart: S.cart.map((c) => ({ name: c.name, price: c.price, mods: c.mods.slice() })), solution: S.solution.map((p) => ({ name: p.name, price: p.price })) }),
+    guess: () => (subs.guess ? subs.guess.state() : null),
+    racer: () => (subs.racer ? subs.racer.state() : null),
+    state: () => ({ game: document.body.dataset.game || 'classic', mode: S.mode, level: S.level, score: S.score, hearts: S.hearts, target: S.target, tol: S.tol, total: total(), timeLeft: S.timeLeft, cart: S.cart.map((c) => ({ name: c.name, price: c.price, mods: c.mods.slice() })), solution: S.solution.map((p) => ({ name: p.name, price: p.price })) }),
   });
 })();
