@@ -73,7 +73,15 @@ function POC_setAvatar(el, p) {
     $('p-name').textContent = '$' + p.username;
     $('p-headline').textContent = p.headline || '';
     $('p-bio').textContent = p.bio || (p.isMe ? 'Add a few lines about yourself with Edit page.' : '');
-    $('p-joined').textContent = 'Joined ' + new Date(p.joined).toLocaleDateString([], { month: 'long', year: 'numeric' });
+    // Join anniversary (computed in New York time on the server): subtle "Member since" always, a badge on the day.
+    $('p-joined').textContent = 'Member since ' + (p.anniversary?.memberSince || new Date(p.joined).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
+    const anniv = $('p-anniv');
+    if (anniv) {
+      const on = !!p.anniversary?.today;
+      anniv.classList.toggle('hidden', !on);
+      anniv.textContent = on ? `🎉 ${p.anniversary.years}-year anniversary` : '';
+      anniv.title = on ? `On Pass or Cash since ${p.anniversary.joinedOn}` : '';
+    }
     const on = $('p-online');
     on.textContent = p.online ? '● Online' : 'Offline';
     on.className = 'text-xs px-2 py-0.5 rounded-full ' + (p.online ? 'bg-emerald-600/30 text-emerald-300' : 'bg-dark-700 text-slate-400');

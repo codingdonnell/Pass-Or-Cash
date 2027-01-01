@@ -135,6 +135,12 @@ input:focus { border-color: #ffcf64 !important; box-shadow: 0 0 0 3px rgba(255,2
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/pop.css">
 <script src="/pop.js"></script>
+<style id="anniv-css">
+.anniv-badge{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:800;letter-spacing:.02em;padding:3px 10px;border-radius:999px;color:#fff;
+  background:linear-gradient(100deg,#ff2bd6,#7c3aed 55%,#22d3ee);box-shadow:0 0 12px rgba(255,43,214,.45),0 0 18px rgba(34,211,238,.25);animation:annivGlow 2.4s ease-in-out infinite}
+@keyframes annivGlow{50%{box-shadow:0 0 18px rgba(255,43,214,.7),0 0 26px rgba(34,211,238,.45)}}
+@media (prefers-reduced-motion:reduce){.anniv-badge{animation:none}}
+</style>
 </head>
 <body class="bg-dark-900 text-slate-100 min-h-screen flex flex-col justify-between
 selection:bg-indigo-500 selection:text-white">
@@ -176,7 +182,7 @@ justify-between">
 <div class="px-6 pb-6 pt-3 flex flex-col sm:flex-row sm:items-end gap-4">
 <div id="p-avatar" class="pop-ring -mt-16 shrink-0 w-28 h-28 rounded-full grid place-items-center text-6xl bg-dark-900 border-4"></div>
 <div class="flex-1 min-w-0">
-<div class="flex flex-wrap items-center gap-3"><h1 id="p-name" class="text-3xl font-extrabold tracking-tight"></h1><span id="p-online" class="text-xs px-2 py-0.5 rounded-full"></span></div>
+<div class="flex flex-wrap items-center gap-3"><h1 id="p-name" class="text-3xl font-extrabold tracking-tight"></h1><span id="p-online" class="text-xs px-2 py-0.5 rounded-full"></span><span id="p-anniv" class="anniv-badge hidden" role="status"></span></div>
 <p id="p-headline" class="text-slate-300 font-medium"></p>
 <p id="p-joined" class="text-xs text-slate-500 mt-1"></p>
 <p id="p-friend-note" class="hidden text-xs text-amber-300 mt-1"></p>

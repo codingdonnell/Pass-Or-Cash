@@ -26,11 +26,12 @@ const GROUPS = {
   polls:           { label: 'Your polls ended', types: ['poll_end'] },
   remixes:         { label: 'Duets and stitches of your reels', types: ['remix'] },
   challenges:      { label: 'Challenges completed', types: ['challenge'] },
-  orders:          { label: 'Shop order updates', types: ['order'] }
+  orders:          { label: 'Shop order updates', types: ['order'] },
+  anniversaries:   { label: 'Your Pass or Cash join anniversary', types: ['anniversary'] }
 };
 const GROUP_OF = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, x]) => x.types.map((t) => [t, g])));
 const ICON = { like: '❤️', comment_like: '❤️', comment: '💬', reply: '↩️', mention: '@', follow: '➕', follow_request: '🔐', follow_accept: '✅', repost: '↻',
-  tip: '🪙', unlock: '💰', sub_new: '⭐', sub_renewed: '⭐', sub_canceled: '⭐', sub_failed: '⚠️', sub_lapsed: '⭐', sub_ended: '⭐', verified: '✔️', mod_review: '🛡', friend_request: '👋', friend_accept: '🤝', live: '🔴', live_reminder: '⏰', story_reaction: '✨', poll_end: '📊', remix: '🎭', challenge: '🏆', order: '🛍', strike: '⚠️', appeal: '🧑‍⚖️', membership: '🧾', gift: '🎁' };
+  tip: '🪙', unlock: '💰', sub_new: '⭐', sub_renewed: '⭐', sub_canceled: '⭐', sub_failed: '⚠️', sub_lapsed: '⭐', sub_ended: '⭐', verified: '✔️', mod_review: '🛡', friend_request: '👋', friend_accept: '🤝', live: '🔴', live_reminder: '⏰', story_reaction: '✨', poll_end: '📊', remix: '🎭', challenge: '🏆', order: '🛍', strike: '⚠️', appeal: '🧑‍⚖️', membership: '🧾', gift: '🎁', anniversary: '🎉' };
 const KEEP = 300; // newest notifications kept per player
 const PAGE = 30;
 

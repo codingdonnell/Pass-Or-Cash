@@ -54,7 +54,7 @@
 <body>
 <main>
   <h1>Accounts</h1>
-  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="#payments-pause">Card payments</a> · <a href="#strikes">Reports &amp; strikes</a> · <a href="/">Home</a></p>
+  <p class="muted">Ban or unban a player by username. A normal ban lets them pay $40 to reinstate (starting from 0 tokens). Mark a ban <b>permanent</b> for illegal content, threats or minors: it can't be reinstated. <a href="/admin/challenges">Challenges admin</a> · <a href="#shop">Shop</a> · <a href="#sponsors">Sponsors</a> · <a href="#ad-requests">Ad requests</a> · <a href="#boosts">Boosts</a> · <a href="#paid-posts">Paid posts</a> · <a href="#payments-pause">Card payments</a> · <a href="#strikes">Reports &amp; strikes</a> · <a href="#anniversaries">Anniversaries</a> · <a href="/">Home</a></p>
   <div id="payments-pause" class="card">
     <h2>⏸ Card payments</h2>
     <p class="muted">Pause every card checkout (the $10 join, upgrades, token packs, reinstatement, Shop “Buy now”, boosts and self-serve ads) while the payment provider reviews the account. Players see a friendly banner; free join, existing members, daily challenges and token features keep working. Existing $1.99 renewals and webhooks are not touched. Takes effect within a few seconds, no deploy.</p>
@@ -85,6 +85,11 @@
     <div class="row"><button id="links-clear" class="ban small" type="button">Clear all links</button></div>
     <div id="links-reports" class="status muted"></div>
     <p id="links-msg" class="status"></p>
+  </div>
+
+  <div id="anniversaries" class="card"><h2>🎉 Upcoming anniversaries (next 30 days)</h2>
+    <p class="muted">Players whose Pass or Cash join anniversary (New York time) falls in the next 30 days. They get a bell notice and a profile badge on the day. No rewards.</p>
+    <div id="an-list" class="status">Loading…</div>
   </div>
 
   <h1 id="strikes" style="margin-top:40px">Reports, strikes &amp; appeals</h1>
@@ -155,6 +160,12 @@
     try { ppShow(await api('POST', '/api/admin/payments-paused', { paused: want })); $('pp-pause-msg').innerHTML = `<span class="ok">Saved. Card payments are ${want ? 'paused' : 'back on'}.</span>`; }
     catch (err) { e.target.checked = !want; e.target.disabled = false; $('pp-pause-msg').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
   });
+  // Upcoming join anniversaries (anniversary.js).
+  api('GET', '/api/admin/anniversaries').then((d) => {
+    $('an-list').innerHTML = d.upcoming.map((a) => `<div class="item"><b>$${esc(a.username)}</b> <span class="pill">${a.years} year${a.years === 1 ? '' : 's'}</span><br>
+      <span class="muted">Joined ${esc(a.joinedOn)} · ${a.inDays === 0 ? '<span class="ok">today</span>' : `${esc(new Date(a.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))} (in ${a.inDays} day${a.inDays === 1 ? '' : 's'})`}</span></div>`).join('')
+      || '<span class="muted">No anniversaries in the next 30 days.</span>';
+  }).catch((e) => { $('an-list').innerHTML = `<span class="err">${esc(e.message)}</span>`; });
   let current = null;
   const name = () => $('user').value.trim().replace(/^\$/, '');
   function show(u) {

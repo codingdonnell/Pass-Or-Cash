@@ -28,6 +28,7 @@ const push = require('./push');
 const access = require('./access');
 const explore = require('./explore'); // wave 2
 const schedule = require('./schedule');
+const anniversary = require('./anniversary');
 const twofa = require('./twofa'); // wave 3
 const moderation = require('./moderation'); // wave 3
 const paymentsPause = require('./payments-pause'); // admin switch: card payments paused (no Stripe Checkout)
@@ -308,7 +309,7 @@ app.get('/api/profile/:username', needDb, wrap(async (req, res) => {
   const fs = me && !isMe ? await social.followState(me.id, p.id) : { follow: 'none', followsMe: false };
   res.json({
     username: p.username, bio: p.bio, avatar: p.avatar, avatarUrl: db.avatarUrl(p.username, p.has_photo, p.avatar_ver), accent: p.accent, banner: p.banner, headline: p.headline,
-    joined: p.created_at, online: isOnline(p.id), isMe,
+    joined: p.created_at, anniversary: anniversary.info(p.created_at), online: isOnline(p.id), isMe,
     privateAccount: !!p.private_account, privateLocked: !seeAll && !blk.iBlocked, blocked: blk.iBlocked,
     follow: fs.follow, followsMe: fs.followsMe, ...(await social.counts(p.id)),
     followRequests: isMe ? await social.followRequests(p.id) : undefined,
@@ -1035,6 +1036,15 @@ if (db.enabled) {
     .catch((e) => console.error('membership jobs failed:', e.message));
   setTimeout(membershipJobs, 30 * 1000).unref();
   setInterval(membershipJobs, 60 * 60 * 1000).unref();
+}
+
+// ---------- Join anniversaries (anniversary.js): bell notice once a year, profile badge, admin list. No rewards. ----------
+anniversary.mount(app, { requireAdmin, needDb });
+if (db.enabled) {
+  const anniversaryJobs = () => anniversary.runJobs({ notifications }).then((r) => { if (r.celebrated) console.log(JSON.stringify({ event: 'anniversaries', ...r })); })
+    .catch((e) => console.error('anniversary job failed:', e.message));
+  setTimeout(anniversaryJobs, 40 * 1000).unref();
+  setInterval(anniversaryJobs, 60 * 60 * 1000).unref();
 }
 
 app.get('/healthz', (req, res) => res.json({ ok: true, online: activeCount(), waiting: queue.length, rooms: roomLive.size }));
