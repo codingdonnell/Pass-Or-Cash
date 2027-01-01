@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#140c26">
+<meta name="description" content="Tow Tycoon: run a 24/7 towing company. Take calls, hook up, haul, grow your fleet. A free Pass or Cash game with pretend money.">
+<title>Tow Tycoon · Pass or Cash</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/tow.css">
+</head>
+<body>
+<div id="app" class="app">
+  <canvas id="map" class="map" aria-label="City map. Drag to pan, pinch or scroll to zoom, tap a call pin to open it."></canvas>
+
+  <!-- HUD -->
+  <header class="hud glass" id="hud">
+    <a href="/" class="icon-btn" id="btn-home" aria-label="Back to Pass or Cash">‹</a>
+    <div class="h-cash"><span class="lbl">Cash</span><b id="hud-cash">$0</b><i id="hud-delta" class="delta" aria-hidden="true"></i></div>
+    <div class="h-clock" id="hud-clock"><span class="lbl"><span id="hud-day">Day 1</span> · <span id="hud-wx" title="Weather">☀️</span></span><b id="hud-time">7:00 AM</b></div>
+    <button class="h-lvl" id="hud-lvl" aria-label="Level and reputation">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" class="r-bg"/><circle cx="18" cy="18" r="15" class="r-fg" id="hud-xp"/></svg>
+      <b id="hud-level">1</b>
+      <span class="h-stars" id="hud-stars">★ 5.0</span>
+    </button>
+    <button class="icon-btn" id="btn-pause" aria-label="Pause and menu">❚❚</button>
+  </header>
+  <button class="goal glass" id="goal" aria-live="polite"><span class="g-ico">🎯</span><span id="goal-text">Goal</span></button>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <!-- Map controls -->
+  <div class="map-ctl">
+    <button class="icon-btn glass" id="btn-mute" aria-label="Mute sound" aria-pressed="false">🔊</button>
+    <button class="icon-btn glass" id="btn-follow" aria-label="Follow your truck" aria-pressed="true">🎯</button>
+    <button class="icon-btn glass" id="btn-zin" aria-label="Zoom in">＋</button>
+    <button class="icon-btn glass" id="btn-zout" aria-label="Zoom out">－</button>
+  </div>
+
+  <!-- Drive HUD (your truck) -->
+  <section class="drive hidden" id="drive" aria-label="Your truck">
+    <div class="d-top glass">
+      <div class="d-gps"><span class="d-arrow" id="d-arrow">⬆</span><div><b id="d-step">Head to the call</b><small id="d-eta">ETA –</small></div></div>
+      <div class="d-mode" role="group" aria-label="Driving mode">
+        <button id="d-auto" class="on" aria-pressed="true">Auto</button><button id="d-man" aria-pressed="false">Drive</button>
+      </div>
+    </div>
+    <div class="d-hook hidden" id="d-hook"><button class="big-btn" id="btn-hook">🪝 Start hookup</button></div>
+    <div class="d-pedals hidden" id="d-pedals">
+      <div class="d-turns"><button class="pad" id="d-left" aria-label="Turn left at the next intersection">◀</button><button class="pad" id="d-right" aria-label="Turn right at the next intersection">▶</button></div>
+      <div class="d-speedo glass"><b id="d-mph">0</b><small>mph</small></div>
+      <div class="d-gb"><button class="pad brake" id="d-brake" aria-label="Brake">BRAKE</button><button class="pad gas" id="d-gas" aria-label="Gas">GAS</button></div>
+    </div>
+  </section>
+
+  <!-- Bottom sheet -->
+  <nav class="sheet glass" id="sheet" data-open="0">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="dispatch" class="on" aria-selected="true">📟<span>Dispatch</span><i class="badge" id="badge-calls">0</i></button>
+      <button role="tab" data-tab="fleet" aria-selected="false">🚛<span>Fleet</span></button>
+      <button role="tab" data-tab="yard" aria-selected="false">🏗️<span>Yard</span></button>
+      <button role="tab" data-tab="contracts" aria-selected="false">🤝<span>Deals</span></button>
+    </div>
+    <div class="panel" id="panel" role="tabpanel"></div>
+  </nav>
+
+  <canvas id="fx" class="fx" aria-hidden="true"></canvas>
+  <div class="sr" id="sr" aria-live="polite"></div>
+
+  <!-- Start -->
+  <section class="overlay" id="ov-start" aria-label="Tow Tycoon">
+    <div class="start">
+      <div class="hero" aria-hidden="true"><canvas id="hero"></canvas></div>
+      <p class="kicker">Pass or Cash Arcade</p>
+      <h1 class="logo">TOW <span>TYCOON</span></h1>
+      <p class="tag">Hook it. Haul it. Build a 24/7 towing empire.</p>
+      <div class="start-save hidden" id="start-save"></div>
+      <div class="start-btns">
+        <button class="big-btn" id="btn-continue" hidden>Continue</button>
+        <button class="big-btn" id="btn-new">Start a company</button>
+        <button class="ghost-btn" id="btn-how">How to play</button>
+      </div>
+      <p class="fine">Just for fun: all money in Tow Tycoon is pretend play money. No real money, no tokens, nothing to buy. Your company saves on this device.</p>
+    </div>
+  </section>
+
+  <!-- How to play -->
+  <section class="overlay hidden" id="ov-how" aria-label="How to play">
+    <div class="card">
+      <p class="kicker">How to play</p>
+      <h2>Run the yard</h2>
+      <ul class="how">
+        <li><b>📟</b><span>Calls land on the <em>Dispatch</em> board with pay, distance and a timer. Send a truck before the call expires.</span></li>
+        <li><b>🚛</b><span>Your truck auto-routes, or tap <em>Drive</em> to take the wheel: gas, brake, pick turns. Red lights cost you a ticket.</span></li>
+        <li><b>🪝</b><span>On scene you do the work: line up the wheel-lift, tilt the bed, winch, strap and chain, clamp jumper cables in the right order.</span></li>
+        <li><b>🅿️</b><span>AWD and EVs go on a <em>flatbed</em> (or wheel dollies). Impounds sit in your lot and earn storage by the day.</span></li>
+        <li><b>⭐</b><span>Be on time and careful for 5-star ratings. Level up to unlock districts, contracts, bigger trucks and heavy wrecks.</span></li>
+        <li><b>💵</b><span>Fuel, wear, insurance and wages cost money. Hire drivers and they take calls for you.</span></li>
+      </ul>
+      <p class="fine">Keys: <kbd>↑</kbd> gas · <kbd>↓</kbd> brake · <kbd>←</kbd><kbd>→</kbd> next turn · <kbd>Space</kbd> work · <kbd>D</kbd> dispatch · <kbd>P</kbd> pause · <kbd>M</kbd> mute</p>
+      <button class="big-btn" id="how-ok">Got it</button>
+    </div>
+  </section>
+
+  <!-- Hookup mini-game -->
+  <section class="overlay hidden" id="ov-hook" aria-label="On-scene work">
+    <div class="card hook-card">
+      <header class="hk-head"><span class="hk-ico" id="hk-ico">🪝</span><div class="hk-hd"><p class="kicker" id="hk-kicker">On scene</p><h2 id="hk-title">Hook up</h2></div><span class="hk-step" id="hk-step">1/3</span></header>
+      <div class="hk-dots" id="hk-dots" aria-hidden="true"></div>
+      <div class="hk-stage"><canvas id="hk-canvas"></canvas><div class="hk-targets" id="hk-targets"></div><div class="hk-msg" id="hk-msg" aria-live="polite"></div></div>
+      <p class="hk-text" id="hk-text"></p>
+      <div class="hk-meter" id="hk-meter"><div class="zone"></div><div class="fill"></div><i class="mark"></i></div>
+      <div class="hk-prog hidden" id="hk-prog" aria-hidden="true"><i></i></div>
+      <div class="hk-actions"><button class="big-btn" id="hk-main">Set</button><button class="ghost-btn" id="hk-auto" title="Skip the mini-game: crew-standard work, fewer stars">Quick hookup</button></div>
+    </div>
+  </section>
+
+  <!-- Receipt -->
+  <section class="overlay hidden" id="ov-receipt" aria-label="Job complete">
+    <div class="card receipt">
+      <p class="kicker" id="rc-kicker">Job complete</p>
+      <h2 id="rc-title">Breakdown tow</h2>
+      <div class="rc-stars" id="rc-stars" aria-label="Customer rating"></div>
+      <p class="rc-quote" id="rc-quote"></p>
+      <ul class="rc-lines" id="rc-lines"></ul>
+      <div class="rc-total"><span>Paid</span><b id="rc-total">$0</b></div>
+      <p class="rc-xp" id="rc-xp">+0 XP</p>
+      <button class="big-btn" id="rc-ok">Back to dispatch</button>
+    </div>
+  </section>
+
+  <!-- Day report -->
+  <section class="overlay hidden" id="ov-day" aria-label="Day report">
+    <div class="card">
+      <p class="kicker" id="dy-kicker">End of day</p>
+      <h2 id="dy-title">Day 1 report</h2>
+      <ul class="rc-lines" id="dy-lines"></ul>
+      <div class="rc-total"><span>Net</span><b id="dy-net">$0</b></div>
+      <p class="dy-wx" id="dy-wx"></p>
+      <button class="big-btn" id="dy-ok">Start day 2</button>
+    </div>
+  </section>
+
+  <!-- Level up -->
+  <section class="overlay hidden" id="ov-level" aria-label="Level up">
+    <div class="card lvl-card">
+      <p class="kicker">Level up</p>
+      <div class="lvl-big" id="lv-num">2</div>
+      <h2 id="lv-title">New territory</h2>
+      <ul class="unlocks" id="lv-list"></ul>
+      <button class="big-btn" id="lv-ok">Let's roll</button>
+    </div>
+  </section>
+
+  <!-- Pause / menu -->
+  <section class="overlay hidden" id="ov-menu" aria-label="Paused">
+    <div class="card">
+      <p class="kicker">Paused</p>
+      <h2 id="mn-company">Your company</h2>
+      <div class="stats" id="mn-stats"></div>
+      <button class="big-btn" id="mn-resume">Resume</button>
+      <button class="ghost-btn" id="mn-how">How to play</button>
+      <button class="ghost-btn danger" id="mn-new">Start over</button>
+      <a class="ghost-btn" href="/">Back to Pass or Cash</a>
+      <p class="fine">Pretend play money only. No real money, no tokens, nothing to buy.</p>
+    </div>
+  </section>
+
+  <!-- Confirm -->
+  <section class="overlay hidden" id="ov-confirm" aria-label="Confirm">
+    <div class="card">
+      <h2 id="cf-title">Sure?</h2>
+      <p id="cf-text" class="cf-text"></p>
+      <button class="big-btn danger" id="cf-yes">Yes</button>
+      <button class="ghost-btn" id="cf-no">Cancel</button>
+    </div>
+  </section>
+</div>
+<script src="/tow-render.js"></script>
+<script src="/tow-hook.js"></script>
+<script src="/tow.js"></script>
+</body>
+</html>

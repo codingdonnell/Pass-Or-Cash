@@ -34,6 +34,10 @@
       id: 'pets', name: 'Pocket Pals', emoji: '🐾', path: '/pets', badge: 'New',
       tagline: 'Adopt, raise and pamper puppies, dragons and more',
     },
+    {
+      id: 'tow', name: 'Tow Tycoon', emoji: '🚛', path: '/tow', badge: 'New',
+      tagline: 'Run a 24/7 towing company: hook, haul, grow the fleet',
+    },
   ];
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = { GAMES }; return; } // node tests read the list
