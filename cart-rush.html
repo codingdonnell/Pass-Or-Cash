@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1a0e2e">
+<meta name="description" content="Cart Rush: grab groceries, gadgets and toys off the shelves and hit the target total before time runs out. A free Pass or Cash mini-game with pretend money.">
+<title>Cart Rush · Pass or Cash</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/cart-rush.css">
+</head>
+<body>
+<div id="app" class="app">
+  <div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <!-- HUD -->
+  <header class="hud">
+    <a href="/" class="icon-btn" id="btn-home" aria-label="Back to Pass or Cash">‹</a>
+    <div class="hud-mid">
+      <div class="pill lvl">LV <b id="hud-level">1</b></div>
+      <div class="pill score" aria-label="Score"><span aria-hidden="true">★</span> <b id="hud-score">0</b></div>
+      <div class="hearts" id="hud-hearts" aria-label="3 lives left"></div>
+    </div>
+    <button class="icon-btn" id="btn-mute" aria-label="Mute sound" aria-pressed="false">🔊</button>
+    <button class="icon-btn" id="btn-pause" aria-label="Pause">❚❚</button>
+  </header>
+
+  <!-- Target / timer / total -->
+  <section class="board" aria-label="Round status">
+    <div class="b-col">
+      <span class="lbl">Target</span>
+      <span class="money gold" id="target">$0.00</span>
+      <span class="sub" id="range">play money</span>
+    </div>
+    <div class="timer" id="timer-wrap" role="timer" aria-label="Time left">
+      <svg viewBox="0 0 60 60" aria-hidden="true"><circle class="t-bg" cx="30" cy="30" r="25"/><circle class="t-fg" id="timer-ring" cx="30" cy="30" r="25"/></svg>
+      <span id="timer">45</span>
+    </div>
+    <div class="b-col right">
+      <span class="lbl">In cart</span>
+      <span class="money" id="total">$0.00</span>
+      <span class="sub" id="left">$0.00 to go</span>
+    </div>
+    <div class="meter" aria-hidden="true"><div class="m-zone" id="m-zone"></div><div class="m-fill" id="m-fill"></div><div class="m-mark"></div></div>
+  </section>
+
+  <!-- Shelves -->
+  <main class="field" id="field" aria-label="Store shelves. Tap an item to add it to your cart.">
+    <div class="shelf" data-shelf="0"><span class="shelf-name">Fresh &amp; Snacks</span><div class="belt dir-r"></div></div>
+    <div class="shelf" data-shelf="1"><span class="shelf-name">Home &amp; Toys</span><div class="belt dir-l"></div></div>
+    <div class="shelf" data-shelf="2"><span class="shelf-name">Gadgets</span><div class="belt dir-r"></div></div>
+    <div id="items" class="items"></div>
+  </main>
+
+  <div class="chips" id="chips" aria-live="polite"></div>
+
+  <!-- Cart -->
+  <footer class="dock">
+    <div class="cart-box" id="cart-box">
+      <div class="cart-icon" id="cart-icon" aria-hidden="true">
+        <svg viewBox="0 0 64 56"><defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#57d8ff"/><stop offset="1" stop-color="#ff6fb5"/></linearGradient></defs>
+          <path d="M3 6h9l7 30h32l7-22H15" fill="none" stroke="url(#cg)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M20 16h33M22 26h27" stroke="url(#cg)" stroke-width="2.5" stroke-linecap="round" opacity=".55"/>
+          <circle cx="23" cy="47" r="5" fill="#ffcf64"/><circle cx="47" cy="47" r="5" fill="#ffcf64"/></svg>
+        <span class="cart-count" id="cart-count">0</span>
+      </div>
+      <div class="cart-row" id="cart-row" aria-label="Your cart. Tap an item to put it back."><span class="cart-empty">Tap items ↑</span></div>
+    </div>
+    <button class="checkout" id="btn-checkout" disabled>Checkout <span aria-hidden="true">✓</span></button>
+  </footer>
+
+  <canvas id="fx" class="fx" aria-hidden="true"></canvas>
+  <div class="pop-text" id="pop-text" aria-hidden="true"></div>
+  <div class="sr" id="sr" aria-live="polite"></div>
+
+  <!-- Start screen -->
+  <section class="overlay" id="ov-start" aria-label="Cart Rush start">
+    <div class="start">
+      <div class="floaters" aria-hidden="true"><span>🍓</span><span>🎧</span><span>🧸</span><span>🍩</span><span>🥑</span><span>🚀</span></div>
+      <p class="kicker">Pass or Cash Arcade</p>
+      <h1 class="logo">CART<br><span>RUSH</span></h1>
+      <div class="hero-cart" aria-hidden="true">🛒</div>
+      <ul class="how">
+        <li><b>🎯</b><span>Hit the <em>target total</em> before the clock runs out.</span></li>
+        <li><b>👆</b><span>Tap items to toss them in. Tap your cart to put one back.</span></li>
+        <li><b>💥</b><span>Exact = <em>PERFECT</em>. Go over and you <em>BUST</em>.</span></li>
+        <li><b>🎟️</b><span>Grab <em>-20%</em> coupons, <em>2×</em> deals and ✨golden✨ items.</span></li>
+      </ul>
+      <div class="bests"><div><span>Best score</span><b id="best-score">0</b></div><div><span>Best level</span><b id="best-level">–</b></div><div><span>Stars</span><b id="best-stars">0★</b></div></div>
+      <button class="big-btn" id="btn-play">Play</button>
+      <p class="fine">Just for fun: all prices are pretend play money. No real money, no tokens, nothing to buy.</p>
+    </div>
+  </section>
+
+  <!-- Pause -->
+  <section class="overlay hidden" id="ov-pause" aria-label="Paused">
+    <div class="card">
+      <h2>Paused</h2>
+      <p class="muted">The shelves will wait for you.</p>
+      <button class="big-btn" id="btn-resume">Resume</button>
+      <div class="row"><button class="ghost-btn" id="btn-restart">Restart</button><button class="ghost-btn" id="btn-mute2">Sound: on</button></div>
+      <a class="ghost-btn link" href="/">Quit to Pass or Cash</a>
+    </div>
+  </section>
+
+  <!-- Round result -->
+  <section class="overlay hidden" id="ov-result" aria-label="Round result">
+    <div class="card result">
+      <div class="res-badge" id="res-badge">🛒</div>
+      <h2 id="res-title">Nice haul!</h2>
+      <div class="stars" id="res-stars"><i>★</i><i>★</i><i>★</i></div>
+      <p class="res-line" id="res-line"></p>
+      <ul class="breakdown" id="res-break"></ul>
+      <button class="big-btn" id="btn-next">Next level</button>
+      <a class="ghost-btn link" href="/">Quit</a>
+    </div>
+  </section>
+
+  <!-- Game over -->
+  <section class="overlay hidden" id="ov-over" aria-label="Game over">
+    <div class="card result">
+      <div class="res-badge">🧾</div>
+      <h2>Game over</h2>
+      <p class="new-best hidden" id="go-best">New best!</p>
+      <div class="go-score"><span>Final score</span><b id="go-score">0</b></div>
+      <p class="muted" id="go-line"></p>
+      <button class="big-btn" id="btn-again">Play again</button>
+      <a class="ghost-btn link" href="/">Back to Pass or Cash</a>
+    </div>
+  </section>
+</div>
+<script src="/cart-rush.js"></script>
+</body>
+</html>

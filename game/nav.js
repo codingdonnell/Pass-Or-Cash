@@ -1,4 +1,4 @@
-// Isekai mini-MMO, on every page (loaded by pop.js): adds "🎮 Isekai" to the header nav (the phone menu copies the
+// Isekai mini-MMO, on every page (loaded by pop.js): adds "🎮 Isekai" (and "🛒 Cart Rush") to the header nav (the phone menu copies the
 // header nav, so it shows there too) and, on player pages (/u/name), an Isekai rank badge next to the name.
 (() => {
   if (window.__isekaiNav) return;
@@ -11,6 +11,14 @@
     if (location.pathname.startsWith('/game')) a.classList.add('text-white');
     const after = nav.querySelector('a[href="/live"]') || nav.querySelector('a[href="/reels"]');
     if (after) after.insertAdjacentElement('afterend', a); else nav.appendChild(a);
+    // 🛒 Cart Rush (/cart-rush): the arcade mini-game. Header icon from 1280px up, with its name from 1536px (the md/lg
+    // header is full); the phone menu copies every header link each time it opens, so phones always see it.
+    if (!nav.querySelector('a[href="/cart-rush"]')) {
+      const c = document.createElement('a');
+      c.href = '/cart-rush'; c.className = 'hover:text-white transition hidden xl:inline cartrush-nav'; c.title = 'Cart Rush'; c.setAttribute('aria-label', 'Cart Rush');
+      c.innerHTML = '🛒<span class="hidden 2xl:inline"> Cart Rush</span>'; // icon only until 1536px, like 🔍 Explore
+      a.insertAdjacentElement('afterend', c);
+    }
   }
   async function badge() {
     const m = /^\/u\/([^/?#]+)/.exec(location.pathname);

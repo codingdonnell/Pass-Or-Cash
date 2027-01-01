@@ -169,7 +169,7 @@ window.POC = window.POC || {};
     st.textContent = `@media (max-width: 767.98px) { #account-area { display: none !important; } }
       @media (min-width: 768px) { #menu-btn, #mobile-menu { display: none !important; } }
       #mobile-menu[hidden] { display: none !important; }
-      #mobile-menu { animation: pocMenuIn .16s ease-out; background: linear-gradient(145deg, #3e254e, #22183a) !important; }
+      #mobile-menu { animation: pocMenuIn .16s ease-out; background: linear-gradient(145deg, #3e254e, #22183a) !important; padding-bottom: calc(var(--pop-tab-h, 0px) + 12px) !important; } /* last items scroll clear of the phone tab bar */
       @keyframes pocMenuIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }`;
     document.head.appendChild(st);
     const btn = document.createElement('button');
