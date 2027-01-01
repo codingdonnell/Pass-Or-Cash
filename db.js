@@ -985,6 +985,23 @@ async function init() {
       note TEXT
     );
   `);
+  // Pass or Cash Pets (pets-server.js): one save per player (the whole roster as JSON, decayed from timestamps on read)
+  // and the per-pet, per-need alert cooldowns. In-game coins only; nothing here is money or tokens.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS pet_saves (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      data TEXT NOT NULL DEFAULT '{}',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_visit_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS pet_alerts (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      pet_id TEXT NOT NULL,
+      need TEXT NOT NULL,
+      last_at TIMESTAMPTZ NOT NULL,
+      PRIMARY KEY (user_id, pet_id, need)
+    );
+  `);
   // Group rooms: nobody is in a room right after a restart, so start every open room's 10-minute empty clock.
   await pool.query("UPDATE rooms SET empty_since = now() WHERE status = 'open' AND empty_since IS NULL");
   // Find friends: username prefix search (lower(username) LIKE 'ab%') uses this index whatever the database collation.

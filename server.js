@@ -57,10 +57,10 @@ app.use(paymentsPause.guard());
 // 7-day account lock (2nd strike): only the allow-list in strikes.js works; everything else under /api answers 423.
 app.use(strikes.guard((req) => viewer(req)));
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
-for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'child-safety', 'reset', 'feed', 'challenges', 'cart-rush', 'farm']) {
+for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'child-safety', 'reset', 'feed', 'challenges', 'cart-rush', 'farm', 'pets']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js', '/stories-ui.js', '/wave2-ui.js', '/explore-ui.js', '/duet-ui.js', '/compliance-ui.js', '/cart-rush.js', '/cart-rush.css', '/cart-rush-guess.js', '/cart-rush-racer.js', '/games.js', '/farm.js', '/farm.css']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js', '/stories-ui.js', '/wave2-ui.js', '/explore-ui.js', '/duet-ui.js', '/compliance-ui.js', '/cart-rush.js', '/cart-rush.css', '/cart-rush-guess.js', '/cart-rush-racer.js', '/games.js', '/farm.js', '/farm.css', '/pets.js', '/pets.css', '/pets-sim.js', '/pets-art.js', '/pets-play.js']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));
@@ -1045,6 +1045,16 @@ if (db.enabled) {
     .catch((e) => console.error('anniversary job failed:', e.message));
   setTimeout(anniversaryJobs, 40 * 1000).unref();
   setInterval(anniversaryJobs, 60 * 60 * 1000).unref();
+}
+
+// ---------- Pass or Cash Pets (pets-server.js): server save for signed-in players + pet care alerts (bell + push). ----------
+const petsServer = require('./pets-server');
+petsServer.mount(app, { requireUser, needDb, limited });
+if (db.enabled) {
+  const petJobs = () => petsServer.runAlerts({ notifications }).then((r) => { if (r.sent) console.log(JSON.stringify({ event: 'pet-alerts', ...r })); })
+    .catch((e) => console.error('pet alerts failed:', e.message));
+  setTimeout(petJobs, 50 * 1000).unref();
+  setInterval(petJobs, 15 * 60 * 1000).unref();
 }
 
 app.get('/healthz', (req, res) => res.json({ ok: true, online: activeCount(), waiting: queue.length, rooms: roomLive.size }));

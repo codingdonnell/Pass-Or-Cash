@@ -30,6 +30,10 @@
       id: 'farm', name: 'Glow Acres', emoji: '🌾', path: '/farm', badge: 'New',
       tagline: 'Grow crops, raise animals and build a glowing farm',
     },
+    {
+      id: 'pets', name: 'Pocket Pals', emoji: '🐾', path: '/pets', badge: 'New',
+      tagline: 'Adopt, raise and pamper puppies, dragons and more',
+    },
   ];
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = { GAMES }; return; } // node tests read the list

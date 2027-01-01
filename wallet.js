@@ -284,6 +284,10 @@ window.POC = window.POC || {};
     el.textContent = text; el.className = 'text-sm ' + (ok ? 'text-emerald-400' : 'text-rose-400');
   }
 
+  // /?login=1&next=/pets (e.g. from a game's "sign in" prompt): open the log-in form, then go back after logging in.
+  const authQ = new URLSearchParams(location.search);
+  const authNext = /^\/[a-z0-9-]+(\?[\w=&-]*)?$/i.test(authQ.get('next') || '') ? authQ.get('next') : null;
+  if (authQ.get('login') === '1') setTimeout(() => { if (!POC.me) POC.openAuth('login'); }, 400);
   $('login-btn').addEventListener('click', () => POC.openAuth('login'));
   $('signup-btn').addEventListener('click', () => POC.openAuth('signup'));
   $('wallet-btn').addEventListener('click', async () => { await POC.refresh(); hide('wallet-msg'); show('wallet-modal'); POC.Challenges?.render($('w-challenges'), { compact: true }); });
@@ -302,6 +306,7 @@ window.POC = window.POC || {};
       if (wasSignup) { localStorage.setItem('poc_age_ok', '1'); try { localStorage.removeItem(REF_KEY); } catch {} if ($('auth-ref')) $('auth-ref').value = ''; }
       hide('auth-modal'); $('auth-pass').value = ''; if ($('auth-email')) $('auth-email').value = '';
       await POC.refresh();
+      if (authNext && POC.me && !(wasSignup && (!email || POC.needsMembership?.()))) { location.href = authNext; return; }
       if (wasSignup) POC.pop?.celebrate(`🎉 Welcome, $${POC.me?.username || ''}!`);
       if (wasSignup && !email) POC.offerRecovery?.(password); // no email: offer one-time recovery codes
       else if (wasSignup && POC.needsMembership?.()) POC.showJoin?.(); // pick Join free or Join for $10

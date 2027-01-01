@@ -51,7 +51,8 @@ async function exportData(userId) {
     subscribers: await q(`SELECT u.username AS fan, f.price, f.status, f.period_end, f.started_at FROM fan_subs f JOIN users u ON u.id = f.fan_id WHERE f.creator_id = $1`, [userId]),
     notifications: await q('SELECT type, text, link, created_at, read_at FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT 300', [userId]),
     shopOrders: await q('SELECT id, status, created_at, (buyer_id = $1) AS as_buyer, (seller_id = $1) AS as_seller FROM shop_orders WHERE buyer_id = $1 OR seller_id = $1 ORDER BY id', [userId]),
-    verificationRequests: await q('SELECT status, links, reason, created_at, decided_at FROM verification_requests WHERE user_id = $1', [userId])
+    verificationRequests: await q('SELECT status, links, reason, created_at, decided_at FROM verification_requests WHERE user_id = $1', [userId]),
+    pets: (await q('SELECT data, updated_at, last_visit_at FROM pet_saves WHERE user_id = $1', [userId])).map((x) => { let save = null; try { save = JSON.parse(x.data); } catch {} return { save, updated_at: x.updated_at, last_visit_at: x.last_visit_at }; })
   };
 }
 
@@ -103,7 +104,7 @@ async function deleteAccount(userId, { password, code, confirm } = {}) {
       'DELETE FROM close_friends WHERE owner_id = $1 OR friend_id = $1', 'DELETE FROM saves WHERE user_id = $1', 'DELETE FROM reposts WHERE user_id = $1',
       'DELETE FROM push_subs WHERE user_id = $1', 'DELETE FROM sessions WHERE user_id = $1', 'DELETE FROM notifications WHERE user_id = $1',
       'DELETE FROM twofa_backup_codes WHERE user_id = $1', 'DELETE FROM recovery_codes WHERE user_id = $1', 'DELETE FROM login_challenges WHERE user_id = $1',
-      'DELETE FROM comment_likes WHERE user_id = $1', "UPDATE shop_listings SET status = 'removed' WHERE seller_id = $1 AND status = 'active'"]) {
+      'DELETE FROM comment_likes WHERE user_id = $1', 'DELETE FROM pet_saves WHERE user_id = $1', 'DELETE FROM pet_alerts WHERE user_id = $1', "UPDATE shop_listings SET status = 'removed' WHERE seller_id = $1 AND status = 'active'"]) {
     try { await pool().query(sql, [userId]); } catch (e) { console.error('account delete step skipped:', sql.split(' ').slice(0, 4).join(' '), e.message.split('\n')[0]); }
   }
   try { require('./verify').bust(); } catch {}

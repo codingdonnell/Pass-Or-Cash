@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1a0e2e">
+<meta name="description" content="Pocket Pals: adopt a puppy, kitten, baby dragon, unicorn, slime and more. Feed, play, bathe, train and watch them grow. A free Pass or Cash game with pretend coins.">
+<title>Pocket Pals · Pass or Cash Pets</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/pets.css">
+</head>
+<body>
+<div id="app" class="app">
+  <div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <!-- ===== Main: the pet's room ===== -->
+  <section class="screen" id="scr-home" aria-label="Your pet">
+    <header class="hud">
+      <a href="/" class="icon-btn" id="btn-home" aria-label="Back to Pass or Cash">‹</a>
+      <div class="roster" id="roster" role="tablist" aria-label="Your pets"></div>
+      <div class="pill coins" id="hud-coins" aria-label="Coins"><span aria-hidden="true">🪙</span> <b id="coins">0</b></div>
+      <button class="icon-btn" id="btn-mute" aria-label="Mute sound" aria-pressed="false">🔊</button>
+      <button class="icon-btn" id="btn-menu" aria-label="Menu">☰</button>
+    </header>
+
+    <div class="signin hidden" id="signin" role="note">
+      <span class="si-ico" aria-hidden="true">🔔</span>
+      <p><b>Get a ping when <span class="si-name">your pet</span> needs you.</b> Log in to save your pets to your account and get alerts.</p>
+      <a class="si-btn" id="signin-btn" href="/?login=1&amp;next=/pets">Log in</a>
+      <button class="si-x" id="signin-x" aria-label="Dismiss">✕</button>
+    </div>
+
+    <main class="room wall-dusk floor-wood" id="room" aria-label="Pet room">
+      <div class="r-wall" aria-hidden="true"><div class="r-window"><i></i><i></i><span class="r-moon"></span></div><div class="r-glow"></div></div>
+      <div class="r-floor" aria-hidden="true"></div>
+      <div class="r-decor" id="decor" aria-hidden="true"></div>
+      <div class="bath hidden" id="bath" aria-hidden="true"><div class="tub"></div></div>
+      <div class="poops" id="poops" aria-label="Messes on the floor"></div>
+      <button class="pet-wrap" id="pet-wrap" aria-label="Pet your pet"><div class="pet" id="pet"></div><div class="dirt" id="dirt" aria-hidden="true"></div></button>
+      <div class="zzz hidden" id="zzz" aria-hidden="true"><span>z</span><span>z</span><span>Z</span></div>
+      <div class="bubble hidden" id="speech" aria-live="polite"></div>
+      <div class="lights" id="lights" aria-hidden="true"></div>
+      <canvas class="fx" id="fx" aria-hidden="true"></canvas>
+      <div class="scrub-ui hidden" id="scrub-ui"><div class="scrub-bar"><i id="scrub-fill"></i></div><span id="scrub-hint">Scrub the dirt spots!</span><button class="chip-btn" id="scrub-done">Done</button></div>
+      <div class="sleep-ui hidden" id="sleep-ui"><button class="chip-btn" id="btn-wake">☀️ Lights on</button></div>
+    </main>
+
+    <section class="card info" id="info" aria-label="Pet info">
+      <div class="i-top">
+        <div class="i-name"><h1 id="pet-name">Pet</h1><button class="rename" id="btn-rename" aria-label="Rename">✎</button></div>
+        <div class="i-tags"><span class="tag mood" id="pet-mood">Happy</span><span class="tag streak" id="streak" title="Daily care streak">🔥 0</span></div>
+      </div>
+      <div class="growth" aria-label="Growth"><span class="tag stage" id="pet-stage">Baby</span><div class="g-track"><i id="growth-fill"></i></div><span id="growth-lbl">Growing</span></div>
+      <div class="stats" id="stats">
+        <div class="stat" data-stat="hunger"><span class="s-ico" aria-hidden="true">🍖</span><span class="s-lbl">Food</span><div class="s-bar"><i></i></div><b>0</b></div>
+        <div class="stat" data-stat="happy"><span class="s-ico" aria-hidden="true">💖</span><span class="s-lbl">Joy</span><div class="s-bar"><i></i></div><b>0</b></div>
+        <div class="stat" data-stat="energy"><span class="s-ico" aria-hidden="true">⚡</span><span class="s-lbl">Energy</span><div class="s-bar"><i></i></div><b>0</b></div>
+        <div class="stat" data-stat="hygiene"><span class="s-ico" aria-hidden="true">🫧</span><span class="s-lbl">Clean</span><div class="s-bar"><i></i></div><b>0</b></div>
+        <div class="stat" data-stat="health"><span class="s-ico" aria-hidden="true">🩺</span><span class="s-lbl">Health</span><div class="s-bar"><i></i></div><b>0</b></div>
+      </div>
+    </section>
+
+    <nav class="dock" id="dock" aria-label="Care actions">
+      <button class="act" data-act="feed"><span aria-hidden="true">🍖</span><em>Feed</em></button>
+      <button class="act" data-act="play"><span aria-hidden="true">🎾</span><em>Play</em></button>
+      <button class="act" data-act="clean"><span aria-hidden="true">🛁</span><em>Clean</em></button>
+      <button class="act" data-act="sleep"><span aria-hidden="true">🌙</span><em>Sleep</em></button>
+      <button class="act" data-act="train"><span aria-hidden="true">🎓</span><em>Train</em></button>
+      <button class="act" data-act="vet"><span aria-hidden="true">🩺</span><em>Vet</em></button>
+      <button class="act" data-act="cuddle"><span aria-hidden="true">🤗</span><em>Cuddle</em></button>
+    </nav>
+  </section>
+
+  <!-- ===== Adopt ===== -->
+  <section class="screen hidden" id="scr-adopt" aria-label="Adopt a pet">
+    <header class="hud">
+      <button class="icon-btn" id="adopt-back" aria-label="Back">‹</button>
+      <div class="hud-title"><p class="kicker">Pass or Cash Pets</p><h1 class="logo">POCKET <span>PALS</span></h1></div>
+      <button class="icon-btn mute-sync" aria-label="Mute sound" aria-pressed="false">🔊</button>
+    </header>
+    <p class="lead" id="adopt-lead">Choose a friend to raise from baby to adult.</p>
+    <div class="tabs" role="tablist" id="adopt-tabs">
+      <button role="tab" class="tab on" data-f="all" aria-selected="true">All</button>
+      <button role="tab" class="tab" data-f="animal" aria-selected="false">Animals</button>
+      <button role="tab" class="tab" data-f="fantasy" aria-selected="false">Fantasy ✨</button>
+      <button role="tab" class="tab" data-f="sanctuary" aria-selected="false">Sanctuary</button>
+    </div>
+    <div class="adopt-grid" id="adopt-grid"></div>
+    <p class="fine">Just for fun: coins are pretend play coins. No real money, no tokens, nothing to buy.</p>
+  </section>
+
+  <!-- Adopt: detail sheet -->
+  <section class="overlay hidden" id="ov-adopt" aria-label="Adopt">
+    <div class="card sheet-card adopt-card">
+      <div class="ad-stage" id="ad-preview"></div>
+      <h2 id="ad-title">Puppy</h2>
+      <p class="muted" id="ad-tag"></p>
+      <div class="ad-evo" id="ad-evo" aria-label="How it grows"></div>
+      <div class="swatches" id="ad-swatches" role="radiogroup" aria-label="Color"></div>
+      <label class="field-lbl" for="ad-name">Name</label>
+      <div class="name-row"><input id="ad-name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Name your pet"><button class="icon-btn" id="ad-dice" aria-label="Random name">🎲</button></div>
+      <button class="big-btn" id="ad-go">Adopt</button>
+      <button class="ghost-btn link" id="ad-cancel">Back</button>
+    </div>
+  </section>
+
+  <!-- Bottom sheet (feed / play / train / vet / shop / achievements / menu) -->
+  <section class="overlay sheet hidden" id="ov-sheet" aria-modal="true" role="dialog" aria-labelledby="sheet-title">
+    <div class="sheet-card card">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 id="sheet-title">Sheet</h2><button class="icon-btn sm" id="sheet-x" aria-label="Close">✕</button></div>
+      <div class="sheet-body" id="sheet-body"></div>
+    </div>
+  </section>
+
+  <!-- Mini-games and training -->
+  <section class="overlay game hidden" id="ov-game" aria-label="Mini-game">
+    <div class="game-card">
+      <header class="g-hud"><button class="icon-btn" id="game-quit" aria-label="Quit">‹</button><div class="pill" id="game-title">Game</div><div class="pill score"><span aria-hidden="true">★</span> <b id="game-score">0</b></div><div class="pill time" id="game-time">20</div></header>
+      <div class="arena" id="arena"></div>
+      <div class="g-result hidden" id="game-result">
+        <div class="res-badge" id="gr-badge">🎉</div><h2 id="gr-title">Nice!</h2><p class="muted" id="gr-line"></p>
+        <div class="rewards" id="gr-rewards"></div>
+        <button class="big-btn" id="gr-again">Play again</button><button class="ghost-btn link" id="gr-done">Back to room</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Evolution -->
+  <section class="overlay evolve hidden" id="ov-evolve" aria-label="Your pet grew up">
+    <div class="evo-card">
+      <div class="evo-rays" aria-hidden="true"></div>
+      <div class="evo-pet" id="evo-pet"></div>
+      <p class="kicker" id="evo-kicker">Evolution!</p>
+      <h2 id="evo-title">Mochi grew up!</h2>
+      <p class="muted" id="evo-line"></p>
+      <button class="big-btn" id="evo-ok">Yay!</button>
+    </div>
+  </section>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="sr" id="sr" aria-live="polite"></div>
+</div>
+<script src="/pets-sim.js"></script>
+<script src="/pets-art.js"></script>
+<script src="/pets.js"></script>
+<script src="/pets-play.js"></script>
+</body>
+</html>
