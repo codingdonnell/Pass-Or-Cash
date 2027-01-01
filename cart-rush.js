@@ -553,6 +553,9 @@
   }
   setMuted(muted); renderHearts(); measure(); showStart();
   requestAnimationFrame(frame);
+  // Deep links from the 🎮 Games menu: /cart-rush?mode=classic|guess|racer opens that mode's how-to-play card (Play is one tap).
+  const deep = { classic: 'classic', guess: 'guess', racer: 'racer' }[String(qs.get('mode') || '').toLowerCase()];
+  if (deep) setTimeout(() => document.querySelector(`.how-btn[data-how="${deep}"]`)?.click(), 0); // after the mode files register
 
   // Read-only peek for automated tests and debugging (no way to change score from here).
   window.CartRush = Object.freeze({

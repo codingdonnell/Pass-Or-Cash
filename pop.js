@@ -260,7 +260,8 @@ window.POC = window.POC || {};
     add('poc-stories-js', '/stories-ui.js'); add('poc-wave2-js', '/wave2-ui.js');
     add('poc-wave3-js', '/wave3-ui.js'); // wave 3: verified ✓, upload nudity check, fan subscriptions, menu links
     if (location.pathname.startsWith('/reels')) add('poc-duet-js', '/duet-ui.js');
-    add('poc-game-nav-js', '/game/nav.js'); // 🎮 Isekai nav entry + rank badge on player pages
+    add('poc-games-js', '/games.js'); // 🎮 Games ▾ header dropdown + phone menu section, from the one games registry
+    add('poc-game-nav-js', '/game/nav.js'); // Isekai rank badge on player pages
   }
   social();
   function ready() { tabbar(); entrance(); urlMilestones(); pwa(); }

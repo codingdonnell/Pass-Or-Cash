@@ -206,10 +206,14 @@ window.POC = window.POC || {};
     const panel = $('mobile-menu'), nav = document.querySelector('header nav');
     if (!panel || !nav) return;
     const me = POC.me;
-    const links = [...nav.querySelectorAll('a')].map((a) => {
+    const gmAt = nav.querySelector('.gm-wrap'); // the 🎮 Games section sits where the header's Games button is
+    const links = [...nav.querySelectorAll('a')].filter((a) => !a.closest('.gm-wrap')).map((a) => {
       const cur = a.classList.contains('text-white'); // the page you're on
       return `<a href="${esc(a.getAttribute('href'))}" class="${item}${cur ? ' text-white font-semibold' : ' text-slate-300'}"${cur ? ' aria-current="page"' : ''}>${esc(a.textContent)}</a>`;
-    }).join('');
+    });
+    const games = POC.gamesMenuSection ? POC.gamesMenuSection(item) : ''; // 🎮 Games section from the registry in /games.js
+    const navA = [...nav.querySelectorAll('a')].filter((a) => !a.closest('.gm-wrap'));
+    const gmIdx = gmAt ? navA.filter((a) => a.compareDocumentPosition(gmAt) & Node.DOCUMENT_POSITION_FOLLOWING).length : navA.length;
     const extra = POC.mobileMenuExtra ? POC.mobileMenuExtra(me) : '';
     const acct = me
       ? `<button type="button" data-mm="wallet" class="${item} bg-emerald-700/40 font-semibold">Wallet · ${esc(fmt(me.tokens))} tokens</button>
@@ -220,7 +224,7 @@ window.POC = window.POC || {};
          <button type="button" data-mm="logout" class="${item} text-slate-400">Log out</button>`
       : (POC.accounts ? `<button type="button" data-mm="login" class="${item}">Log in</button>
          <button type="button" data-mm="signup" class="${item} bg-indigo-600 hover:bg-indigo-500 text-white font-semibold justify-center mt-1">Sign up / Join</button>` : '');
-    panel.innerHTML = `<div class="max-w-7xl mx-auto"><div class="grid">${links}</div>${acct ? `<div class="grid border-t border-dark-700 mt-2 pt-2">${acct}</div>` : ''}</div>`;
+    panel.innerHTML = `<div class="max-w-7xl mx-auto"><div class="grid">${links.slice(0, gmIdx).join('')}${games}${links.slice(gmIdx).join('')}</div>${acct ? `<div class="grid border-t border-dark-700 mt-2 pt-2">${acct}</div>` : ''}</div>`;
     const act = { wallet: () => $('wallet-btn')?.click(), settings: () => POC.openSettings?.(), logout: () => $('logout-btn')?.click(),
       login: () => POC.openAuth('login'), signup: () => POC.openAuth('signup') };
     panel.querySelectorAll('[data-mm]').forEach((b) => b.addEventListener('click', () => act[b.dataset.mm]?.()));
