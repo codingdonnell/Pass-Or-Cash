@@ -32,6 +32,17 @@ window.POC = window.POC || {};
     el.innerHTML = html; el.classList.remove('hidden');
     el.classList.toggle('text-amber-200', tone === 'warn');
   }
+  // Big stage: on phones the stream fills the screen (ls-live-on) with glass controls and chat over the video.
+  const setStage = (on) => {
+    const was = document.body.classList.contains('ls-live-on');
+    document.body.classList.toggle('ls-live-on', !!on);
+    if (!on) sheet(false);
+    if (was !== !!on) POC.pop?.immersive?.(!!on);
+  };
+  function sheet(open) {
+    document.body.classList.toggle('ls-sheet-open', !!open);
+    $('ls-more')?.setAttribute('aria-expanded', String(!!open));
+  }
   const overlay = (text) => { const o = $('ls-overlay'); o.textContent = text || ''; o.classList.toggle('hidden', !text); };
   const waitIce = (p, ms = 10000) => new Promise((res) => {
     if (['connected', 'completed'].includes(p.iceConnectionState)) return res(true);
@@ -59,7 +70,7 @@ window.POC = window.POC || {};
       const v = $('ls-video'); v.srcObject = local; v.muted = true; v.play().catch(() => {});
       $('ls-cam-help')?.classList.add('hidden');
       POC.Cam?.mirror(v, local.getVideoTracks()[0]);
-      POC.Cam?.canSwitch().then((ok) => $('ls-flip').classList.toggle('hidden', !ok));
+      POC.Cam?.showFlip($('ls-flip'), local);
       teardown();
       pc = newPc();
       pc.addTransceiver('video'); // a first media line so the session can be created (as in Metered's quick start)
@@ -146,6 +157,14 @@ window.POC = window.POC || {};
   }
   $('ls-sound').addEventListener('click', () => { const v = $('ls-video'); v.muted = false; v.play().catch(() => {}); $('ls-sound').classList.add('hidden'); });
 
+  $('ls-more').addEventListener('click', () => sheet(!document.body.classList.contains('ls-sheet-open')));
+  document.querySelectorAll('[data-sheet-close]').forEach((b) => b.addEventListener('click', () => sheet(false)));
+  $('ls-video').addEventListener('click', () => sheet(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') sheet(false); });
+  // A landscape stream is letterboxed for phone viewers instead of cropped to its middle.
+  const shape = () => { const v = $('ls-video'); if (v.videoWidth) $('ls-stage').classList.toggle('ls-landscape', v.videoWidth > v.videoHeight); };
+  $('ls-video').addEventListener('loadedmetadata', shape); $('ls-video').addEventListener('resize', shape);
+
   // ---------- Rendering ----------
   function tipPop(e) {
     const el = document.createElement('div');
@@ -186,6 +205,10 @@ window.POC = window.POC || {};
     $('ls-host-name').textContent = '$' + st.host.username;
     $('ls-cat').textContent = st.category ? '· ' + st.category : '';
     const isLive = st.status === 'live';
+    document.body.classList.toggle('ls-is-host', !!st.isHost); document.body.classList.toggle('ls-is-viewer', !st.isHost);
+    $('ls-more').setAttribute('aria-controls', st.isHost ? 'ls-host-panel' : 'ls-viewer-panel');
+    const stage = st.status !== 'ended' && !st.loginRequired && !kicked;
+    setStage(stage); $('ls-ctl').classList.toggle('hidden', !stage);
     $('ls-badge').classList.toggle('hidden', !isLive);
     $('ls-viewers').textContent = isLive && st.viewers != null ? `👁 ${st.viewers}` : '';
     $('ls-time').classList.toggle('hidden', !isLive);
@@ -286,17 +309,13 @@ window.POC = window.POC || {};
   // connected and nothing is renegotiated with the SFU. The 480p / 24 fps cap is re-applied to the new camera.
   $('ls-flip').addEventListener('click', async () => {
     const b = $('ls-flip');
-    if (!local || b.disabled) return;
-    b.disabled = true;
-    try {
-      const { track } = await POC.Cam.switchCamera({ stream: local, senders: videoSender ? [videoSender] : [],
-        base: { width: { ideal: VIDEO_W, max: VIDEO_W }, height: { ideal: VIDEO_H, max: VIDEO_H }, frameRate: { ideal: VIDEO_FPS, max: VIDEO_FPS } } });
-      try { await track.applyConstraints({ width: { max: VIDEO_W }, height: { max: VIDEO_H }, frameRate: { max: VIDEO_FPS } }); } catch {}
-      const v = $('ls-video'); v.srcObject = null; v.srcObject = local; v.play().catch(() => {});
-      POC.Cam.mirror(v, track);
-      POC.LiveReplay?.setSource(track);
-    } catch (e) { msg(esc(POC.Cam.explain(e)), 'warn'); setTimeout(() => msg(''), 5000); }
-    finally { b.disabled = false; }
+    if (!local || !POC.Cam || b.disabled) return;
+    await POC.Cam.flip({ button: b, stream: local, senders: () => (videoSender ? [videoSender] : []), video: $('ls-video'),
+      base: { width: { ideal: VIDEO_W, max: VIDEO_W }, height: { ideal: VIDEO_H, max: VIDEO_H }, frameRate: { ideal: VIDEO_FPS, max: VIDEO_FPS } },
+      onTrack: async (track) => {
+        try { await track.applyConstraints({ width: { max: VIDEO_W }, height: { max: VIDEO_H }, frameRate: { max: VIDEO_FPS } }); } catch {}
+        POC.LiveReplay?.setSource(track);
+      } });
   });
   POC.liveHost = { state: () => ({ sender: videoSender && videoSender.track && videoSender.track.id, local: local && local.getVideoTracks().map((t) => t.id), pc: pc && pc.connectionState }) };
   // Heartbeats: the host every 10 s (2 minutes without one ends the stream), viewers every 15 s (counts them as watching).

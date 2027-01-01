@@ -180,7 +180,8 @@ window.POC = window.POC || {};
     let isHost = false, last = '', hostBtn = null;
     function addHostButton() {
       const panel = document.getElementById('ls-host-panel'); if (!panel || hostBtn) return;
-      hostBtn = document.createElement('button'); hostBtn.type = 'button'; hostBtn.className = 'px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm font-semibold'; hostBtn.textContent = '📊 Poll';
+      hostBtn = document.createElement('button'); hostBtn.type = 'button'; hostBtn.id = 'ls-poll';
+      hostBtn.className = document.getElementById('ls-ctl') ? 'ls-pill ls-host-only' : 'px-3 py-1.5 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm font-semibold'; hostBtn.textContent = '📊 Poll';
       hostBtn.setAttribute('aria-label', 'Start a poll in chat');
       (document.getElementById('ls-end') || panel.firstElementChild).insertAdjacentElement('beforebegin', hostBtn);
       hostBtn.addEventListener('click', openCreate);

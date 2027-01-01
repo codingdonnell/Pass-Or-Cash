@@ -305,7 +305,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     mic.title = mic.ariaLabel = micOn ? 'Mute microphone' : 'Unmute microphone';
     cam.classList.toggle('off', !camOn); cam.textContent = camOn ? '📷' : '🚫'; cam.disabled = !hasCam;
     cam.title = cam.ariaLabel = camOn ? 'Turn camera off' : 'Turn camera on';
-    if (hasCam && POC.Cam) POC.Cam.canSwitch().then((ok) => $('btn-flip').classList.toggle('hidden', !ok)); else $('btn-flip').classList.add('hidden');
+    if (hasCam && POC.Cam) POC.Cam.showFlip($('btn-flip'), localStream); else $('btn-flip').classList.add('hidden');
     const me = $('tile-me');
     if (me) drawBadges(me, { mic: micOn, cam: camOn, host: isHost });
   }
@@ -322,16 +322,10 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
   // Switch camera (front/back on phones, next camera on computers): swapped into every peer with replaceTrack.
   $('btn-flip').addEventListener('click', async () => {
     const b = $('btn-flip');
-    if (!localStream?.getVideoTracks().length || b.disabled) return;
-    b.disabled = true;
-    try {
-      const senders = [...peers.values()].flatMap((p) => p.pc.getSenders());
-      const { track } = await POC.Cam.switchCamera({ stream: localStream, senders, base: lastBig === false ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20 } } : VIDEO });
-      const v = $('tile-me')?.querySelector('video');
-      if (v) { v.srcObject = null; v.srcObject = localStream; POC.Cam.mirror(v, track); }
-      applyQuality();
-    } catch (e) { toast(POC.Cam.explain(e), false); }
-    finally { b.disabled = false; }
+    if (!localStream?.getVideoTracks().length || !POC.Cam || b.disabled) return;
+    await POC.Cam.flip({ button: b, stream: localStream, senders: () => [...peers.values()].flatMap((p) => p.pc.getSenders()),
+      base: lastBig === false ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20 } } : VIDEO,
+      video: $('tile-me')?.querySelector('video'), notify: (t) => toast(t, false), onTrack: () => applyQuality() });
   });
   POC.roomCall = { state: () => ({ peers: [...peers.values()].map((p) => ({ state: p.pc.connectionState, senders: p.pc.getSenders().map((s) => s.track && s.track.id) })), local: localStream && localStream.getVideoTracks().map((t) => t.id) }) };
   $('btn-leave').addEventListener('click', () => { send({ type: 'room-leave' }); finish('You left the room.'); });

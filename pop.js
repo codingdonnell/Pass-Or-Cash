@@ -257,6 +257,10 @@ window.POC = window.POC || {};
     // Wave 2: stories ring / viewer / camera (stories-ui.js), search button, polls, scheduled lives (wave2-ui.js),
     // duets and stitches on /reels (duet-ui.js).
     const add = (id, src) => { const x = document.createElement('script'); x.id = id; x.src = src; x.defer = true; document.head.appendChild(x); };
+    // Shared camera helpers (flip, errors, recorder mixer) for the story camera and duets: only some pages load cam.js
+    // themselves, and without it the story / remix Flip button never showed.
+    const camJs = () => { if (!(window.POC && POC.Cam) && !document.querySelector('script[src="/cam.js"]')) add('poc-cam-js', '/cam.js'); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', camJs); else camJs();
     add('poc-stories-js', '/stories-ui.js'); add('poc-wave2-js', '/wave2-ui.js');
     add('poc-wave3-js', '/wave3-ui.js'); // wave 3: verified ✓, upload nudity check, fan subscriptions, menu links
     if (location.pathname.startsWith('/reels')) add('poc-duet-js', '/duet-ui.js');

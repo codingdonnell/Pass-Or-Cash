@@ -101,7 +101,7 @@ window.POC = window.POC || {};
         cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } }, audio: { echoCancellation: true } });
         camV.srcObject = cam; await camV.play().catch(() => {});
         POC.Cam?.mirror(camV, cam.getVideoTracks()[0]);
-        POC.Cam?.canSwitch().then((ok) => $('[data-flip]').classList.toggle('hidden', !ok));
+        POC.Cam?.showFlip($('[data-flip]'), cam);
       } catch (e) { $('[data-camerr]').textContent = POC.Cam ? POC.Cam.explain(e) : 'Camera and microphone access is needed to remix.'; }
       try {
         actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -114,10 +114,11 @@ window.POC = window.POC || {};
     }
     $('[data-sr]').addEventListener('input', (e) => { stitchStart = +e.target.value; $('[data-ss]').textContent = stitchStart.toFixed(1) + ' s'; if (orig) { orig.currentTime = stitchStart; } });
     $('[data-slr]').addEventListener('input', (e) => { stitchLen = +e.target.value; $('[data-sl]').textContent = stitchLen; });
-    $('[data-flip]').addEventListener('click', async (e) => {
-      if (!cam || !POC.Cam) return; e.currentTarget.disabled = true;
-      try { const { track } = await POC.Cam.switchCamera({ stream: cam, base: { width: { ideal: 720 }, height: { ideal: 1280 } } }); camV.srcObject = null; camV.srcObject = cam; camV.play().catch(() => {}); POC.Cam.mirror(camV, track); }
-      catch (x) { toast(POC.Cam.explain(x)); } finally { e.currentTarget.disabled = false; }
+    // (e.currentTarget is null after an await, so the button is held in a const: re-enabling it used to throw and leave it dead)
+    $('[data-flip]').addEventListener('click', async () => {
+      const btn = $('[data-flip]');
+      if (!cam || !POC.Cam || btn.disabled) return;
+      await POC.Cam.flip({ button: btn, stream: cam, video: camV, base: { width: { ideal: 720 }, height: { ideal: 1280 } }, notify: toast });
     });
     const fmtT = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
     function stopRec() { if (rec && rec.state === 'recording') rec.stop(); }

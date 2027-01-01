@@ -289,7 +289,7 @@ window.POC = window.POC || {};
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: 9 / 16 } }, audio: true });
         cam.srcObject = stream; cam.play().catch(() => {});
         POC.Cam?.mirror(cam, stream.getVideoTracks()[0]);
-        POC.Cam?.canSwitch().then((ok) => $('[data-flip]').classList.toggle('hidden', !ok));
+        POC.Cam?.showFlip($('[data-flip]'), stream);
       } catch (e) {
         const h = $('[data-camhelp]');
         if (POC.Cam) POC.Cam.help(h, e, () => startCam()); else { h.textContent = 'Camera unavailable. Upload a photo or video instead.'; h.classList.remove('hidden'); }
@@ -299,10 +299,12 @@ window.POC = window.POC || {};
       mode = b.dataset.mode; sh.body.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
       $('[data-shutter]').setAttribute('aria-label', mode === 'photo' ? 'Take a photo' : 'Record a video');
     }));
-    $('[data-flip]').addEventListener('click', async (e) => {
-      if (!stream || !POC.Cam) return; e.currentTarget.disabled = true;
-      try { const { track } = await POC.Cam.switchCamera({ stream, base: { width: { ideal: 720 }, height: { ideal: 1280 } } }); cam.srcObject = null; cam.srcObject = stream; POC.Cam.mirror(cam, track); mix?.setSource(track); }
-      catch (x) { toast(POC.Cam.explain(x)); } finally { e.currentTarget.disabled = false; }
+    // (e.currentTarget is null after an await, so the button is held in a const: re-enabling it used to throw and leave it dead)
+    $('[data-flip]').addEventListener('click', async () => {
+      const btn = $('[data-flip]');
+      if (!stream || !POC.Cam || btn.disabled) return;
+      await POC.Cam.flip({ button: btn, stream, video: cam, base: { width: { ideal: 720 }, height: { ideal: 1280 } }, notify: toast,
+        onTrack: (track) => mix?.setSource(track) });
     });
     const showPreview = (url) => {
       stage.querySelectorAll('[data-prev]').forEach((x) => x.remove());

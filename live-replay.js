@@ -43,6 +43,7 @@ POC.LiveReplay = (() => {
       tog.classList.toggle('hidden', finished || !supported() || full);
       tog.textContent = rec ? (on ? '⏸ Pause replay recording' : '⏺ Resume replay recording') : (wanted ? '⏺ Recording for replay: on' : '⏺ Recording for replay: off');
       tog.setAttribute('aria-pressed', String(rec ? on : wanted));
+      tog.title = tog.textContent.replace(/^\S+\s/, '');
     }
   }
 

@@ -615,7 +615,7 @@ function POC_setAvatar(el, p) {
       $('c-reel-hint').classList.add('hidden');
       $('c-reel-rec').disabled = false;
       POC.Cam?.mirror(pv, reelStream.getVideoTracks()[0]);
-      if (POC.Cam) POC.Cam.canSwitch().then((ok) => $('c-reel-flip').classList.toggle('hidden', !ok)); else $('c-reel-flip').classList.remove('hidden');
+      if (POC.Cam) POC.Cam.showFlip($('c-reel-flip'), reelStream); else $('c-reel-flip').classList.remove('hidden');
     } catch (e) { msg(POC.Cam ? POC.Cam.explain(e) + (e.name === 'NotAllowedError' ? ' Allow the camera for this site and try again.' : '') : 'Camera and microphone access is needed to record a reel.', false); }
   }
   $('c-reel-cam').addEventListener('click', startReelCam);
@@ -624,13 +624,8 @@ function POC_setAvatar(el, p) {
     const b = $('c-reel-flip');
     if (!reelStream || b.disabled) return;
     if (!POC.Cam) { reelFacing = reelFacing === 'user' ? 'environment' : 'user'; startReelCam(); return; }
-    b.disabled = true;
-    try {
-      const { track, facing } = await POC.Cam.switchCamera({ stream: reelStream, base: { width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: 9 / 16 } } });
-      if (facing) reelFacing = facing;
-      const pv = $('c-reel-preview'); pv.srcObject = null; pv.srcObject = reelStream; POC.Cam.mirror(pv, track);
-      reelMix?.setSource(track);
-    } catch (e) { msg(POC.Cam.explain(e), false); } finally { b.disabled = false; }
+    await POC.Cam.flip({ button: b, stream: reelStream, video: $('c-reel-preview'), base: { width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: 9 / 16 } },
+      onTrack: (track, r) => { if (r.facing) reelFacing = r.facing; reelMix?.setSource(track); } });
   });
   function useReel(blob, ms) {
     reel = blob; reelMs = ms;
@@ -724,18 +719,14 @@ function POC_setAvatar(el, p) {
       const pv = $('c-preview'); pv.src = ''; pv.srcObject = camStream; pv.muted = true; pv.controls = false;
       $('c-rec').disabled = false;
       POC.Cam?.mirror(pv, camStream.getVideoTracks()[0]);
-      POC.Cam?.canSwitch().then((ok) => $('c-flip')?.classList.toggle('hidden', !ok));
+      POC.Cam?.showFlip($('c-flip'), camStream);
     } catch (e) { msg(POC.Cam ? POC.Cam.explain(e) + (e.name === 'NotAllowedError' ? ' Allow the camera for this site and try again.' : '') : 'Camera and microphone access is needed to record.', false); }
   });
   $('c-flip')?.addEventListener('click', async () => {
     const b = $('c-flip');
     if (!camStream || b.disabled || !POC.Cam) return;
-    b.disabled = true;
-    try {
-      const { track } = await POC.Cam.switchCamera({ stream: camStream, base: { width: { ideal: 720 }, height: { ideal: 960 } } });
-      const pv = $('c-preview'); pv.srcObject = null; pv.srcObject = camStream; POC.Cam.mirror(pv, track);
-      clipMix?.setSource(track);
-    } catch (e) { msg(POC.Cam.explain(e), false); } finally { b.disabled = false; }
+    await POC.Cam.flip({ button: b, stream: camStream, video: $('c-preview'), base: { width: { ideal: 720 }, height: { ideal: 960 } },
+      onTrack: (track) => clipMix?.setSource(track) });
   });
   function pickType() {
     const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];

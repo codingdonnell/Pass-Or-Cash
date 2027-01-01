@@ -100,7 +100,7 @@ POC.Filters = (() => {
 
   function frame() {
     if (!video || video.readyState < 2) return;
-    if (canvas.width !== video.videoWidth && video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+    if (video.videoWidth && (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight)) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
     const now = performance.now();
     ctx.filter = COLOR[current] || 'none';
     // mirror nothing: the other person sees you as a camera does

@@ -168,7 +168,7 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
       return;
     }
     micOn = true; camOn = true; setCtl();
-    POC.Cam?.canSwitch().then((ok) => flipBtn.classList.toggle('hidden', !ok));
+    POC.Cam?.showFlip(flipBtn, rawStream);
     POC.Cam?.mirror(localVideo, rawStream.getVideoTracks()[0]);
     POC.pop?.immersive(true);
     localVideo.srcObject = localStream;
@@ -223,18 +223,14 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
     setCtl();
   });
   flipBtn.addEventListener('click', async () => {
-    if (!rawStream || flipBtn.disabled) return;
-    flipBtn.disabled = true; flipBtn.classList.remove('spin'); void flipBtn.offsetWidth; flipBtn.classList.add('spin');
-    try {
-      const filtered = localStream !== rawStream;
-      // Unfiltered: the camera track itself is being sent, so swap it in the peer connection (replaceTrack, no renegotiation).
-      // Filtered: the canvas track is sent; only the canvas's source changes.
-      const { track } = await POC.Cam.switchCamera({ stream: rawStream, senders: !filtered && pc ? pc.getSenders() : [], base: VIDEO });
-      if (filtered) { await POC.Filters.setSource(rawStream); localStream.getVideoTracks().forEach((t) => { t.enabled = camOn; }); }
-      else { localVideo.srcObject = null; localVideo.srcObject = localStream; }
-      POC.Cam.mirror(localVideo, track);
-    } catch (e) { toast(POC.Cam.explain(e)); }
-    finally { flipBtn.disabled = false; }
+    if (!rawStream || !POC.Cam || flipBtn.disabled) return;
+    flipBtn.classList.remove('spin'); void flipBtn.offsetWidth; flipBtn.classList.add('spin');
+    const filtered = localStream !== rawStream;
+    // Unfiltered: the camera track itself is being sent, so swap it in the peer connection (replaceTrack, no renegotiation).
+    // Filtered: the canvas track is sent; only the canvas's source changes. The preview shows localStream either way.
+    await POC.Cam.flip({ button: flipBtn, stream: rawStream, senders: () => (!filtered && pc ? pc.getSenders() : []), base: VIDEO,
+      video: localVideo, previewStream: localStream, notify: toast,
+      onTrack: async () => { if (filtered && POC.Filters) { await POC.Filters.setSource(rawStream); localStream?.getVideoTracks().forEach((t) => { t.enabled = camOn; }); } } });
   });
   POC.match = { state: () => ({ pc, rawStream, localStream, senders: pc ? pc.getSenders().map((s) => s.track && s.track.id) : [] }) };
 
