@@ -57,10 +57,10 @@ app.use(paymentsPause.guard());
 // 7-day account lock (2nd strike): only the allow-list in strikes.js works; everything else under /api answers 423.
 app.use(strikes.guard((req) => viewer(req)));
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'pass.html')));
-for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'child-safety', 'reset', 'feed', 'challenges', 'cart-rush']) {
+for (const page of ['terms', 'privacy', 'refunds', 'guidelines', 'child-safety', 'reset', 'feed', 'challenges', 'cart-rush', 'farm']) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(__dirname, `${page}.html`)));
 }
-const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js', '/stories-ui.js', '/wave2-ui.js', '/explore-ui.js', '/duet-ui.js', '/compliance-ui.js', '/cart-rush.js', '/cart-rush.css', '/cart-rush-guess.js', '/cart-rush-racer.js', '/games.js']);
+const PUBLIC_FILES = new Set(['/app.css', '/messages-ui.js', '/webrtc.js', '/wallet.js', '/filters.js', '/profile.js', '/stripe-checkout.js', '/account.js', '/posts-ui.js', '/feed.js', '/challenges-ui.js', '/rooms-ui.js', '/find-friends.js', '/live-ui.js', '/live-stream.js', '/room-call.js', '/notify.js', '/ai-logo.png', '/ai-logo.webp', '/explainer.mp4', '/explainer-poster.jpg', '/sponsor-ui.js', '/reels-ui.js', '/pop.css', '/pop.js', '/cam.js', '/live-replay.js', '/social-ui.js', '/stories-ui.js', '/wave2-ui.js', '/explore-ui.js', '/duet-ui.js', '/compliance-ui.js', '/cart-rush.js', '/cart-rush.css', '/cart-rush-guess.js', '/cart-rush-racer.js', '/games.js', '/farm.js', '/farm.css']);
 app.get('/viewing-room', (req, res) => res.sendFile(path.join(__dirname, 'feed.html'))); // "Viewing Room" = the public feed (/feed)
 app.get('/rooms', (req, res) => res.sendFile(path.join(__dirname, 'rooms.html')));
 app.get('/rooms/:id(\\d+)', (req, res) => res.sendFile(path.join(__dirname, 'room.html')));

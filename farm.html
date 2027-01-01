@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#140a26">
+<meta name="description" content="Glow Acres: a free Pass or Cash farming game. Till, plant, water and harvest, raise animals, bake and brew, fill orders and grow your farm. In-game coins only.">
+<title>Glow Acres · Pass or Cash Farm</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/farm.css">
+</head>
+<body class="booting">
+<canvas id="world" aria-label="Your farm. Tap a plot to till, plant, water or harvest. Tap animals and buildings to use them."></canvas>
+<div class="vignette" aria-hidden="true"></div>
+
+<!-- HUD -->
+<header class="hud" id="hud">
+  <a href="/" class="icon-btn" id="btn-home" aria-label="Back to Pass or Cash">‹</a>
+  <button class="lvl" id="btn-level" aria-label="Level 1. Open farm level">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="xpg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#57d8ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff6fb5"/></linearGradient></defs>
+      <circle cx="24" cy="24" r="20" class="r-bg"/><circle cx="24" cy="24" r="20" class="r-fg" id="xp-ring"/></svg>
+    <b id="hud-level">1</b>
+  </button>
+  <div class="hud-money">
+    <div class="pill coins" id="hud-coins-pill"><span class="coin" aria-hidden="true"></span><b id="hud-coins">0</b></div>
+    <div class="xpline" aria-hidden="true"><i id="xp-fill"></i></div>
+  </div>
+  <button class="pill clock" id="btn-clock" aria-label="Time and weather">
+    <span class="wx" id="hud-wx" aria-hidden="true">☀️</span>
+    <span class="clk"><b id="hud-time">06:00</b><small id="hud-day">Spring · Day 1</small></span>
+  </button>
+  <button class="icon-btn" id="btn-mute" aria-label="Mute sound" aria-pressed="false">🔊</button>
+  <button class="icon-btn" id="btn-menu" aria-label="Menu">⋯</button>
+</header>
+
+<div class="hint hidden" id="hint" role="status"><span id="hint-text"></span><button id="hint-x" aria-label="Hide tip">✕</button></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="tip hidden" id="tip" aria-hidden="true"></div>
+<div class="place-bar hidden" id="place-bar"><span id="place-text">Tap a field plot to place the sprinkler</span><button id="place-cancel">Cancel</button></div>
+
+<!-- Seed picker -->
+<div class="seedpick hidden" id="seedpick" role="listbox" aria-label="Choose a seed"></div>
+
+<!-- Dock -->
+<nav class="dock" id="dock" aria-label="Farm tools">
+  <div class="tools" role="toolbar" aria-label="Tools">
+    <button class="tool on" data-tool="auto" aria-pressed="true" title="Smart hand (1)"><span class="ti">👆</span><span class="tl">Smart</span></button>
+    <button class="tool" data-tool="hoe" aria-pressed="false" title="Hoe (2)"><span class="ti">⛏️</span><span class="tl">Till</span></button>
+    <button class="tool" data-tool="seed" aria-pressed="false" title="Plant (3)" id="tool-seed"><span class="ti" id="seed-ico">🌾</span><span class="tl">Plant</span><span class="tc" id="seed-count">6</span></button>
+    <button class="tool" data-tool="water" aria-pressed="false" title="Water (4)"><span class="ti">💧</span><span class="tl">Water</span></button>
+    <button class="tool" data-tool="harvest" aria-pressed="false" title="Harvest (5)"><span class="ti">🧺</span><span class="tl">Harvest</span></button>
+    <button class="tool" data-tool="move" aria-pressed="false" title="Move camera (6)"><span class="ti">✋</span><span class="tl">Move</span></button>
+    <button class="tool tractor hidden" id="btn-tractor" aria-pressed="false" title="Tractor: 3×3 area (T)"><span class="ti">🚜</span><span class="tl">3×3</span></button>
+  </div>
+  <div class="navrow">
+    <button class="nav-btn" data-open="market" id="nav-market"><span aria-hidden="true">🏪</span>Market</button>
+    <button class="nav-btn" data-open="storage" id="nav-storage"><span aria-hidden="true">📦</span>Barn</button>
+    <button class="nav-btn" data-open="orders" id="nav-orders"><span aria-hidden="true">📋</span>Orders<i class="badge hidden" id="orders-badge">0</i></button>
+    <button class="nav-btn" data-open="build" id="nav-build"><span aria-hidden="true">🔨</span>Build</button>
+  </div>
+</nav>
+
+<!-- Sheet (bottom sheet on phones, side drawer on desktop) -->
+<section class="sheet hidden" id="sheet" role="dialog" aria-modal="false" aria-labelledby="sheet-title">
+  <div class="sheet-card">
+    <div class="grab" aria-hidden="true"></div>
+    <header class="sheet-head"><span class="sheet-ico" id="sheet-ico" aria-hidden="true"></span><h2 id="sheet-title">Market</h2><button class="icon-btn" id="sheet-close" aria-label="Close">✕</button></header>
+    <div class="tabs" id="sheet-tabs" role="tablist"></div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+</section>
+
+<!-- Start -->
+<section class="overlay" id="ov-start" aria-label="Glow Acres">
+  <div class="card start">
+    <div class="floaters" aria-hidden="true"><span>🌾</span><span>🍓</span><span>🐔</span><span>🎃</span><span>🌻</span><span>🥕</span></div>
+    <p class="kicker">Pass or Cash Farm</p>
+    <h1 class="logo">Glow <span>Acres</span></h1>
+    <div class="hero" aria-hidden="true"><div class="sun"></div><div class="hill h1"></div><div class="hill h2"></div><div class="hero-barn">🏡</div><div class="hero-crops"><i>🌱</i><i>🌾</i><i>🌽</i><i>🍅</i><i>🥕</i></div></div>
+    <p class="lead" id="start-lead">Till, plant and water your fields, raise animals, bake and churn, fill orders and grow a glowing little farm. Your crops keep growing while you're away.</p>
+    <ul class="away hidden" id="away"></ul>
+    <div class="row"><button class="big-btn" id="btn-start">Start farming</button><button class="ghost-btn" id="btn-how">How to play</button></div>
+    <p class="fine">Just for fun: coins are pretend and earned only in the game. No real money, no tokens, nothing to buy.</p>
+  </div>
+</section>
+
+<!-- How to play -->
+<section class="overlay hidden" id="ov-how" aria-label="How to play">
+  <div class="card how">
+    <p class="kicker">How to play</p>
+    <h2>Grow, make, sell</h2>
+    <ol>
+      <li><b>👆 Smart hand</b> does the right thing: tap grass in your field to till, soil to plant, a dry crop to water, a sparkling crop to harvest. Drag to do a whole row.</li>
+      <li><b>💧 Crops only grow while the soil is wet.</b> Rain waters everything. Sprinklers and the greenhouse keep plots wet for you.</li>
+      <li><b>🐔 Animals</b> need feed (buy it or make it at the Feed Mill). Fed animals make eggs, milk, wool and truffles. Tap to collect.</li>
+      <li><b>🥐 Buildings</b> turn goods into pricier products. Tap a building to start a recipe.</li>
+      <li><b>🏪 Sell</b> at the Market (prices shift daily, 🔥 hot items pay 1.5×) or fill <b>📋 Orders</b> for bonus coins and XP.</li>
+      <li>Level up to unlock crops, animals, machines and buildings. Seasons change every 3 days; each crop has its seasons.</li>
+    </ol>
+    <p class="keys">Keys: <kbd>1</kbd>–<kbd>6</kbd> tools · <kbd>T</kbd> tractor · arrows/WASD pan · <kbd>+</kbd>/<kbd>-</kbd> zoom · <kbd>M</kbd> mute · <kbd>Esc</kbd> close</p>
+    <div class="row"><button class="big-btn" id="how-ok">Got it</button></div>
+  </div>
+</section>
+
+<!-- Level up -->
+<section class="overlay hidden" id="ov-level" aria-label="Level up">
+  <div class="card levelup">
+    <div class="lu-badge"><span id="lu-num">2</span></div>
+    <p class="kicker">Level up!</p>
+    <h2 id="lu-title">Level 2</h2>
+    <p class="lu-bonus" id="lu-bonus">+20 coins</p>
+    <div class="lu-unlocks" id="lu-unlocks"></div>
+    <div class="row"><button class="big-btn" id="lu-ok">Keep farming</button></div>
+  </div>
+</section>
+
+<!-- Confirm -->
+<section class="overlay hidden" id="ov-confirm" aria-label="Confirm">
+  <div class="card confirm"><h2 id="cf-title">Start over?</h2><p id="cf-text"></p><div class="row"><button class="ghost-btn" id="cf-no">Cancel</button><button class="big-btn danger" id="cf-yes">Yes</button></div></div>
+</section>
+
+<div class="sr" id="sr" aria-live="polite"></div>
+<script src="/farm.js"></script>
+</body>
+</html>

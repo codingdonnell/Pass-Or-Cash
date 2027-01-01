@@ -26,6 +26,10 @@
       id: 'isekai', name: 'Isekai', emoji: '⚔️', path: '/game', badge: 'Online',
       tagline: 'A tiny online world: level up, pick skills, craft',
     },
+    {
+      id: 'farm', name: 'Glow Acres', emoji: '🌾', path: '/farm', badge: 'New',
+      tagline: 'Grow crops, raise animals and build a glowing farm',
+    },
   ];
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = { GAMES }; return; } // node tests read the list
