@@ -594,11 +594,13 @@
   (function joystick() {
     const el = $('joy'), knob = el.querySelector('.joy-knob'); let id = null, cx = 0, cy = 0;
     const R2 = 50;
-    el.addEventListener('pointerdown', (e) => { id = e.pointerId; el.setPointerCapture(id); const r = el.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; mv(e); });
+    // one finger owns the stick (by pointerId): a second finger landing on it, or on any button, never steals or cancels it
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); if (id !== null) return; id = e.pointerId; try { el.setPointerCapture(id); } catch {} const r = el.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; mv(e); });
     const mv = (e) => { if (e.pointerId !== id) return; let dx = e.clientX - cx, dy = e.clientY - cy; const d = Math.hypot(dx, dy); if (d > R2) { dx *= R2 / d; dy *= R2 / d; } knob.style.transform = `translate(${dx}px, ${dy}px)`; const m = Math.hypot(dx, dy) / R2; joy = m < 0.18 ? { x: 0, y: 0 } : { x: dx / R2, y: dy / R2 }; };
     el.addEventListener('pointermove', mv);
     const up = (e) => { if (e.pointerId !== id) return; id = null; joy = { x: 0, y: 0 }; knob.style.transform = ''; };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
+    window.addEventListener('blur', () => { id = null; joy = { x: 0, y: 0 }; knob.style.transform = ''; });
   })();
   // skills buttons
   document.querySelectorAll('.sk[data-slot]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 120); cast(+b.dataset.slot); }));
@@ -1145,6 +1147,6 @@
   }
 
   // expose a little for tests
-  window.__isekai = { dayPhase: undefined, get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; }, playerMenu, npcMenu, emit, toast };
+  window.__isekai = { dayPhase: undefined, get me() { return me; }, get joy() { return joy; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; }, playerMenu, npcMenu, emit, toast };
   boot();
 })();

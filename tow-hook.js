@@ -68,7 +68,7 @@
       meter: $('hk-meter'), zone: document.querySelector('#hk-meter .zone'), fill: document.querySelector('#hk-meter .fill'), mark: document.querySelector('#hk-meter .mark'), prog: $('hk-prog'), progFill: document.querySelector('#hk-prog i'),
       main: $('hk-main'), auto: $('hk-auto'), msg: $('hk-msg'), dots: $('hk-dots') });
     H.ctx = el.canvas.getContext('2d');
-    const down = (e) => { if (e) e.preventDefault(); press(true); };
+    const down = (e) => { if (e) { e.preventDefault(); try { el.main.setPointerCapture(e.pointerId); } catch {} } press(true); };
     const up = (e) => { if (e) e.preventDefault(); press(false); };
     el.main.addEventListener('pointerdown', down); el.main.addEventListener('pointerup', up); el.main.addEventListener('pointerleave', () => { if (H.holding) press(false); }); el.main.addEventListener('pointercancel', up);
     el.main.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) press(true); } });

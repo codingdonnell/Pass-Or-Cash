@@ -403,23 +403,26 @@
     R.lane = nl; tone(d < 0 ? 520 : 600, 0.07, 'triangle', 0.08, d < 0 ? -120 : 120); buzz(6);
     $('r-hint').classList.add('gone');
   }
-  let down = null;
-  wrap.addEventListener('pointerdown', (e) => { e.preventDefault(); down = { x: e.clientX, y: e.clientY, t: performance.now(), done: false }; });
+  // one swipe/tap per finger (by pointerId), so a second thumb never hijacks or cancels the first one's swipe
+  const downs = new Map();
+  wrap.addEventListener('pointerdown', (e) => { e.preventDefault(); try { wrap.setPointerCapture(e.pointerId); } catch {} downs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), done: false }); });
   wrap.addEventListener('pointermove', (e) => {
+    const down = downs.get(e.pointerId);
     if (!down || down.done) return;
     const dx = e.clientX - down.x;
     if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(e.clientY - down.y)) { steer(dx < 0 ? -1 : 1); down.done = true; }
   });
   wrap.addEventListener('pointerup', (e) => {
+    const down = downs.get(e.pointerId);
     if (!down) return;
     if (!down.done) {
       const dx = e.clientX - down.x;
       if (Math.abs(dx) > 28) steer(dx < 0 ? -1 : 1);
       else { const r = wrap.getBoundingClientRect(); steer(e.clientX < r.left + r.width / 2 ? -1 : 1); }
     }
-    down = null;
+    downs.delete(e.pointerId);
   });
-  wrap.addEventListener('pointercancel', () => { down = null; });
+  wrap.addEventListener('pointercancel', (e) => { downs.delete(e.pointerId); });
   function pause() { if (R.mode !== 'run') return; R.mode = 'paused'; $('p2-line').textContent = 'Your cart is parked.'; $('ov-pause2').classList.remove('hidden'); announce('Paused'); }
   function resume() { if (R.mode !== 'paused') return; R.mode = 'run'; $('ov-pause2').classList.add('hidden'); R.last = performance.now(); }
   $('r-pause').addEventListener('click', () => (R.mode === 'paused' ? resume() : pause()));

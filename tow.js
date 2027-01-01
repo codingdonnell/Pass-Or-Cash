@@ -999,7 +999,8 @@
   $('goal').addEventListener('click', () => { const t = el.goal.textContent; if (/Fleet/.test(t)) setTab('fleet'); else if (/Deals/.test(t)) setTab('contracts'); else if (/Yard/.test(t)) setTab('yard'); else setTab('dispatch'); });
   $('d-auto').addEventListener('click', () => { play('click'); setDriveMode('auto'); });
   $('d-man').addEventListener('click', () => { play('click'); setDriveMode('manual'); toast('🕹️', 'You have the wheel: gas, brake, and queue your turns. Watch the lights.', '', ''); });
-  const hold = (id, key) => { const b = $(id); const on = (e) => { e.preventDefault(); ctl[key] = true; b.classList.add('on'); }; const off = () => { ctl[key] = false; b.classList.remove('on'); };
+  // pads are captured per finger: a thumb drifting off the pad, or a second thumb on another pad, doesn't let go
+  const hold = (id, key) => { const b = $(id); const on = (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} ctl[key] = true; b.classList.add('on'); }; const off = () => { ctl[key] = false; b.classList.remove('on'); };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off); };
   hold('d-gas', 'gas'); hold('d-brake', 'brake');
   const queueTurn = (d) => { const tr = youTruck(); if (!tr) return; tr.turn = tr.turn === d ? null : d; syncTurnBtns(); play('click'); };

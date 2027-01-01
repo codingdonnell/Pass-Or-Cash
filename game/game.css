@@ -1,7 +1,7 @@
 /* Isekai — glassy anime UI over a WebGL (PixiJS) world */
 :root { --ink: #eaf1ff; --muted: #9fb0d6; --sys: #59d6ff; --sys2: #8c7bff; --gold: #ffd36b; --hp: #ff5a7a; --xp: #59d6ff; --glass: rgba(14, 20, 40, .58); --line: rgba(140, 200, 255, .28); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #070a14; color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; touch-action: none; user-select: none; -webkit-user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #070a14; color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 input { font: inherit; }
 .hidden { display: none !important; }
@@ -210,3 +210,6 @@ input { font: inherit; }
 .jail { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; padding: 14px 22px 12px; border-radius: 18px; background: rgba(20, 8, 14, .72); border: 1px solid rgba(255, 90, 122, .45); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 12px 40px rgba(255, 40, 80, .25); pointer-events: none; overflow: hidden; }
 .jail b { font-size: 18px; color: #ff9cb0; } .jail span { font: 900 28px ui-monospace, monospace; color: #fff; text-shadow: 0 0 14px #ff3b6b; } .jail small { color: var(--muted); font-size: 11px; max-width: 220px; text-align: center; }
 .jail .bars-v { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 22px, rgba(255, 255, 255, .06) 22px 26px); }
+
+/* multi-touch: two thumbs on the controls never zoom, scroll or select the page (see /game-touch.js) */
+#stage, #stage canvas, .joy, .joy *, .skills, .skills *, .sk { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
