@@ -113,6 +113,8 @@ export class Enemy {
     if (this.dead) return;
     const a = this.actor, g = this.g, pl = g.player.actor.pos, d = this.def;
     const dist = Math.hypot(pl.x - a.pos.x, pl.z - a.pos.z);
+    const near = dist < 95; a.model.visible = near; // distance culling: far actors cost no draw calls
+    if (!near && this.state === 'idle' && !this.isBoss()) { this.t -= dt; return; }
     if (this.deathT != null) { this.deathT -= dt; a.update(dt); if (this.deathT <= 0) { this.dead = true; this.remove(); } return; }
     if (this.stun > 0) { this.stun -= dt; a.update(dt); return; }
     if (this.yielded) { a.play('Sit_Floor_Idle'); a.update(dt); return; }

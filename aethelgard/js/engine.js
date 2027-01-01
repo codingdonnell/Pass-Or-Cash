@@ -73,6 +73,7 @@ export class Engine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.info.autoReset = false; // counted per frame across post passes (render() resets it)
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1400);
     this.clock = new THREE.Clock();
@@ -226,7 +227,7 @@ export class Engine {
     if (on) { this.scene.fog.color.set(fog); this.scene.fog.density = density; }
   }
   render() {
-    this.frames++;
+    this.frames++; this.renderer.info.reset();
     if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
   }
 }

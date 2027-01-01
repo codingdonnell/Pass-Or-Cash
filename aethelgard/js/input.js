@@ -12,7 +12,7 @@ export class Input {
   bindKeys() {
     const map = { Space: 'jump', KeyE: 'interact', Digit1: 'skill0', Digit2: 'skill1', Digit3: 'skill2', Tab: 'menu', KeyM: 'map', KeyJ: 'journal', KeyI: 'inventory', KeyV: 'camera', F5: 'camera', KeyQ: 'dodge', KeyH: 'mount', Escape: 'escape', KeyF: 'attack' };
     addEventListener('keydown', (e) => {
-      if (e.target && e.target.closest && e.target.closest('input, textarea')) return;
+      if (e.defaultPrevented || (e.target && e.target.closest && e.target.closest('input, textarea'))) return;
       this.keys.add(e.code); this.keyboard = true;
       if (map[e.code]) { if (e.code === 'Tab' || e.code === 'Space' || e.code === 'F5') e.preventDefault(); if (!e.repeat) this.push(map[e.code]); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.sprintKey = true;

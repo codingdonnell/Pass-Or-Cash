@@ -55,7 +55,7 @@ export class Terrain {
     this.engine = engine; this.assets = assets; this.colliders = colliders;
     this.h = new Float32Array(N * N);
     this.group = new THREE.Group(); engine.scene.add(this.group);
-    this.chunks = []; this.veg = []; this.onProgress = onProgress || (() => {});
+    this.chunks = []; this.veg = null; this.onProgress = onProgress || (() => {});
   }
   *build() { // generator: yields progress so the splash bar moves while the world is baked
     for (let j = 0; j < N; j++) { for (let i = 0; i < N; i++) this.h[j * N + i] = rawHeight(i * RES - HALF, j * RES - HALF); if (j % 64 === 0) yield ['Shaping the land', j / N]; }
@@ -171,10 +171,20 @@ export class Terrain {
       const dx = Math.max(Math.abs(camPos.x - c.center.x) - c.size / 2, 0), dz = Math.max(Math.abs(camPos.z - c.center.z) - c.size / 2, 0);
       const d = Math.hypot(dx, dz); const want = d > view ? -1 : d < 90 ? 0 : 1;
       if (want !== c.cur) { if (c.cur >= 0) c.lods[c.cur].visible = false; if (want >= 0) this.chunkMesh(c, want).visible = true; c.cur = want; }
-      for (const v of c.veg || []) v.visible = d < this.engine.q.view * 0.8 && !this.hidden;
     }
+    if (this.veg) this.updateVeg(camPos, dt);
     if (this.grass) this.updateGrass(focus, dt);
     if (this.water) { this.waterU.t.value += dt; this.waterU.sunDir.value.copy(this.engine.sunDir || this.waterU.sunDir.value); this.waterU.top.value.copy(this.engine.skyU.top.value); this.waterU.hor.value.copy(this.engine.skyU.hor.value); this.waterU.fogC.value.copy(this.engine.scene.fog.color); this.waterU.fogD.value = this.engine.scene.fog.density; this.waterU.night.value = this.engine.night || 0; this.water.position.x = Math.round(camPos.x / 64) * 64; this.water.position.z = Math.round(camPos.z / 64) * 64; }
+  }
+  updateVeg(cam, dt) {
+    this.vegT -= dt; if (this.vegT > 0) return; this.vegT = 0.25;
+    const q = this.engine.q, far = q.view * 0.75, lod = this.engine.qKey === 'high' ? 110 : this.engine.qKey === 'med' ? 70 : 45, smallFar = Math.min(far, 90);
+    const bm = this.veg;
+    for (const v of this.vegInst) {
+      const d = Math.hypot(v.x - cam.x, v.z - cam.z); const show = d < (v.small ? smallFar : far);
+      if (show !== v.vis) { bm.setVisibleAt(v.id, show); v.vis = show; }
+      if (show) { const g = d < lod ? v.hi : v.lo; if (g !== v.cur) { bm.setGeometryIdAt(v.id, g); v.cur = g; } }
+    }
   }
   setHidden(h) { this.hidden = h; this.group.visible = !h; if (this.water) this.water.visible = !h; if (this.grass) this.grass.visible = !h; }
   makeHeightTexture() {
@@ -256,17 +266,20 @@ export class Terrain {
       else if (roll < treeP + 0.065 && kinds.deco.length) add(kinds.deco[Math.floor(r() * kinds.deco.length)], x, z, 1.5 + r(), r() * 6.3);
       else if (roll < treeP + 0.075) add(kinds.rock[Math.floor(r() * kinds.rock.length)], x, z, 1 + r() * 2, r() * 6.3, 0.2);
     }
-    // build instanced meshes
-    const shadowCasting = new Set([...kinds.pine, ...kinds.broad, ...kinds.snow, ...kinds.willow]);
-    for (const ci of Object.keys(per)) {
-      const c = this.chunks[ci]; c.veg = [];
-      for (const [key, mats] of Object.entries(per[ci])) for (const part of A.parts(key)) {
-        const im = new THREE.InstancedMesh(part.geo, part.mat, mats.length);
-        mats.forEach((m, i) => im.setMatrixAt(i, m)); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
-        im.castShadow = shadowCasting.has(key) && this.engine.q.shadow > 0; im.receiveShadow = true; im.visible = false;
-        this.group.add(im); c.veg.push(im);
-      }
-    }
+    // One BatchedMesh for all vegetation: every species has a full model (near) and a cheap procedural stand-in (far),
+    // per-instance frustum culling, and distance culling/LOD swaps every few frames. Usually 1–2 draw calls in total.
+    const all = []; for (const ci of Object.keys(per)) for (const [key, mats] of Object.entries(per[ci])) for (const m of mats) all.push([key, m]);
+    const keys = [...new Set(all.map(([k]) => k))];
+    const geos = {}; let vCount = 0, iCount = 0;
+    for (const k of keys) { const hi = vegGeometry(A.parts(k)); if (!hi) continue; const lo = treeLike(k) ? vegImpostor(k, hi) : hi; geos[k] = { hi, lo }; for (const g of new Set([hi, lo])) { vCount += g.attributes.position.count; iCount += g.index ? g.index.count : g.attributes.position.count; } }
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+    const bm = new THREE.BatchedMesh(all.length + 8, vCount + 16, iCount + 16, mat);
+    bm.sortObjects = false; bm.perObjectFrustumCulled = true; bm.castShadow = this.engine.q.shadow > 0; bm.receiveShadow = true;
+    const gid = {}; for (const k of Object.keys(geos)) { gid[k] = { hi: bm.addGeometry(geos[k].hi) }; gid[k].lo = geos[k].lo === geos[k].hi ? gid[k].hi : bm.addGeometry(geos[k].lo); }
+    this.vegInst = [];
+    for (const [k, m] of all) { if (!gid[k]) continue; const id = bm.addInstance(gid[k].lo); bm.setMatrixAt(id, m); const p = new THREE.Vector3().setFromMatrixPosition(m); this.vegInst.push({ id, x: p.x, z: p.z, hi: gid[k].hi, lo: gid[k].lo, cur: gid[k].lo, vis: true, small: !treeLike(k) }); }
+    bm.computeBoundingSphere(); bm.frustumCulled = false;
+    this.veg = bm; this.group.add(bm); this.vegT = 0;
     this.treeCount = trees;
   }
   // ---------- grass: instanced blades re-laid around the player, swaying in the wind ----------
@@ -324,4 +337,35 @@ export class Terrain {
     }
     g.putImageData(img, 0, 0); return cv;
   }
+}
+
+// ---------- vegetation helpers ----------
+const treeLike = (k) => /Tree|Willow/.test(k);
+// merge a model's parts into one geometry with the material colours baked into vertex colours (position, normal, color)
+function vegGeometry(parts) {
+  if (!parts.length) return null;
+  const pos = [], nor = [], col = [], idx = []; let base = 0;
+  for (const { geo, mat } of parts) {
+    const c = (mat && mat.color ? mat.color : new THREE.Color(0x88aa66)).clone();
+    const p = geo.attributes.position, n = geo.attributes.normal;
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); if (n) nor.push(n.getX(i), n.getY(i), n.getZ(i)); else nor.push(0, 1, 0); col.push(c.r, c.g, c.b); }
+    if (geo.index) for (let i = 0; i < geo.index.count; i++) idx.push(geo.index.getX(i) + base); else for (let i = 0; i < p.count; i++) idx.push(i + base);
+    base += p.count;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
+}
+// far stand-in (~60 triangles): trunk + cone stack (conifers) or a lumpy crown (broadleaf), coloured like the real tree
+function vegImpostor(key, hi) {
+  const bb = hi.boundingBox, h = bb.max.y - bb.min.y, w = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
+  const cols = hi.attributes.color; let leaf = new THREE.Color(0.2, 0.45, 0.2), trunk = new THREE.Color(0.35, 0.25, 0.15);
+  // the greenest and the darkest-brown colours in the model
+  let bestG = -1, bestB = 1e9; for (let i = 0; i < cols.count; i += 7) { const r = cols.getX(i), g = cols.getY(i), b = cols.getZ(i); if (g - r > bestG) { bestG = g - r; leaf = new THREE.Color(r, g, b); } if (r > g && r + g + b < bestB) { bestB = r + g + b; trunk = new THREE.Color(r, g, b); } }
+  if (/Snow/.test(key)) leaf.lerp(new THREE.Color(0.9, 0.95, 1), 0.35);
+  const parts = [];
+  const t = new THREE.CylinderGeometry(w * 0.05, w * 0.07, h * 0.35, 5).translate(0, h * 0.175 + bb.min.y, 0); parts.push([t, trunk]);
+  if (/Pine/.test(key)) { parts.push([new THREE.ConeGeometry(w * 0.5, h * 0.55, 7).translate(0, bb.min.y + h * 0.45, 0), leaf]); parts.push([new THREE.ConeGeometry(w * 0.36, h * 0.45, 7).translate(0, bb.min.y + h * 0.75, 0), leaf]); }
+  else parts.push([new THREE.IcosahedronGeometry(w * 0.45, 0).scale(1, h * 0.55 / (w * 0.9), 1).translate(0, bb.min.y + h * 0.62, 0), leaf]);
+  return vegGeometry(parts.map(([geo, c]) => ({ geo: geo.index ? geo : geo, mat: { color: c } })));
 }

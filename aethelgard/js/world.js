@@ -3,6 +3,8 @@
 // interior. Also colliders (circles + rotated boxes in a spatial hash), walkable platforms and interactables.
 import * as THREE from 'three';
 import { WATER, riverX } from './terrain.js';
+import { mergeGeometries } from '../vendor/addons/utils/BufferGeometryUtils.js';
+import { dequantize } from './assets.js';
 
 const C = window.AethContent;
 const W = C.WORLD;
@@ -65,7 +67,7 @@ export class World {
     this.engine = engine; this.assets = assets; this.terrain = terrain; this.col = colliders;
     this.group = new THREE.Group(); engine.scene.add(this.group);
     this.dungeonGroup = new THREE.Group(); this.dungeonGroup.visible = false; engine.scene.add(this.dungeonGroup);
-    this.interact = []; this.lights = []; this.anim = []; this.settlementGroup = new THREE.Group(); this.group.add(this.settlementGroup);
+    this.interact = []; this.lights = []; this.anim = []; this.settlementGroup = new THREE.Group(); this.settlementGroup.userData.keep = true; this.group.add(this.settlementGroup);
   }
   ground(x, z, below) { if (x > 1500) { const f = this.col.floorAt(x, z, below); return f > -1e8 ? f : -50; } return Math.max(this.terrain.heightAt(x, z), this.col.floorAt(x, z, below)); }
   // place a model; fit: target size in metres for the largest horizontal side (or {h: height}); collide: 'box'|'circle'|null
@@ -92,6 +94,29 @@ export class World {
   addInteract(o) { this.interact.push(o); return o; }
   build() {
     this.buildTown(); this.buildOutskirts(); this.buildBridge(); this.buildRuin(); this.buildRift(); this.buildHighmarch(); this.buildDungeon();
+    this.batchStatic(this.group); this.batchStatic(this.dungeonGroup);
+  }
+  // Merge every static mesh that shares a material into one mesh (hundreds of draw calls → a few dozen).
+  // Objects marked userData.keep (chests, gates, lanterns, portals, settlement) stay separate.
+  batchStatic(root) {
+    root.updateMatrixWorld(true);
+    const groups = new Map(), drop = [];
+    const kept = (o) => { for (let n = o; n && n !== root; n = n.parent) if (n.userData.keep) return true; return false; };
+    root.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || Array.isArray(o.material) || kept(o) || !o.visible) return;
+      let g = dequantize(o.geometry); g.applyMatrix4(o.matrixWorld); if (!g.index) return;
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const key = o.material.uuid + '|' + Object.keys(g.attributes).sort().join(',') + '|' + o.castShadow;
+      if (!groups.has(key)) groups.set(key, { mat: o.material, cast: o.castShadow, geos: [] });
+      groups.get(key).geos.push(g); drop.push(o);
+    });
+    for (const o of drop) o.parent.remove(o);
+    for (const { mat, cast, geos } of groups.values()) {
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false); if (!merged) continue;
+      merged.computeBoundingSphere(); const m = new THREE.Mesh(merged, mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; root.add(m);
+    }
+    root.updateMatrixWorld(true);
   }
   buildTown() {
     const t = W.town, y = W.townHeight;
@@ -132,7 +157,7 @@ export class World {
     this.addFireLight(6, y + 1.2, -10, 0xffa050);
     // lanterns for the festival / night ambience
     this.lanterns = [];
-    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const m = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffc070, emissive: 0xffa040, emissiveIntensity: 2 })); m.position.set(Math.cos(a) * 14, y + 3.2, Math.sin(a) * 14); this.group.add(m); this.lanterns.push(m); }
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const m = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffc070, emissive: 0xffa040, emissiveIntensity: 2 })); m.position.set(Math.cos(a) * 14, y + 3.2, Math.sin(a) * 14); m.userData.keep = true; this.group.add(m); this.lanterns.push(m); }
     // interactables
     this.addInteract({ id: 'rosewood', label: 'Rosewood Cottage', x: -27, z: 27, r: 3.5, kind: 'house', prop: 'house_rosewood' });
     this.addInteract({ id: 'trial_chest', label: 'Locked chest', x: 20, z: 48, r: 2.2, kind: 'chest', lock: 'lockpick', loot: ['ledger'], owner: 'crown', crime: 30 });
@@ -141,11 +166,11 @@ export class World {
     this.board = this.place('Crate', -14, -9, { fit: 1.4 });
     this.addInteract({ id: 'altar', label: 'Astral Ascent altar (respec)', x: -30, z: -12, r: 2.4, kind: 'altar' });
     const altar = new THREE.Mesh(new THREE.OctahedronGeometry(0.8, 0), new THREE.MeshStandardMaterial({ color: 0x9b7bff, emissive: 0x7a4dff, emissiveIntensity: 1.6, metalness: 0.2, roughness: 0.2 }));
-    altar.position.set(-30, y + 1.6, -12); this.group.add(altar); this.anim.push((dt, t) => { altar.rotation.y += dt; altar.position.y = y + 1.6 + Math.sin(t * 2) * 0.15; });
+    altar.position.set(-30, y + 1.6, -12); altar.userData.keep = true; this.group.add(altar); this.anim.push((dt, t) => { altar.rotation.y += dt; altar.position.y = y + 1.6 + Math.sin(t * 2) * 0.15; });
     this.addInteract({ id: 'forge', label: 'Forge (smithing)', x: 24, z: 24, r: 2.6, kind: 'forge' });
     this.addInteract({ id: 'stall_corner', label: 'Corner Market Stall', x: -16, z: 12, r: 2.4, kind: 'stall' });
   }
-  chestModel(x, z, id, parent = this.group, y = null) { const c = this.place('Chest', x, z, { fit: 1.3, parent, y, collide: 'box' }); c.userData.id = id; (this.chests = this.chests || {})[id] = c; return c; }
+  chestModel(x, z, id, parent = this.group, y = null) { const c = this.place('Chest', x, z, { fit: 1.3, parent, y, collide: 'box' }); c.userData.id = id; c.userData.keep = true; (this.chests = this.chests || {})[id] = c; return c; }
   addFireLight(x, y, z, color, parent = this.group, dist = 18) {
     if (this.lights.length >= 6) return null;
     const l = new THREE.PointLight(color, 0, dist, 1.6); l.position.set(x, y, z); parent.add(l); this.lights.push(l); l.userData.base = 30; return l;
@@ -167,7 +192,7 @@ export class World {
     for (let i = 0; i < 9; i++) this.place('Fence', 2 + i * 3.2, 87, { fit: 3.2, pad: 0.6 });
     // the player's plot
     const plot = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5a3c22, roughness: 1 }));
-    plot.position.set(-30, this.ground(-30, 92) + 0.06, 92); this.group.add(plot); this.plotMesh = plot;
+    plot.position.set(-30, this.ground(-30, 92) + 0.06, 92); plot.userData.keep = true; this.group.add(plot); this.plotMesh = plot;
     this.addInteract({ id: 'plot', label: 'Field plot', x: -30, z: 92, r: 3.5, kind: 'plot' });
     // lake lilypads
     const lily = this.assets.parts('Lilypad');
@@ -205,7 +230,7 @@ export class World {
     const portal = new THREE.Mesh(new THREE.CircleGeometry(3.2, 48), new THREE.ShaderMaterial({ uniforms: u, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: 'uniform float t; varying vec2 vUv; void main(){ vec2 p = vUv - 0.5; float r = length(p) * 2.0; float a = atan(p.y, p.x); float sw = sin(a * 5.0 + r * 12.0 - t * 3.0) * 0.5 + 0.5; vec3 c = mix(vec3(0.4,0.2,1.0), vec3(1.0,0.35,0.85), sw) * (1.2 - r) * 2.2 + vec3(0.2,0.9,1.0) * pow(1.0 - r, 6.0) * 2.0; gl_FragColor = vec4(c, smoothstep(1.0, 0.75, r)); }' }));
-    portal.position.set(x, y + Math.min(h * 0.45, 3.6), z); this.group.add(portal); this.portalOut = portal;
+    portal.position.set(x, y + Math.min(h * 0.45, 3.6), z); portal.userData.keep = true; this.group.add(portal); this.portalOut = portal;
     this.anim.push((dt) => { u.t.value += dt; });
     for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; this.place(i % 2 ? 'Rock_Moss_5' : 'Rock_3', x + Math.cos(a) * 9, z + Math.sin(a) * 9 + 3, { fit: 2 + (i % 3), rot: a, collide: 'circle' }); }
     this.addFireLight(x, y + 3, z, 0xa070ff, this.group, 24);
@@ -252,7 +277,7 @@ export class World {
     for (const [i, j, c] of [[2, 1, 0xff9a50], [2, -5, 0x9a6bff], [2, -9, 0xff5ad0]]) { const [x, z] = P(i, j); const l = new THREE.PointLight(c, 40, 26, 1.5); l.position.set(x, 4.5, z); g.add(l); this.dungeonLights.push(l); }
     const amb = new THREE.AmbientLight(0x3a2a6a, 0.35); g.add(amb);
     // the sealed gate between antechamber and arena
-    const [gx, gz] = P(2, -6); const gate = this.place('Arch_bars', gx, gz + 0.2, { fit: T, y: 0, parent: g, collide: null });
+    const [gx, gz] = P(2, -6); const gate = this.place('Arch_bars', gx, gz + 0.2, { fit: T, y: 0, parent: g, collide: null }); gate.userData.keep = true;
     this.gate = { mesh: gate, col: this.col.box(gx, gz, T / 2, 0.6, 0, 'gate') };
     this.addInteract({ id: 'rift_gate', label: 'Sealed gate', x: gx, z: gz + 2, r: 2.6, kind: 'door', lock: 'k_rift', dungeon: true });
     // hidden rift cache (only visible with Rift Sight / Wayfinder)
@@ -260,7 +285,7 @@ export class World {
     this.addInteract({ id: 'rift_cache', label: 'Hidden rift cache', x: cx, z: cz, r: 2.2, kind: 'chest', hidden: true, loot: ['m_core', 'm_core', 'p_mana', 'gold:45'], dungeon: true });
     this.addInteract({ id: 'rift_exit', label: 'Leave the Rift', x: P(2, 3)[0], z: P(2, 3)[1] + 1, r: 2.5, kind: 'portal', to: 'world', dungeon: true });
     const ex = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.18, 10, 40), new THREE.MeshStandardMaterial({ color: 0x59d6ff, emissive: 0x59d6ff, emissiveIntensity: 1.6 }));
-    ex.position.set(P(2, 3)[0], 2, P(2, 3)[1] + 2.2); g.add(ex); this.anim.push((dt) => { ex.rotation.z += dt; });
+    ex.position.set(P(2, 3)[0], 2, P(2, 3)[1] + 2.2); ex.userData.keep = true; g.add(ex); this.anim.push((dt) => { ex.rotation.z += dt; });
     this.arenaCenter = new THREE.Vector3(...[P(2, -9)[0], 0, P(2, -9)[1]]);
     this.hallSpots = [P(1, 1), P(3, 2), P(2, -7), P(0, 0), P(4, 2)].map(([x, z]) => new THREE.Vector3(x, 0, z));
   }

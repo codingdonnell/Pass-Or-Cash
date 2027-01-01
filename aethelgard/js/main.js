@@ -485,7 +485,7 @@ class Game {
     E.updateWeather(dt, P.actor.pos);
     this.terrain.update(P.actor.pos, this.camera.position, dt);
     if (!this.paused) { this.combat.update(dt); this.skills.update(dt); if (this.companion) this.companion.update(dt); if (this.horse && !P.ctrl.mounted) this.horse.update(dt); if (this.horse && P.ctrl.mounted) this.horse.actor.update(dt); }
-    for (const n of this.npcs) if (n.actor.root.visible && n.actor.pos.distanceTo(P.actor.pos) < 60) n.actor.update(dt);
+    for (const n of this.npcs) { if (!n.actor.root.visible) continue; const d = n.actor.pos.distanceTo(P.actor.pos); n.actor.model.visible = d < 75; if (d < 60) n.actor.update(dt); }
     this.world.update(dt, t, E.night || 0);
     this.fx.update(dt, this.camera); this.numbers.update(dt);
     // interact prompt, discovery
