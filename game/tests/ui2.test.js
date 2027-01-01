@@ -190,11 +190,15 @@ const shots = [];
   await shot(P, '10-bounty-board', 300);
   await P.click('#sheet-x');
   ok(`Ren killed a guard in front of witnesses → bounty ${pb.ch.standing.bounty}g; the bounty board lists Ren`);
-  await tp(pb, 'town', 14.5, 16.5, Q); await tp(pa, 'town', 15.5, 16.5, P); pb.hp = 3; for (const m of T1.monsters.values()) if (m.def.guard) m.target = null;
+  await tp(pb, 'town', 14.5, 16.5, Q); await tp(pa, 'town', 15.5, 16.5, P); 
   const ga = pa.ch.gold;
   await P.evaluate(() => { const I = window.__isekai; const e = [...I.ents.values()].find((x) => x.name === 'Ren'); I.playerMenu(e); });
-  await P.waitForSelector('[data-atk]'); await shot(P, '11-hunt-wanted-player-menu', 200); await P.click('[data-atk]');
-  await P.waitForFunction((g) => window.__isekai.me.gold > g, ga, { timeout: 5000 });
+  await P.waitForSelector('[data-atk]'); await shot(P, '11-hunt-wanted-player-menu', 200);
+  // keep the guards out of it so the bounty hunter (not a guard) lands the arrest; set Ren's HP right before the click so out-of-combat regen during the screenshot can't undo it
+  const pinGuards = () => { for (const m of T1.monsters.values()) if (m.def.guard) { m.x = 40; m.y = 28; m.wx = 40; m.wy = 28; m.wanderAt = Date.now() + 1e6; m.target = null; } };
+  pinGuards(); const pinT = setInterval(pinGuards, 100);
+  pb.hp = 3; await P.click('[data-atk]');
+  try { await P.waitForFunction((g) => window.__isekai.me.gold > g, ga, { timeout: 5000 }); } finally { clearInterval(pinT); }
   await closePops(P); await closePops(Q);
   ok('bounty hunt: Mira attacked wanted Ren from the player menu → Ren arrested, Mira paid the bounty');
 
