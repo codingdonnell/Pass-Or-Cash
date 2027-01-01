@@ -18,6 +18,14 @@
   const MAPS = G.maps();
   const RANKC = Object.fromEntries(G.RANKS.map((r) => [r.id, r.color]));
   const isTouch = matchMedia('(hover: none), (pointer: coarse)').matches;
+  // presentation polish: shared UI kit (sound, haptics, splash, bars, banners, popups). Safe no-op stand-in if it failed to load.
+  const K = window.UIKit || { sfx() {}, haptic() {}, music() {}, bar() {}, count(el, v) { if (el) el.textContent = Math.round(v).toLocaleString(); }, banner() {}, reward: () => Promise.resolve(), celebrate() {}, icon: () => '', motion: 1, reduce: false, muted: true, setMuted() {}, musicOn: false, setMusic() {}, hapticsOn: false, setHaptics() {}, onChange() {} };
+  const splash = window.__isekaiSplash || { progress() {}, hide() { $('loading').classList.add('gone'); }, show() { $('loading').classList.remove('gone'); } };
+  const icons = (root) => root.querySelectorAll('[data-ic]').forEach((el) => { if (!el.firstChild) el.innerHTML = K.icon(el.dataset.ic); });
+  const timeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+  // PixiJS (450 KB) loads lazily: prefetched while the title screen is up, awaited when you enter the world.
+  let pixiP = null;
+  const loadPixi = () => pixiP || (pixiP = window.PIXI ? Promise.resolve() : new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/game/vendor/pixi.min.js'; sc.async = true; sc.onload = () => res(); sc.onerror = () => { pixiP = null; rej(new Error('Could not load the world renderer. Check your connection.')); }; document.head.appendChild(sc); }));
 
   // ---------------- toasts + System windows ----------------
   function toast(text) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = text; $('toasts').appendChild(t); setTimeout(() => t.remove(), 2700); }
@@ -31,7 +39,7 @@
     const el = document.createElement('div');
     el.className = 'sysbox sys-pop ' + (s.kind || '');
     el.innerHTML = `<div class="sys-head"><span class="sys-tag">◆ SYSTEM</span><span class="sys-sub">${esc(s.title)}</span></div><div class="sys-body"></div><div class="row"><button class="btn primary sm">${esc(s.btn)}</button></div>`;
-    $('sys-layer').appendChild(el);
+    $('sys-layer').appendChild(el); K.sfx('whoosh');
     const body = el.querySelector('.sys-body'); let i = 0;
     const type = setInterval(() => { i += 2; body.textContent = s.text.slice(0, i); if (i >= s.text.length) clearInterval(type); }, 16);
     let done = false;
@@ -43,15 +51,37 @@
   // ---------------- boot / title ----------------
   let state = null;
   async function boot() {
-    try { state = await api('GET', '/api/game/state'); } catch { state = { loggedIn: false }; }
-    $('loading').classList.add('gone');
-    if (!state.loggedIn) return title('Log in to wake up in another world.', `<a class="btn primary" href="/?auth=login&next=/game">Log in</a><a class="btn ghost" href="/?auth=signup&next=/game">Sign up</a>`);
-    if (!state.joined) return title('Join Pass or Cash (free or paid) to play.', `<a class="btn primary" href="/#pricing">Join free</a>`);
+    splash.progress(0.15, 'Opening the gate');
+    const fonts = document.fonts ? timeout(Promise.all(['italic 900 40px "UIK Display"', '800 16px "UIK Display"', '700 14px "UIK Body"'].map((f) => document.fonts.load(f))).then(() => splash.progress(0.4, 'Summoning fonts')), 2500) : Promise.resolve();
+    const art = timeout(new Promise((r) => { const im = new Image(); im.onload = im.onerror = () => { splash.progress(0.6, 'Painting the sky'); r(); }; im.src = '/game/assets/keyart.webp'; }), 3000);
+    const st = api('GET', '/api/game/state').catch(() => ({ loggedIn: false })).then((x) => { splash.progress(0.85, 'Reading your status'); if (x.loggedIn && x.joined) loadPixi().catch(() => {}); return x; });
+    [state] = await Promise.all([st, fonts, art]);
+    // players who can play: the loading bar also covers the world renderer, so "Tap to Start" is instant (logged-out visitors never download it)
+    if (state.loggedIn && state.joined) { splash.progress(0.9, 'Loading the world'); await timeout(loadPixi().catch(() => {}), 12000); }
+    icons(document);
+    splash.hide();
+    if (!state.loggedIn) return title('Log in to wake up in another world.', `<a class="uik-btn primary" href="/?auth=login&next=/game">Log in</a><a class="uik-btn" href="/?auth=signup&next=/game">Sign up</a>`);
+    if (!state.joined) return title('Join Pass or Cash (free or paid) to play.', `<a class="uik-btn primary" href="/#pricing">Join free</a>`);
     const c = state.character;
-    if (!c || !c.created) return title('Your new life is waiting.', `<button class="btn primary" id="t-start">Begin ▸</button>`, () => $('t-start').addEventListener('click', () => intro()));
-    title(`Welcome back, ${c.name}. Lv ${c.level} · Rank ${c.rank}`, `<button class="btn primary" id="t-start">Enter the world ▸</button>`, () => $('t-start').addEventListener('click', () => { show('scr-title', false); startGame(); }));
+    if (!c || !c.created) return title('Your new life is waiting.', `<button class="uik-hero" id="t-start" type="button">Tap to Start</button>`, () => $('t-start').addEventListener('click', () => intro()));
+    title(`Welcome back, ${c.name}. Lv ${c.level} · Rank ${c.rank}`, `<button class="uik-hero" id="t-start" type="button">Tap to Start</button>`, () => $('t-start').addEventListener('click', () => { show('scr-title', false); startGame(); }));
   }
-  function title(msg, actions, after) { $('title-msg').textContent = msg; $('title-actions').innerHTML = actions; show('scr-title'); after && after(); }
+  function title(msg, actions, after) {
+    $('title-msg').textContent = msg; $('title-actions').innerHTML = actions; show('scr-title');
+    const c = state && state.character;
+    if (c && c.created && G.ORIGINS[c.origin]) { const rk = G.RANKS.find((r) => r.id === c.rank); $('title-hero').innerHTML = `<div class="hero-frame"><img src="/game/assets/portrait-${G.ORIGINS[c.origin].portrait}.webp" alt=""></div><div class="hero-plate"><span class="rk" style="background:${rk ? rk.css : '#9aa4b8'}">${esc(c.rank)}</span><b>${esc(c.name)}</b><small>LV ${+c.level}</small></div>`; }
+    else if (state && state.loggedIn) $('title-hero').innerHTML = `<div class="hero-fan">${['knight', 'sage', 'noble'].map((k) => `<img src="/game/assets/portrait-${k}.webp" alt="">`).join('')}<b>?</b></div>`;
+    else $('title-hero').innerHTML = '';
+    const ts = $('t-start'); if (ts) ts.addEventListener('click', () => { K.sfx('confirm'); K.haptic('tap'); }, { capture: true });
+    $('title-actions').querySelectorAll('a').forEach((a) => a.addEventListener('click', () => K.sfx('click')));
+    K.music(true);
+    if (state && state.loggedIn && state.joined) loadPixi().catch(() => {}); // the renderer downloads in the background while the splash / title are up
+    after && after();
+  }
+  // title sound toggle (also in ⋯ Menu → Settings)
+  const syncSoundBtn = () => { const b = $('title-sound'); if (!b) return; b.innerHTML = K.icon(K.muted ? 'mute' : 'sound'); b.setAttribute('aria-label', K.muted ? 'Sound off' : 'Sound on'); };
+  $('title-sound')?.addEventListener('click', () => { K.setMuted(!K.muted); syncSoundBtn(); K.sfx('click'); });
+  syncSoundBtn(); K.onChange(syncSoundBtn);
 
   // ---------------- intro cinematic ----------------
   async function intro() {
@@ -184,7 +214,7 @@
     cloud.width = W + 400; cloud.height = H + 400; cloud.position.set(-200, -200);
     drawMinimapBase(map);
   }
-  const textStyle = (size, fill = '#ffffff', extra = {}) => new PIXI.TextStyle({ fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial', fontSize: size, fontWeight: '800', fill, stroke: '#0a0f1f', strokeThickness: Math.max(2, size / 5), lineJoin: 'round', ...extra });
+  const textStyle = (size, fill = '#ffffff', extra = {}) => new PIXI.TextStyle({ fontFamily: '"UIK Body", ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"', fontSize: size, fontWeight: '800', fill, stroke: '#0a0f1f', strokeThickness: Math.max(2, size / 5), lineJoin: 'round', ...extra });
   const mkText = (s, size, fill, extra) => { const t = new PIXI.Text(s, textStyle(size, fill, extra)); t.resolution = Math.min(window.devicePixelRatio || 1, 2); t.anchor.set(0.5, 1); return t; };
 
   // ================= WORLD STATE =================
@@ -271,18 +301,30 @@
       tween(300, (k) => { e.c.alpha = 1 - k; e.c.scale.set(1 + k * 0.4, 1 - k * 0.7); e.lab.alpha = 1 - k; }, () => { e.c.destroy({ children: true }); e.lab.destroy({ children: true }); });
     } else { e.c.destroy({ children: true }); e.lab.destroy({ children: true }); }
   }
+  // damage / heal / XP numbers: display font, gradient fill, dark stroke; crits are bigger, gold-to-orange with a glow and a CRITICAL tag
+  const lighten = (hex) => { const n = parseInt(hex.slice(1), 16); const f = (v) => Math.round(v + (255 - v) * 0.65); return '#' + ((f(n >> 16 & 255) << 16) | (f(n >> 8 & 255) << 8) | f(n & 255)).toString(16).padStart(6, '0'); };
   function dmgText(x, y, s, color, size = 16, crit = false) {
-    const t = mkText(s, crit ? size * 1.5 : size, color, crit ? { stroke: '#4a1500' } : {});
-    ui.addChild(t); const wx = x, wy = y; const dx = (Math.random() - 0.5) * 0.6;
-    const t0 = now();
-    tween(900, (k) => { const sp = toScreen(wx + dx * k, wy - 0.9 - k * 1.1); t.position.set(sp.x, sp.y); t.alpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; const b = k < 0.15 ? 0.6 + k / 0.15 * 0.7 : 1.3 - Math.min(0.3, (k - 0.15)); t.scale.set(b); }, () => t.destroy());
+    const numeric = /^[-+✦]?\d/.test(s);
+    const fill = crit ? ['#fffbe0', '#ffd36b', '#ff7a3d'] : /^#[0-9a-f]{6}$/i.test(color) ? [lighten(color), color] : color;
+    const st = textStyle(crit ? size * 1.75 : numeric ? size * 1.2 : size, fill, { fontFamily: '"UIK Display", ui-sans-serif, system-ui, sans-serif', fontStyle: numeric ? 'italic' : 'normal', fontWeight: '900', fillGradientStops: crit ? [0.2, 0.55, 1] : [0.25, 1], stroke: crit ? '#3a0a00' : '#140a30', strokeThickness: crit ? 6 : 4.5, letterSpacing: 0.5,
+      ...(crit ? { dropShadow: true, dropShadowColor: '#ff8a3d', dropShadowBlur: 10, dropShadowDistance: 0, dropShadowAlpha: 0.9 } : { dropShadow: true, dropShadowColor: '#000000', dropShadowBlur: 2, dropShadowDistance: 2, dropShadowAlpha: 0.6 }) });
+    const t = new PIXI.Text(crit ? s.replace(/^✦/, '') : s, st); t.resolution = Math.min(window.devicePixelRatio || 1, 2); t.anchor.set(0.5, 1);
+    if (crit) { const tag = mkText('CRITICAL', 11, '#ffe9a8', { fontFamily: '"UIK Display", sans-serif', fontStyle: 'italic', fontWeight: '900', letterSpacing: 2, stroke: '#3a0a00', strokeThickness: 4 }); t.addChild(tag); tag.y = -t.height * 0.78; }
+    ui.addChild(t); const wx = x, wy = y; const dx = (Math.random() - 0.5) * (crit ? 0.4 : 0.9); const rot = crit ? (Math.random() - 0.5) * 0.12 : 0;
+    const t0 = now(); const dur = crit ? 1150 : 900;
+    tween(dur, (k) => {
+      const arc = numeric ? Math.sin(Math.min(1, k * 1.6) * Math.PI / 2) : k;
+      const sp = toScreen(wx + dx * arc, wy - 0.9 - arc * (crit ? 1.3 : 1.0)); t.position.set(sp.x, sp.y); t.rotation = rot;
+      t.alpha = k < 0.72 ? 1 : 1 - (k - 0.72) / 0.28;
+      const b = k < 0.12 ? 0.3 + k / 0.12 * (crit ? 1.25 : 1.0) : k < 0.24 ? (crit ? 1.55 : 1.3) - (k - 0.12) / 0.12 * 0.35 : (crit ? 1.2 : 0.95) - (k - 0.24) * 0.12; t.scale.set(b);
+    }, () => t.destroy({ children: true }));
     return t0;
   }
   function hitFlash(e, color = 0xffffff) { if (!e) return; e.flashT = 1; e.flash.tint = color; e.squash = 1; }
   function toScreen(x, y) { return { x: (x * 16 - cam.x) * zoom + app.screen.width / 2 + shakeX, y: (y * 16 - cam.y) * zoom + app.screen.height / 2 + shakeY }; }
   function toWorld(sx, sy) { return { x: ((sx - app.screen.width / 2) / zoom + cam.x) / 16, y: ((sy - app.screen.height / 2) / zoom + cam.y) / 16 }; }
   let shakeX = 0, shakeY = 0;
-  const addShake = (n) => { shake = Math.min(14, shake + n); };
+  const addShake = (n) => { shake = Math.min(14, shake + n * K.motion); }; // off when the player prefers reduced motion
 
   // ---------- static decorations per zone (NPC markers, nodes, portals, plot signs, objects) ----------
   let deco = [];
@@ -409,16 +451,26 @@
     for (let i = 0; i < m.w * m.h; i++) { const t = m.ground[i]; g.fillStyle = m.solid[i] ? (m.obj[i] >= 48 && m.obj[i] < 100 ? '#c45a4a' : '#2f6b3a') : (t === 43 ? '#9aa3a8' : [12, 13, 14, 24, 25, 26, 36, 37, 38].includes(t) ? '#d9a066' : '#5fae5a'); g.fillRect(i % m.w, Math.floor(i / m.w), 1, 1); }
     mmBase = c;
   }
+  // round, player-centred minimap (north up): ~34 tiles across, glowing dots, quest/event diamonds, compass arrow
   function drawMinimap() {
-    const cv = $('minimap'); if (!mmBase || !map) return; const g = cv.getContext('2d');
-    const sx = cv.width / map.w, sy = cv.height / map.h; g.imageSmoothingEnabled = false; g.clearRect(0, 0, cv.width, cv.height); g.globalAlpha = 0.9; g.drawImage(mmBase, 0, 0, cv.width, cv.height); g.globalAlpha = 1;
-    for (const e of ents.values()) { g.fillStyle = e.id === myId ? '#ffffff' : e.k === 'p' ? '#59d6ff' : e.boss ? '#ff3b3b' : e.owner ? '#ff7ad9' : '#ffb15c'; const r = e.id === myId ? 2.5 : e.boss ? 3 : 1.4; g.beginPath(); g.arc(e.rx * sx, e.ry * sy, r, 0, 7); g.fill(); }
-    for (const o of objs.values()) { g.fillStyle = '#ffd36b'; g.fillRect(o.x * sx - 2, o.y * sy - 2, 4, 4); }
+    const cv = $('minimap'); if (!mmBase || !map || !pred) return; const g = cv.getContext('2d');
+    const W = cv.width, c = W / 2, sc = W / 34; const X = (x) => c + (x - pred.x) * sc, Y = (y) => c + (y - pred.y) * sc;
+    g.clearRect(0, 0, W, W); g.save(); g.beginPath(); g.arc(c, c, c, 0, 7); g.clip();
+    g.fillStyle = '#0b0c22'; g.fillRect(0, 0, W, W); g.imageSmoothingEnabled = false; g.globalAlpha = 0.9; g.drawImage(mmBase, X(0), Y(0), map.w * sc, map.h * sc); g.globalAlpha = 1;
+    const vg = g.createRadialGradient(c, c, W * 0.28, c, c, c); vg.addColorStop(0, 'rgba(12,8,36,0)'); vg.addColorStop(1, 'rgba(12,8,36,.8)'); g.fillStyle = vg; g.fillRect(0, 0, W, W);
+    g.shadowBlur = 6;
+    for (const e of ents.values()) { if (e.id === myId) continue; g.fillStyle = g.shadowColor = e.k === 'p' ? '#59d6ff' : e.boss ? '#ff3b3b' : e.owner ? '#ff7ad9' : e.civ || e.guard ? '#c8d4ff' : '#ffb15c'; g.beginPath(); g.arc(X(e.rx), Y(e.ry), e.boss ? 5 : e.k === 'p' ? 3.2 : 2.5, 0, 7); g.fill(); }
+    for (const d of deco) if (d.kind === 'npc' || d.kind === 'portal') { g.fillStyle = g.shadowColor = d.kind === 'portal' ? '#9eeaff' : '#ffe9a8'; g.beginPath(); g.arc(X(d.x), Y(d.y), d.kind === 'portal' ? 4 : 2.6, 0, 7); g.fill(); }
+    for (const o of objs.values()) { const x = X(o.x), y = Y(o.y); g.fillStyle = g.shadowColor = '#ffd36b'; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 4, y); g.lineTo(x, y + 5); g.lineTo(x - 4, y); g.fill(); }
+    g.shadowColor = '#ffffff'; g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.arc(c, c, 11, 0, 7); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); const f = (myEnt()?.face || 1) > 0 ? 0 : Math.PI; g.save(); g.translate(c, c); g.rotate(f); g.moveTo(6, 0); g.lineTo(-4, -4.5); g.lineTo(-2, 0); g.lineTo(-4, 4.5); g.closePath(); g.fill(); g.restore();
+    g.shadowBlur = 0;
     // compass: arrow from you toward the boss / event
-    if (me?.bag?.compass && pred) {
+    if (me?.bag?.compass) {
       const goal = [...objs.values()][0] || (map.bossSpot ? { x: map.bossSpot[0], y: map.bossSpot[1] } : null);
-      if (goal) { const a = Math.atan2(goal.y - pred.y, goal.x - pred.x); g.save(); g.translate(pred.x * sx, pred.y * sy); g.rotate(a); g.fillStyle = '#ffd36b'; g.beginPath(); g.moveTo(12, 0); g.lineTo(5, -3); g.lineTo(5, 3); g.fill(); g.restore(); }
+      if (goal) { const a = Math.atan2(goal.y - pred.y, goal.x - pred.x); g.save(); g.translate(c, c); g.rotate(a); g.fillStyle = '#ffd36b'; g.beginPath(); g.moveTo(c - 4, 0); g.lineTo(c - 14, -6); g.lineTo(c - 14, 6); g.fill(); g.restore(); }
     }
+    g.restore();
   }
 
   // ---------- day / night ----------
@@ -455,11 +507,13 @@
     app.renderer.render(lightCont, { renderTexture: lightRT, clear: true });
   }
   // ambient: fireflies (night), leaves / petals (day)
-  const fireflies = []; let ambT = 0;
+  const fireflies = []; let ambT = 0, moteT = 0;
   function ambient(dt, dl) {
     if (!pred || !map) return;
     while (fireflies.length < (map.id === 'forest' ? 14 : 6)) fireflies.push({ x: pred.x + (Math.random() - 0.5) * 18, y: pred.y + (Math.random() - 0.5) * 12, vx: 0, vy: 0, a: 0, ph: Math.random() * 6 });
     for (const f of fireflies) { f.ph += dt; f.vx += (Math.random() - 0.5) * dt * 2; f.vy += (Math.random() - 0.5) * dt * 2; f.vx *= 0.98; f.vy *= 0.98; f.x += f.vx * dt; f.y += f.vy * dt; f.a = 0.5 + 0.5 * Math.sin(f.ph * 3); if (Math.abs(f.x - pred.x) > 12 || Math.abs(f.y - pred.y) > 9) { f.x = pred.x + (Math.random() - 0.5) * 18; f.y = pred.y + (Math.random() - 0.5) * 12; } }
+    moteT += dt;
+    if (moteT > 0.5 && !K.reduce) { moteT = 0; emit(pred.x + (Math.random() - 0.5) * 14, pred.y + (Math.random() - 0.5) * 8, 1, { color: [0x9eeaff, 0xc9a8ff, 0xff9ae4][Math.floor(Math.random() * 3)], speed: 3, vy: -7, size: 5, life: 4.5, grow: -0.3, drag: 1 }); }
     ambT += dt;
     if (ambT > (festivalUntil > Date.now() ? 0.05 : 0.35)) {
       ambT = 0;
@@ -472,6 +526,7 @@
 
   // ---------- frame ----------
   let lastFrame = now(), lastInputSent = 0, sentInput = { x: 0, y: 0 };
+  let mmT = 0, joyOn = false; const joyEl = $('joy'); const look = { x: 0, y: 0 };
   function frame() {
     const t = now(); const dt = Math.min(0.05, (t - lastFrame) / 1000); lastFrame = t;
     if (!map) return;
@@ -505,7 +560,8 @@
       const sx = (e.face || 1) * (e.scale || 1) * (1 + e.squash * 0.25), sy = (e.scale || 1) * (1 + breathe - e.squash * 0.2);
       e.body.scale.set(sx, sy); e.flash.scale.set(sx, sy); e.body.y = e.flash.y = -hop + (e.bike_ ? -3 : 0);
       e.flashT = Math.max(0, e.flashT - dt * 5); e.flash.alpha = e.flashT * 0.9;
-      e.c.position.set(x * 16, y * 16); e.c.zIndex = y * 16;
+      let lx = 0, ly = 0; if (e.lungeT > 0) { e.lungeT = Math.max(0, e.lungeT - dt * 6); const kk = Math.sin((1 - e.lungeT) * Math.PI) * 3.2 * K.motion; lx = e.lungeX * kk; ly = e.lungeY * kk; }
+      e.c.position.set(x * 16 + lx, y * 16 + ly); e.c.zIndex = y * 16;
       e.shadow.scale.x = (14 * (e.scale || 1) / 64) * (1 - hop * 0.08);
       e.bike.visible = !!e.bike_;
       if (e.aura.alpha > 0 && e.k === 'p') { e.aura.alpha = (0.32 + 0.1 * 'FEDC'.indexOf(e.rank)) * (0.8 + 0.2 * Math.sin(t / 300)); if (e.rank === 'C' && Math.random() < dt * 6) emit(x, y - 0.5, 1, { tex: tex.spark, color: 0xe0b0ff, speed: 8, vy: -20, size: 7, life: 0.9, grow: 0 }); }
@@ -533,8 +589,9 @@
     for (const v of objViews.values()) { const s = toScreen(v.o.x, v.o.y - 1.2); v.lab.position.set(s.x, s.y + Math.sin(t / 250) * 2); if (v.o.type === 'meteor' && Math.random() < dt * 12) emit(v.o.x, v.o.y - 0.4, 1, { color: 0xbfe9ff, speed: 10, vy: -20, size: 6, life: 0.8 }); }
     // camera: smooth follow + clamp + shake
     if (pred) {
-      const tx = pred.x * 16, ty = (pred.y - 0.3) * 16;
-      cam.x = lerp(cam.x, tx, 1 - Math.pow(0.0008, dt)); cam.y = lerp(cam.y, ty, 1 - Math.pow(0.0008, dt));
+      const la = 1 - Math.pow(0.08, dt); look.x = lerp(look.x, inp.x * 18 * K.motion, la); look.y = lerp(look.y, inp.y * 12 * K.motion, la);
+      const tx = pred.x * 16 + look.x, ty = (pred.y - 0.3) * 16 + look.y;
+      cam.x = lerp(cam.x, tx, 1 - Math.pow(0.002, dt)); cam.y = lerp(cam.y, ty, 1 - Math.pow(0.002, dt));
       const hw = app.screen.width / 2 / zoom, hh = app.screen.height / 2 / zoom;
       cam.x = map.w * 16 > hw * 2 ? clamp(cam.x, hw, map.w * 16 - hw) : map.w * 8; cam.y = map.h * 16 > hh * 2 ? clamp(cam.y, hh, map.h * 16 - hh) : map.h * 8;
     }
@@ -547,7 +604,8 @@
     renderLights(dl);
     // HUD bits
     updateCooldowns();
-    if ((t | 0) % 4 === 0) drawMinimap();
+    if (t - mmT > 110) { mmT = t; drawMinimap(); }
+    const jon = !!(inp.x || inp.y) && !!(joy.x || joy.y); if (jon !== joyOn) { joyOn = jon; joyEl.classList.toggle('on', jon); } if (jon) joyEl.style.setProperty('--ja', (Math.atan2(joy.x, -joy.y) * 180 / Math.PI - 30).toFixed(0) + 'deg');
     updateInteract();
     autoActions(t);
   }
@@ -670,8 +728,15 @@
   let queue = [];
   function net(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else queue.push(m); }
   async function startGame() {
-    show('loading'); $('loading').classList.remove('gone');
-    if (!app) await initPixi();
+    splash.show('Entering the world', { lite: true }); splash.progress(0.1);
+    K.music(true);
+    if (!app) {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); // let the tap land and the loading screen paint before the heavy WebGL start-up
+      try { await loadPixi(); } catch (e) { splash.hide(); show('scr-title'); toast(e.message); return; }
+      splash.progress(0.35, 'Building the world');
+      await initPixi();
+    }
+    splash.progress(0.7, 'Connecting to the other world');
     const stageEl = app.view; stageEl.addEventListener('pointerdown', onStageDown); stageEl.addEventListener('pointerup', onStageUp);
     connect();
   }
@@ -696,9 +761,9 @@
       case 'die': delEnt(m.id, m.quiet); break;
       case 's': snapshot(m); break;
       case 'upd': { const e = ents.get(m.id); if (!e) break; if (m.title !== undefined) e.title = m.title; if (m.wanted !== undefined) e.wanted = m.wanted; if (m.jailed !== undefined) e.jailed = m.jailed; if (m.lvl) e.lvl = m.lvl; if (m.rank) e.rank = m.rank; if (m.maxhp) e.maxhp = m.maxhp; if (m.bike !== undefined) e.bike_ = m.bike; if (m.look !== undefined) { e.look = m.look; window.IsekaiGear?.decorate(e); } setLabel(e); break; }
-      case 'hit': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, m.crit ? 0xffe27a : 0xffffff); dmgText(e.rx, e.ry - (e.scale || 1) * 0.4, (m.crit ? '✦' : '') + m.dmg, m.crit ? '#ffd36b' : '#ffffff', 15, m.crit); emit(e.rx, e.ry - 0.4, m.crit ? 10 : 5, { color: m.crit ? 0xffd36b : 0xffffff, speed: 50, size: 5, life: 0.35 }); if (m.by === myId) addShake(m.crit ? 4 : 1.2); } break; }
-      case 'hurt': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, 0xff4a4a); dmgText(e.rx, e.ry - 0.6, '-' + m.dmg, '#ff6b81', 14); } if (m.id === myId) { me.hp = m.hp; renderHud(); addShake(3); redFlash(); } break; }
-      case 'heal': { const e = ents.get(m.id); if (e) { e.hp = m.hp; if (m.n) dmgText(e.rx, e.ry - 0.6, '+' + m.n, '#6dffb0', 14); emit(e.rx, e.ry - 0.3, 12, { color: [0x6dffb0, 0xffffff], speed: 16, vy: -30, size: 7, life: 0.9 }); } if (m.id === myId) { me.hp = m.hp; renderHud(); } break; }
+      case 'hit': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, m.crit ? 0xffe27a : 0xffffff); dmgText(e.rx, e.ry - (e.scale || 1) * 0.4, (m.crit ? '✦' : '') + m.dmg, m.crit ? '#ffd36b' : '#ffffff', 15, m.crit); emit(e.rx, e.ry - 0.4, m.crit ? 10 : 5, { color: m.crit ? 0xffd36b : 0xffffff, speed: 50, size: 5, life: 0.35 }); if (m.by === myId) { addShake(m.crit ? 4 : 1.2); K.sfx(m.crit ? 'crit' : 'hit'); if (m.crit) K.haptic('crit'); } if (m.crit && !K.reduce) ring(e.rx, e.ry - 0.2, 1.1, 0xffd36b, 300, 3); } break; }
+      case 'hurt': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, 0xff4a4a); dmgText(e.rx, e.ry - 0.6, '-' + m.dmg, '#ff6b81', 14); } if (m.id === myId) { me.hp = m.hp; renderHud(); addShake(3); redFlash(); K.sfx('hurt'); K.haptic('hurt'); } break; }
+      case 'heal': { const e = ents.get(m.id); if (e) { e.hp = m.hp; if (m.n) dmgText(e.rx, e.ry - 0.6, '+' + m.n, '#6dffb0', 14); emit(e.rx, e.ry - 0.3, 12, { color: [0x6dffb0, 0xffffff], speed: 16, vy: -30, size: 7, life: 0.9 }); } if (m.id === myId) { me.hp = m.hp; renderHud(); if (m.n) K.sfx('heal'); } break; }
       case 'fx': fx(m); break;
       case 'xp': if (m.n) { const e = myEnt(); if (e) dmgText(e.rx, e.ry - 1.1, `+${m.n} XP`, '#9eeaff', 12); } break;
       case 'loot': loot(m); break;
@@ -711,7 +776,7 @@
       case 'event': eventMsg(m); break;
       case 'event-end': if (m.personal) { personalInfo = null; if (m.text) toast(m.text); } else eventInfo = null; renderBanner(); break;
       case 'panel': panel(m); break;
-      case 'invite': inviteFrom = { id: m.from, name: m.name }; sysPop('Party Invite', `${m.name} invites you to a party.`, '', 'Open party', 8000).then(() => {}); toast(`👥 ${m.name} invited you — open Party to accept`); break;
+      case 'invite': inviteFrom = { id: m.from, name: m.name }; sysPop('Party Invite', `${m.name} invites you to a party.`, '', 'Open party', 8000).then(() => {}); K.banner(`${m.name} invited you to a party. Open Party to accept.`, { icon: '👥', kind: 'good' }); K.sfx('confirm'); K.haptic('tap'); break;
       case 'dead': myEnt() && (myEnt().dead = true); show('dead'); deadCountdown(m); break;
       case 'intro': sysPop('Awakening', `You awaken in ${zoneInfo?.name || 'this world'}.\n\nMove: ${isTouch ? 'joystick' : 'WASD / click'}  ·  Attack: ${isTouch ? '👊' : 'Space'}  ·  Skills: ${isTouch ? 'the round buttons' : '1 2 3, R for Unique'}\nTalk to Guild Receptionist Mira in Lumina Town for daily quests. Craft things you remember from your old world.`, '', 'Got it', 0).then(() => net({ t: 'intro-done' })); break;
       case 'pong': break;
@@ -721,7 +786,7 @@
       case 'stalls': stalls = m.stalls; syncStalls(); break;
       case 'land': lands = m.land.map((l) => ({ ...l, mineFlag: !!me && l.ownerName === me.name })); syncLand(); if (sheetOpen === 'land') refreshSheet(); break;
       case 'structs': for (const x of m.structs) structs[x.id] = x; if (m.hitBy) { const sd = (map?.structures || []).find((x) => x.id === m.structs[0].id); if (sd) { emit(sd.x + 0.5, sd.y + 1, 6, { color: [0xff7a2f, 0xffd36b], speed: 50, size: 6, life: 0.5 }); flashLight(sd.x + 0.5, sd.y + 1, 0xff7a2f, 3, 300); } } break;
-      case 'town': townDamagedUntil = m.damagedUntil; toast('🔥 Lumina Town was damaged: player shops closed, prices up.'); break;
+      case 'town': townDamagedUntil = m.damagedUntil; K.banner('Lumina Town was damaged: player shops closed, prices up.', { icon: '🔥', kind: 'bad' }); K.sfx('error'); break;
       case 'trade': trade = m.trade; if (trade) { tradeInvite = null; if (sheetOpen !== 'trade') openSheet('trade'); else refreshSheet(); } else { if (sheetOpen === 'trade') closeSheet(); if (m.text) toast((m.done ? '🤝 ' : '') + m.text); } break;
       case 'trade-invite': tradeInvite = { from: m.from, name: m.name }; openSheet('trade-invite'); break;
       case 'gear-fx': window.IsekaiGear?.fx(m); break;
@@ -742,7 +807,7 @@
     eventInfo = m.event ? { ...m.event } : null; renderBanner();
     structs = Object.fromEntries((m.structs || []).map((x) => [x.id, x])); townDamagedUntil = m.townDamagedUntil || 0; stalls = m.stalls || stalls; lands = (m.land || lands).map((l) => ({ ...l, mineFlag: !!me && l.ownerName === me.name })); syncStalls(); syncLand();
     $('hud-zone').textContent = `${m.zone === 'town' ? '🏘️' : '🌲'} ${m.name} · ${m.inst.split('#')[1] ? 'Ch.' + m.inst.split('#')[1] : ''}`;
-    show('hud'); $('loading').classList.add('gone'); show('dead', false);
+    show('hud'); splash.hide(); show('dead', false);
     // zone title card
     const card = mkText(m.name, 34, '#ffffff', { dropShadow: true, dropShadowColor: '#59d6ff', dropShadowBlur: 12, dropShadowDistance: 0 }); card.anchor.set(0.5); ui.addChild(card);
     tween(2600, (k) => { card.position.set(app.screen.width / 2, app.screen.height * 0.32 - k * 10); card.alpha = k < 0.2 ? k / 0.2 : k > 0.75 ? (1 - k) / 0.25 : 1; card.scale.set(0.9 + k * 0.1); }, () => card.destroy());
@@ -788,7 +853,8 @@
     if (m.fx === 'skill') {
       const color = m.skill === 'basic' ? 0xffe6b0 : m.unique ? m.color : SKC(m.copied && m.copied !== 'mimic' ? m.copied : m.skill);
       const tier = m.tier || 1; const big = 1 + (tier - 1) * 0.35;
-      if (e) e.squash = 0.8;
+      if (e) { e.squash = 0.8; if (m.tx != null && (m.kind === 'melee' || m.kind === 'dash' || m.kind === 'bolt' || m.kind === 'aoe')) { e.lungeT = 1; e.lungeX = clamp(m.tx - ex, -1, 1); e.lungeY = clamp(m.ty - ey, -1, 1) * 0.5; } }
+      if (m.id === myId && m.skill !== 'basic') K.sfx('skill');
       flashLight(ex, ey, color, 3 + tier, 300);
       switch (m.kind) {
         case 'melee': if (m.tx != null) { slash(ex, ey, m.tx, m.ty, color); emit(m.tx, m.ty - 0.4, 6 * big, { color, speed: 60, size: 5, life: 0.3 }); } break;
@@ -814,13 +880,14 @@
       const s = new PIXI.Sprite(tex.glow); s.anchor.set(0.5, 1); s.tint = 0xffd36b; s.blendMode = PIXI.BLEND_MODES.ADD; s.position.set(ex * 16, ey * 16); fxLayer.addChild(s);
       tween(1100, (k) => { s.width = 26 * (1 - k * 0.5); s.height = 120 * Math.sin(k * Math.PI); s.alpha = 1 - k; }, () => s.destroy());
       emit(ex, ey - 0.5, 50, { tex: tex.spark, color: [0xffd36b, 0xffffff, 0x9eeaff], speed: 70, vy: -60, size: 9, life: 1.2 }); ring(ex, ey, 2.4, 0xffd36b, 700, 4); flashLight(ex, ey, 0xffd36b, 8, 900);
-      if (m.id === myId) { addShake(5); const t = mkText('LEVEL UP!', 30, '#ffe27a', { dropShadow: true, dropShadowColor: '#ff9d2f', dropShadowBlur: 12, dropShadowDistance: 0 }); ui.addChild(t); tween(1500, (k) => { const s2 = toScreen(ex, ey - 2.2 - k * 0.8); t.position.set(s2.x, s2.y); t.alpha = k > 0.7 ? (1 - k) / 0.3 : 1; t.scale.set(k < 0.15 ? 0.5 + k / 0.15 * 0.7 : 1.2 - Math.min(0.2, k - 0.15)); }, () => t.destroy()); }
+      if (m.id === myId) { K.sfx('levelup'); K.haptic('levelup'); setTimeout(() => K.celebrate({ title: 'LEVEL UP', sub: `Level <b>${me ? +me.level : ''}</b> reached` }), 120); }
+      if (m.id === myId) addShake(5);
     } else if (m.fx === 'evolve') {
       const color = m.rank === 'skill' ? 0x9eeaff : RANKC[m.rank] || 0xffd36b;
       for (let i = 0; i < 4; i++) setTimeout(() => ring(ex, ey, 3 + i, color, 900, 6), i * 150);
       emit(ex, ey - 0.5, 120, { tex: tex.spark, color: [color, 0xffffff], speed: 120, vy: -40, size: 10, life: 1.5 }); flashLight(ex, ey, color, 14, 1400);
       if (m.id === myId) { addShake(m.rank === 'skill' ? 5 : 14); screenFlash(color); }
-    } else if (m.fx === 'craft') { emit(ex, ey - 0.6, 30, { tex: tex.spark, color: [0xffd36b, 0xffffff], speed: 40, vy: -30, size: 8, life: 1 }); const it = G.ITEMS[m.item]; if (it && e) { const t = mkText(it.icon, 30, '#fff'); ui.addChild(t); tween(1300, (k) => { const s = toScreen(ex, ey - 1.6 - k * 1.2); t.position.set(s.x, s.y); t.alpha = 1 - k * k; t.scale.set(0.6 + Math.min(1, k * 3) * 0.6); }, () => t.destroy()); } }
+    } else if (m.fx === 'craft') { const itc = G.ITEMS[m.item]; if (m.id === myId && itc) K.reward({ title: 'Crafted!', text: 'A memory of your old world takes shape.', items: [{ icon: itc.icon, label: itc.name, rarity: itc.key ? 'epic' : 'rare' }], button: 'Nice', ms: 2600 }); emit(ex, ey - 0.6, 30, { tex: tex.spark, color: [0xffd36b, 0xffffff], speed: 40, vy: -30, size: 8, life: 1 }); const it = G.ITEMS[m.item]; if (it && e) { const t = mkText(it.icon, 30, '#fff'); ui.addChild(t); tween(1300, (k) => { const s = toScreen(ex, ey - 1.6 - k * 1.2); t.position.set(s.x, s.y); t.alpha = 1 - k * k; t.scale.set(0.6 + Math.min(1, k * 3) * 0.6); }, () => t.destroy()); } }
     else if (m.fx === 'telegraph') { const g = new PIXI.Graphics(); fxLayer.addChild(g); tween(m.ms, (k) => { g.clear().beginFill(0xff2a2a, 0.12 + 0.15 * k).drawEllipse(m.x * 16, m.y * 16, m.r * 16, m.r * 16 * 0.6).endFill().lineStyle(2, 0xff5a5a, 0.9).drawEllipse(m.x * 16, m.y * 16, m.r * 16 * k, m.r * 16 * 0.6 * k); }, () => g.destroy()); }
     else if (m.fx === 'stomp') { ring(m.x, m.y, m.r * 1.2, 0xff7a4a, 600, 8); emit(m.x, m.y, 60, { color: [0xc9a26b, 0x8a6a4a, 0xff7a4a], speed: 140, size: 9, life: 0.7, blend: PIXI.BLEND_MODES.NORMAL }); addShake(10); }
     else if (m.fx === 'chest' || m.fx === 'rescue') { emit(m.x, m.y - 0.4, 50, { tex: tex.spark, color: [0xffd36b, 0xffffff, 0x9eeaff], speed: 80, vy: -30, size: 9, life: 1.1 }); flashLight(m.x, m.y, 0xffd36b, 7, 900); }
@@ -832,10 +899,24 @@
     const e = myEnt(); const fx0 = m.at.x, fy0 = m.at.y;
     for (let i = 0; i < 6; i++) { const s = new PIXI.Sprite(tex.dot); s.anchor.set(0.5); s.tint = 0xffd36b; s.blendMode = PIXI.BLEND_MODES.ADD; s.scale.set(0.3); fxLayer.addChild(s); const ox = (Math.random() - 0.5) * 1.2, oy = -Math.random(); tween(600 + i * 40, (k) => { const tx = e ? e.rx : fx0, ty = e ? e.ry - 0.5 : fy0; const kk = k < 0.4 ? 0 : (k - 0.4) / 0.6; s.position.set(lerp(fx0 + ox * Math.min(1, k * 3), tx, kk * kk) * 16, lerp(fy0 + oy * Math.min(1, k * 3), ty, kk * kk) * 16); }, () => s.destroy()); }
     dmgText(fx0, fy0 - 0.8, parts.join('  '), '#ffe9a8', 12);
+    // rarity beam on the drop spot: cyan for materials, violet for valuable, orange for the best finds, gold for coins
+    const best = Math.max(0, ...Object.entries(m.items || {}).filter(([, n]) => n > 0).map(([k]) => G.ITEMS[k]?.sell || 0));
+    const hasItems = Object.values(m.items || {}).some((n) => n > 0);
+    const beamC = best >= 60 ? 0xffb84d : best >= 25 ? 0xc77dff : hasItems ? 0x59d6ff : 0xffd36b;
+    lootBeam(fx0, fy0, beamC, best >= 25);
+    K.sfx(hasItems ? 'loot' : 'coin'); if (best >= 25) K.haptic('loot');
+  }
+  function lootBeam(x, y, color, big) {
+    const s = new PIXI.Sprite(tex.glow); s.anchor.set(0.5, 1); s.tint = color; s.blendMode = PIXI.BLEND_MODES.ADD; s.position.set(x * 16, y * 16); fxLayer.addChild(s);
+    const core = new PIXI.Sprite(tex.glow); core.anchor.set(0.5, 1); core.tint = 0xffffff; core.blendMode = PIXI.BLEND_MODES.ADD; core.position.set(x * 16, y * 16); fxLayer.addChild(core);
+    const H = big ? 140 : 90, dur = big ? 1600 : 1100;
+    tween(dur, (k) => { const up = Math.min(1, k * 5), fade = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1; s.width = (big ? 22 : 16) * (1 - k * 0.3); s.height = H * up; s.alpha = 0.85 * fade; core.width = s.width * 0.35; core.height = H * 0.9 * up; core.alpha = 0.9 * fade; }, () => { s.destroy(); core.destroy(); });
+    ring(x, y, big ? 1.6 : 1.1, color, 600, 3);
+    emit(x, y - 0.3, big ? 22 : 10, { tex: tex.spark, color: [color, 0xffffff], speed: 30, vy: -50, size: 7, life: 1, grow: -0.3 });
   }
   let redEl = null;
   function redFlash() { if (!redEl) { redEl = document.createElement('div'); redEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;box-shadow:inset 0 0 120px rgba(255,40,70,.75);opacity:0;transition:opacity .35s'; document.body.appendChild(redEl); } redEl.style.transition = 'none'; redEl.style.opacity = '1'; requestAnimationFrame(() => { redEl.style.transition = 'opacity .5s'; redEl.style.opacity = '0'; }); }
-  function screenFlash(color) { const el = document.createElement('div'); el.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:5;background:#${color.toString(16).padStart(6, '0')};mix-blend-mode:screen;opacity:.55;transition:opacity .6s`; document.body.appendChild(el); requestAnimationFrame(() => { el.style.opacity = '0'; }); setTimeout(() => el.remove(), 700); }
+  function screenFlash(color) { const el = document.createElement('div'); el.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:5;background:#${color.toString(16).padStart(6, '0')};mix-blend-mode:screen;opacity:${K.reduce ? 0.18 : 0.55};transition:opacity .6s`; document.body.appendChild(el); requestAnimationFrame(() => { el.style.opacity = '0'; }); setTimeout(() => el.remove(), 700); }
   function deadCountdown(m) { let s = Math.ceil(m.ms / 1000); const tick = () => { $('dead-t').textContent = `${m.lostXp ? `Lost ${m.lostXp} XP. ` : ''}Waking up ${m.home ? 'at home' : 'in town'} in ${s}…`; if (s-- > 0) setTimeout(tick, 1000); }; tick(); }
 
   // ---------- chat ----------
@@ -883,9 +964,9 @@
   function renderHud() {
     if (!me) return;
     $('hud-portrait').src = `/game/assets/portrait-${G.ORIGINS[me.origin].portrait}.webp`;
-    $('hud-name').textContent = me.name; $('hud-lvl').textContent = 'Lv ' + me.level;
+    $('hud-name').textContent = me.name; $('hud-lvl').textContent = 'Lv ' + me.level; $('hud-lvb').textContent = me.level;
     const rk = $('hud-rank'); rk.textContent = me.rank; rk.style.background = G.RANKS.find((r) => r.id === me.rank).css; rk.style.color = '#071020';
-    $('hud-gold').textContent = me.gold.toLocaleString();
+    K.count($('hud-gold'), me.gold);
     $('hud-tok').textContent = me.tokensToday ? `✦ ${me.tokensToday}/15` : '';
     if (me.standing) { const sd = me.standing; const law = $('hud-law'); law.innerHTML = `<span style="color:${sd.titleColor}">${esc(sd.titleName)}</span>${sd.wanted ? ` <b class="wanted">${'★'.repeat(sd.wanted)}</b>` : ''}${townDamagedUntil > Date.now() + clockSkew ? ' <span class="dmg">🔥</span>' : ''}`; show('jail', sd.jailUntil > Date.now() + clockSkew); }
     renderHudBars();
@@ -893,28 +974,83 @@
     const u = $('sk-4'); u.classList.toggle('locked', !!me.unique.hidden); u.querySelector('.ic').textContent = me.unique.hidden ? '？' : me.unique.icon; u.title = me.unique.hidden ? 'Hidden Unique Skill' : me.unique.name;
     if (!$('sk-0').dataset.w) $('sk-0').querySelector('.ic').textContent = me.bag?.crossbow ? '🎯' : '👊'; // gear-ui.js shows the equipped weapon
     $('q-dot').classList.toggle('hidden', !me.quests.some((q) => !q.done && q.have >= q.n));
+    renderQuestTrack();
     const e = myEnt(); if (e && e.rank !== me.rank) { e.rank = me.rank; e.lvl = me.level; setLabel(e); }
   }
   function renderHudBars() {
     if (!me) return; const mx = me.stats.hp;
-    $('hud-hp').style.width = clamp(me.hp / mx * 100, 0, 100) + '%'; $('hud-hp-t').textContent = `${Math.max(0, Math.round(me.hp))}/${mx}`;
-    $('hud-xp').style.width = clamp(me.xp / me.xpNext * 100, 0, 100) + '%';
+    K.bar($('hud-hpbar'), me.hp / mx, `${Math.max(0, Math.round(me.hp))}/${mx}`);
+    K.bar($('hud-xpbar'), me.xp / me.xpNext);
   }
+  // quest tracker: the first unfinished daily quest (ready-to-claim ones first); tap to open Quests. Finishing one pops a reward.
+  let questSeen = null;
+  function renderQuestTrack() {
+    const el = $('quest-track'); if (!el || !me || !me.quests) return;
+    const qs = me.quests; const q = qs.find((x) => !x.done && x.have >= x.n) || qs.find((x) => !x.done);
+    if (questSeen) for (const x of qs) if (x.done && questSeen[x.id] === false) questReward(x);
+    questSeen = Object.fromEntries(qs.map((x) => [x.id, !!x.done]));
+    if (!q) { el.classList.add('hidden'); return; }
+    const key = q.id + ':' + q.have; if (el.dataset.k && el.dataset.k !== key && !el.classList.contains('hidden')) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    el.dataset.k = key; el.classList.remove('hidden'); el.classList.toggle('ready', q.have >= q.n);
+    el.innerHTML = `<span class="qt-h">${K.icon('quests')}${q.have >= q.n ? 'Ready to turn in' : `Daily quest · ${qs.filter((x) => x.done).length}/${qs.length}`}</span><span class="qt-t">${esc(q.text)}</span><span class="qt-p"><i><b style="width:${clamp(q.have / q.n * 100, 0, 100)}%"></b></i>${q.have}/${q.n}</span>`;
+  }
+  function questReward(q) {
+    const items = [{ icon: '✦', label: `+${q.xp} XP`, rarity: 'rare' }, { html: K.icon('coin'), label: `+${q.gold}`, rarity: 'legendary' }];
+    K.reward({ title: 'Quest Complete', text: q.text, items, button: 'Collect', ms: 3200 });
+  }
+  $('quest-track')?.addEventListener('click', () => openSheet('quests'));
+  // HUD menu icons (the Armory button comes from gear-ui.js, which loads after this file)
+  document.addEventListener('DOMContentLoaded', () => { const a = $('hb-armory'); if (a && !a.querySelector('[data-ic]')) { const dot = a.querySelector('.dot'); a.textContent = ''; const sp = document.createElement('span'); sp.dataset.ic = 'armory'; a.appendChild(sp); if (dot) a.appendChild(dot); icons(a); } });
+  const cdWas = {};
   function updateCooldowns() {
     const t = performance.now();
-    for (let s = 0; s <= 4; s++) { const c = cooldowns[s]; const el = $('sk-' + s).querySelector('.cdr'); if (!c || c.until <= t) { el.style.setProperty('--p', '0%'); continue; } el.style.setProperty('--p', clamp((c.until - t) / c.ms * 100, 0, 100) + '%'); }
+    for (let s = 0; s <= 4; s++) {
+      const c = cooldowns[s]; const b = $('sk-' + s); const el = b.querySelector('.cdr'); const txt = b.querySelector('.cd-t');
+      if (!c || c.until <= t) {
+        el.style.setProperty('--p', '0%');
+        if (cdWas[s]) { cdWas[s] = false; b.classList.remove('cooling'); if (txt) txt.textContent = ''; if (s > 0 && c && c.ms >= 1500) { b.classList.remove('ready'); void b.offsetWidth; b.classList.add('ready'); K.sfx('ready'); } }
+        continue;
+      }
+      el.style.setProperty('--p', clamp((c.until - t) / c.ms * 100, 0, 100) + '%');
+      if (!cdWas[s]) { cdWas[s] = true; b.classList.add('cooling'); }
+      if (txt && c.ms >= 1500) { const left = (c.until - t) / 1000; const v = left >= 1 ? String(Math.ceil(left)) : left.toFixed(1); if (txt.textContent !== v) txt.textContent = v; }
+    }
   }
 
   // ================= SHEETS (panels) =================
   let sheetOpen = null, sheetArg = null, inviteFrom = null, lastPanel = null;
   let sheetTab = null;
-  function openSheet(kind, arg) { if (kind !== sheetOpen) sheetTab = null; sheetOpen = kind; sheetArg = arg; show('sheet'); refreshSheet(); }
-  function closeSheet() { keptFor = null; sheetOpen = null; show('sheet', false); }
+  // Menus: glass panel that slides up with a sound; the main menus share a tab strip so players hop between them.
+  const NAV = [['quests', 'quests', 'Quests'], ['bag', 'bag', 'Bag'], ['craft', 'craft', 'Craft'], ['party', 'party', 'Party'], ['property', 'home', 'Home'], ['market', 'market', 'Market'], ['land', 'land', 'Land'], ['law', 'law', 'Law']];
+  let sheetHideT = 0;
+  function renderNav() {
+    const nav = $('sheet-nav'); const on = NAV.some(([k]) => k === sheetOpen) && !(sheetOpen === 'bag' && sheetArg === 'home') && !(sheetOpen === 'quests' && sheetArg && sheetArg.greet);
+    nav.classList.toggle('hidden', !on); if (!on) return;
+    if (!nav.childElementCount) { nav.innerHTML = NAV.map(([k, ic, n]) => `<button type="button" data-nav="${k}" role="tab">${K.icon(ic)}<span>${n}</span></button>`).join(''); nav.addEventListener('click', (e) => { const b = e.target.closest('[data-nav]'); if (!b || b.dataset.nav === sheetOpen) return; K.sfx('tap'); const k = b.dataset.nav; if (k === 'property') net({ t: 'plot', op: 'list' }); if (k === 'market') net({ t: 'shop', op: 'list' }); if (k === 'land') net({ t: 'land', op: 'list' }); openSheet(k); }); }
+    nav.querySelectorAll('[data-nav]').forEach((b) => { const sel = b.dataset.nav === sheetOpen; b.classList.toggle('on', sel); b.setAttribute('aria-selected', sel); if (sel && b.scrollIntoView && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = Math.max(0, b.offsetLeft - nav.clientWidth / 2 + b.offsetWidth / 2); });
+  }
+  function openSheet(kind, arg) {
+    const wasClosed = $('sheet').classList.contains('hidden') || $('sheet').classList.contains('closing');
+    clearTimeout(sheetHideT); $('sheet').classList.remove('closing');
+    if (kind !== sheetOpen) sheetTab = null; const switching = !!sheetOpen && kind !== sheetOpen; sheetOpen = kind; sheetArg = arg; show('sheet');
+    if (wasClosed) K.sfx('open'); else if (switching) K.sfx('tap');
+    $('sheet').classList.toggle('refresh', !wasClosed && !switching);
+    refreshSheet(); renderNav();
+  }
+  function closeSheet() {
+    keptFor = null; const was = sheetOpen; sheetOpen = null;
+    if (!was || $('sheet').classList.contains('hidden')) { show('sheet', false); return; }
+    K.sfx('close'); $('sheet').classList.add('closing'); clearTimeout(sheetHideT);
+    sheetHideT = setTimeout(() => { $('sheet').classList.remove('closing'); show('sheet', false); }, 170);
+  }
   $('sheet-x').addEventListener('click', closeSheet);
+  $('sheet-body').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled && !b.dataset.set) K.sfx(b.classList.contains('primary') ? 'confirm' : 'click'); });
+  $('hud-menu').addEventListener('click', (e) => { if (e.target.closest('#hb-armory')) K.sfx('open'); });
   $('sheet').addEventListener('pointerdown', (e) => { if (e.target.id === 'sheet') closeSheet(); });
   document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.open; if (k === 'property') net({ t: 'plot', op: 'list' }); if (k === 'market') net({ t: 'shop', op: 'list' }); if (k === 'land') net({ t: 'land', op: 'list' }); openSheet(k); }));
   function panel(m) { lastPanel = m; if (m.panel === 'bounty') bountyData = m; openSheet(m.panel === 'shop' ? 'shop' : m.panel, m); }
   const icon = (k) => G.ITEMS[k]?.icon || '❔';
+  const rar = (k) => { const I = G.ITEMS[k]; if (!I) return ''; const v = I.sell || 0; return I.key ? 'r-epic' : v >= 60 ? 'r-legendary' : v >= 25 ? 'r-epic' : v >= 8 ? 'r-rare' : v >= 4 ? 'r-uncommon' : ''; };
   // Re-rendering a panel keeps whatever the player was typing (prices, amounts) instead of resetting it.
   const fieldKey = (el) => el.id || [...el.attributes].filter((x) => x.name.startsWith('data-') && x.name !== 'data-dirty').map((x) => x.name + '=' + x.value).join('&');
   $('sheet-body').addEventListener('input', (e) => { if (e.target.matches('input,select')) e.target.dataset.dirty = '1'; });
@@ -922,6 +1058,7 @@
   let keptFor = null;
   function refreshSheet() {
     const body = $('sheet-body'); const keep = {};
+    if (keptFor === sheetOpen) $('sheet').classList.add('refresh');
     if (keptFor === sheetOpen) body.querySelectorAll('input[data-dirty],select[data-dirty]').forEach((el) => { keep[fieldKey(el)] = el.value; });
     refreshSheetInner();
     keptFor = sheetOpen;
@@ -939,7 +1076,7 @@
     } else if (k === 'bag') {
       title.textContent = sheetArg === 'home' ? '🏠 Home storage' : '🎒 Bag';
       const atHome = me.homePlot && sheetArg === 'home';
-      const rows = (inv, where) => Object.entries(inv || {}).filter(([, n]) => n > 0).map(([it, n]) => { const I = G.ITEMS[it]; return `<div class="it"><span class="ic">${I.icon}</span><div class="tx"><b>${esc(I.name)}</b> ×${n}${I.key ? '<small>' + esc(Object.values(G.BLUEPRINTS).find((b) => b.out === it)?.effect || '') + '</small>' : ''}</div>${where === 'bag' && I.use ? `<button class="btn primary sm" data-use="${it}">Use</button>` : ''}${atHome && !I.key ? `<button class="btn ghost sm" data-${where === 'bag' ? 'dep' : 'wd'}="${it}" data-n="${n}">${where === 'bag' ? 'Store' : 'Take'}</button>` : ''}</div>`; }).join('');
+      const rows = (inv, where) => Object.entries(inv || {}).filter(([, n]) => n > 0).map(([it, n]) => { const I = G.ITEMS[it]; return `<div class="it ${rar(it)}"><span class="ic">${I.icon}</span><div class="tx"><b>${esc(I.name)}</b> ×${n}${I.key ? '<small>' + esc(Object.values(G.BLUEPRINTS).find((b) => b.out === it)?.effect || '') + '</small>' : ''}</div>${where === 'bag' && I.use ? `<button class="btn primary sm" data-use="${it}">Use</button>` : ''}${atHome && !I.key ? `<button class="btn ghost sm" data-${where === 'bag' ? 'dep' : 'wd'}="${it}" data-n="${n}">${where === 'bag' ? 'Store' : 'Take'}</button>` : ''}</div>`; }).join('');
       body.innerHTML = (atHome ? '<p class="note">Your home: storage, crafting bench and respawn point.</p><h4>Storage</h4>' + (rows(me.home, 'home') || '<p class="note">Empty.</p>') + '<h4>Bag</h4>' : '') + (rows(me.bag, 'bag') || '<p class="note">Your bag is empty. Defeat monsters and gather materials in the forest.</p>') + `<p class="note">${Object.keys(me.bag).length}/${G.BAG_SLOTS} slots · 🪙 ${me.gold} gold</p>`;
       body.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => net({ t: 'use', item: b.dataset.use })));
       body.querySelectorAll('[data-dep]').forEach((b) => b.addEventListener('click', () => net({ t: 'home', op: 'deposit', item: b.dataset.dep, n: +b.dataset.n })));
@@ -957,7 +1094,7 @@
     } else if (k === 'shop') {
       const m = sheetArg || lastPanel || {}; title.textContent = m.caravan ? '🐫 Merchant Caravan' : '🪙 Merchant Bram';
       const sellList = Object.entries(me.bag).filter(([it]) => !G.ITEMS[it].key && G.ITEMS[it].sell).map(([it, n]) => ({ id: it, n, price: Math.round(G.ITEMS[it].sell * (me.origin === 'merchant' ? 1.1 : 1)) }));
-      body.innerHTML = (m.greet ? `<p class="npc-greet">“${esc(m.greet)}” — Bram</p>` : '') + (m.caravan ? '' : '<button class="btn primary arm-open" data-armory>⚔️ Browse the Armory — weapons, outfits &amp; familiars</button>') + (me.standing && me.standing.priceMult !== 1 ? `<p class="note">${me.standing.priceMult > 1 ? '⬆' : '⬇'} Prices ×${me.standing.priceMult} (${townDamagedUntil > Date.now() + clockSkew ? 'town damaged / ' : ''}your standing with merchants)</p>` : '') + `<div class="tabs"><button class="on" data-tab="buy">Buy</button><button data-tab="sell">Sell</button></div><div data-pane="buy">${(m.items || []).map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b><small>${x.price} gold each</small></div><button class="btn ghost sm" data-buy="${x.id}" data-n="1">Buy 1</button><button class="btn primary sm" data-buy="${x.id}" data-n="5">×5</button></div>`).join('')}</div>
+      body.innerHTML = (m.greet ? `<p class="npc-greet">“${esc(m.greet)}” — Bram</p>` : '') + (m.caravan ? '' : '<button class="btn primary arm-open" data-armory>⚔️ Browse the Armory — weapons, outfits &amp; familiars</button>') + (me.standing && me.standing.priceMult !== 1 ? `<p class="note">${me.standing.priceMult > 1 ? '⬆' : '⬇'} Prices ×${me.standing.priceMult} (${townDamagedUntil > Date.now() + clockSkew ? 'town damaged / ' : ''}your standing with merchants)</p>` : '') + `<div class="tabs"><button class="on" data-tab="buy">Buy</button><button data-tab="sell">Sell</button></div><div data-pane="buy">${(m.items || []).map((x) => `<div class="it ${rar(x.id)}"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b><small>${x.price} gold each</small></div><button class="btn ghost sm" data-buy="${x.id}" data-n="1">Buy 1</button><button class="btn primary sm" data-buy="${x.id}" data-n="5">×5</button></div>`).join('')}</div>
         <div data-pane="sell" class="hidden">${sellList.map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b> ×${x.n}<small>${x.price} gold each</small></div><button class="btn ghost sm" data-sell="${x.id}" data-n="1">Sell 1</button><button class="btn primary sm" data-sell="${x.id}" data-n="${x.n}">All</button></div>`).join('') || '<p class="note">Nothing to sell.</p>'}</div><p class="note">🪙 ${me.gold} gold${me.origin === 'merchant' ? ' · Haggler: 15% off' : ''}</p>`;
       body.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { body.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b)); body.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab)); }));
       body.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => net({ t: 'buy', item: b.dataset.buy, n: +b.dataset.n, caravan: !!m.caravan })));
@@ -993,8 +1130,10 @@
     } else if (k === 'more') {
       title.textContent = '⋯ Menu';
       body.innerHTML = `<div class="it"><span class="ic">ℹ️</span><div class="tx"><b>${esc(me.name)}</b><small>${esc(G.ORIGINS[me.origin].name)} · ${esc(G.ORIGINS[me.origin].perk)}: ${esc(G.ORIGINS[me.origin].perkText)}</small><small>HP ${me.stats.hp} · ATK ${me.stats.atk} · DEF ${me.stats.def} · LUCK ${me.stats.luck} · SPD ${me.stats.spd}</small><small>Skills: ${me.skills.map((s) => `${G.SKILLS[s.id].tiers[s.tier - 1]} (${s.uses})`).join(' · ')}</small><small>Unique: ${me.unique.hidden ? (me.unique.exists ? '??? (a hidden condition exists)' : 'none for this combination') : esc(me.unique.name)}</small></div></div>
+        <h4>Settings</h4><div class="set-row"><button class="uik-btn ${K.muted ? 'off' : ''}" data-set="sound">${K.icon(K.muted ? 'mute' : 'sound')} Sound ${K.muted ? 'off' : 'on'}</button><button class="uik-btn ${K.musicOn && !K.muted ? '' : 'off'}" data-set="music">${K.icon('music')} Music ${K.musicOn ? 'on' : 'off'}</button>${navigator.vibrate ? `<button class="uik-btn ${K.hapticsOn ? '' : 'off'}" data-set="haptics">${K.icon('vibrate')} Vibration ${K.hapticsOn ? 'on' : 'off'}</button>` : ''}</div>
         <button class="btn ghost" data-go="law">⚖️ Reputation &amp; law</button><button class="btn ghost" data-go="market">📋 Market board</button><button class="btn ghost" data-go="land">🌲 Land parcels</button>
         <a class="btn ghost" href="/game/credits">Credits</a><a class="btn ghost" href="/">Back to Pass or Cash</a>`;
+      body.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => { const w = b.dataset.set; if (w === 'sound') K.setMuted(!K.muted); if (w === 'music') K.setMusic(!K.musicOn); if (w === 'haptics') { K.setHaptics(!K.hapticsOn); K.haptic('tap'); } K.sfx('click'); refreshSheet(); }));
       body.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { const k2 = b.dataset.go; if (k2 === 'market') net({ t: 'shop', op: 'list' }); if (k2 === 'land') net({ t: 'land', op: 'list' }); openSheet(k2); }));
     }
   }

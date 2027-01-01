@@ -10,6 +10,9 @@
 <script src="/game-touch.js" data-controls="#joy, .skills, #stage canvas"></script>
 <link rel="stylesheet" href="/game/game.css">
 <link rel="stylesheet" href="/game/gear.css">
+<link rel="stylesheet" href="/game/ui-kit.css">
+<link rel="stylesheet" href="/game/isekai-polish.css">
+<link rel="preload" href="/game/assets/fonts/exo2-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
 <div id="stage" aria-hidden="true"></div>
@@ -18,13 +21,17 @@
 <!-- ===== Title / gate ===== -->
 <section id="scr-title" class="screen hidden" aria-label="Isekai title">
   <div class="title-art"></div>
+  <div class="title-glow" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="title-hero" class="title-hero" aria-hidden="true"></div>
   <div class="title-box">
-    <p class="kicker">Pass or Cash presents</p>
-    <h1 class="logo">ISEKAI<span>I woke up in another world</span></h1>
+    <p class="kicker uik-kicker">Pass or Cash presents</p>
+    <h1 class="logo uik-logo" data-text="ISEKAI">ISEKAI</h1>
+    <p class="title-tag">I woke up in another world</p>
     <p id="title-msg" class="sub">A tiny online world. Level up fast, pick 3 skills, craft what you remember from home.</p>
     <div id="title-actions" class="row"></div>
-    <a class="credits-link" href="/game/credits">Credits</a> · <a class="credits-link" href="/cart-rush">🛒 Cart Rush</a> · <a class="credits-link" href="/">Back to Pass or Cash</a>
+    <nav class="title-links"><a class="credits-link" href="/game/credits">Credits</a><a class="credits-link" href="/cart-rush">Cart Rush</a><a class="credits-link" href="/">Back to Pass or Cash</a></nav>
   </div>
+  <button id="title-sound" class="uik-icon-btn title-sound" aria-label="Sound on" type="button"></button>
 </section>
 
 <!-- ===== Intro cinematic ===== -->
@@ -72,40 +79,40 @@
 
 <!-- ===== In-game HUD ===== -->
 <section id="hud" class="hidden" aria-label="Game">
-  <div id="hud-me" class="glass">
-    <div class="pf"><img id="hud-portrait" alt=""><span id="hud-rank" class="rank-chip">F</span></div>
+  <div id="hud-me" class="glass hud-card">
+    <div class="pf"><span class="pf-ring" aria-hidden="true"></span><img id="hud-portrait" alt=""><span id="hud-rank" class="rank-chip">F</span><span id="hud-lvb" class="lv-badge" aria-hidden="true">1</span></div>
     <div class="bars">
       <div class="nm"><b id="hud-name"></b> <span id="hud-lvl" class="lvl"></span></div>
-      <div class="bar hp"><i id="hud-hp"></i><span id="hud-hp-t"></span></div>
-      <div class="bar xp"><i id="hud-xp"></i><span id="hud-xp-t"></span></div>
-      <div class="gold">🪙 <span id="hud-gold">0</span> <span id="hud-tok" class="tok" title="Reward tokens earned today (max 15)"></span></div>
+      <div id="hud-hpbar" class="bar hp uik-bar"><b class="uik-ghost"></b><i id="hud-hp" class="uik-fill"></i><span id="hud-hp-t" class="uik-bar-t"></span></div>
+      <div id="hud-xpbar" class="bar xp uik-bar"><i id="hud-xp" class="uik-fill"></i><span id="hud-xp-t" class="uik-bar-t"></span></div>
       <div id="hud-law" class="law"></div>
     </div>
   </div>
-  <div id="hud-zone" class="zone-pill glass"></div>
+  <div id="hud-cur" class="hud-cur"><span class="uik-pill" title="In-game gold"><span class="pill-ic" data-ic="coin"></span><b id="hud-gold">0</b></span><span id="hud-tok" class="uik-pill tok" title="Reward tokens earned today (max 15)"></span></div>
+  <button id="quest-track" class="quest-track glass hidden" type="button" aria-label="Quests"></button>
   <div id="hud-menu">
-    <button data-open="quests" class="hb glass" aria-label="Quests">📜<i id="q-dot" class="dot hidden"></i></button>
-    <button data-open="bag" class="hb glass" aria-label="Bag">🎒</button>
-    <button data-open="craft" class="hb glass" aria-label="Crafting">🛠️</button>
-    <button data-open="party" class="hb glass" aria-label="Party">👥</button>
-    <button data-open="property" class="hb glass" aria-label="Property">🏠</button>
-    <button data-open="market" class="hb glass" aria-label="Market">📋</button>
-    <button data-open="land" class="hb glass" aria-label="Land">🌲</button>
-    <button data-open="law" class="hb glass" aria-label="Reputation">⚖️</button>
-    <button data-open="more" class="hb glass" aria-label="Menu">⋯</button>
+    <button data-open="quests" class="hb glass" aria-label="Quests"><span data-ic="quests"></span><i id="q-dot" class="dot uik-badge hidden"></i></button>
+    <button data-open="bag" class="hb glass" aria-label="Bag"><span data-ic="bag"></span></button>
+    <button data-open="craft" class="hb glass" aria-label="Crafting"><span data-ic="craft"></span></button>
+    <button data-open="party" class="hb glass" aria-label="Party"><span data-ic="party"></span></button>
+    <button data-open="property" class="hb glass" aria-label="Property"><span data-ic="home"></span></button>
+    <button data-open="market" class="hb glass" aria-label="Market"><span data-ic="market"></span></button>
+    <button data-open="land" class="hb glass" aria-label="Land"><span data-ic="land"></span></button>
+    <button data-open="law" class="hb glass" aria-label="Reputation"><span data-ic="law"></span></button>
+    <button data-open="more" class="hb glass" aria-label="Menu"><span data-ic="more"></span></button>
   </div>
-  <canvas id="minimap" width="120" height="90" class="glass" aria-label="Minimap"></canvas>
+  <div id="mm-wrap" class="mm-wrap"><canvas id="minimap" width="128" height="128" aria-label="Minimap"></canvas><span class="mm-ring" aria-hidden="true"></span><span class="mm-n" aria-hidden="true">N</span><div id="hud-zone" class="zone-pill"></div></div>
   <div id="event-banner" class="event-banner hidden" role="status"></div>
   <div id="chat-log" class="chat-log" aria-live="polite"></div>
   <form id="chat-form" class="chat-form hidden"><input id="chat-in" maxlength="140" placeholder="Say something… (/p for party)" aria-label="Chat"><button class="btn primary sm">Send</button></form>
-  <button id="chat-btn" class="hb glass chat-btn" aria-label="Chat">💬</button>
-  <div id="joy" class="joy" aria-hidden="true"><div class="joy-base"><div class="joy-knob"></div></div></div>
+  <button id="chat-btn" class="hb glass chat-btn" aria-label="Chat"><span data-ic="chat"></span></button>
+  <div id="joy" class="joy" aria-hidden="true"><div class="joy-base"><span class="joy-ring"></span><span class="joy-dir"></span><div class="joy-knob"></div></div></div>
   <div id="skills" class="skills">
     <button id="sk-0" class="sk basic" data-slot="0" aria-label="Attack"><span class="ic">👊</span><i class="cdr"></i></button>
-    <button id="sk-1" class="sk" data-slot="1"><span class="ic"></span><b class="tier"></b><i class="cdr"></i></button>
-    <button id="sk-2" class="sk" data-slot="2"><span class="ic"></span><b class="tier"></b><i class="cdr"></i></button>
-    <button id="sk-3" class="sk" data-slot="3"><span class="ic"></span><b class="tier"></b><i class="cdr"></i></button>
-    <button id="sk-4" class="sk uniq locked" data-slot="4" aria-label="Unique skill"><span class="ic">？</span><i class="cdr"></i></button>
+    <button id="sk-1" class="sk" data-slot="1"><span class="ic"></span><b class="tier"></b><i class="cdr"></i><em class="cd-t"></em></button>
+    <button id="sk-2" class="sk" data-slot="2"><span class="ic"></span><b class="tier"></b><i class="cdr"></i><em class="cd-t"></em></button>
+    <button id="sk-3" class="sk" data-slot="3"><span class="ic"></span><b class="tier"></b><i class="cdr"></i><em class="cd-t"></em></button>
+    <button id="sk-4" class="sk uniq locked" data-slot="4" aria-label="Unique skill"><span class="ic">？</span><i class="cdr"></i><em class="cd-t"></em></button>
     <button id="sk-act" class="sk act hidden" aria-label="Interact"><span class="ic">✋</span><em></em></button>
   </div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
@@ -114,11 +121,12 @@
 </section>
 
 <div id="sys-layer" aria-live="assertive"></div>
-<div id="sheet" class="sheet hidden" role="dialog" aria-modal="true"><div class="sheet-card glass"><header><h3 id="sheet-title"></h3><button id="sheet-x" class="x" aria-label="Close">✕</button></header><div id="sheet-body" class="sheet-body"></div></div></div>
-<div id="loading" class="loading"><div class="spinner"></div><p>Connecting to the other world…</p></div>
+<div id="sheet" class="sheet hidden" role="dialog" aria-modal="true"><div class="sheet-card glass"><header><h3 id="sheet-title"></h3><button id="sheet-x" class="x" aria-label="Close">✕</button></header><nav id="sheet-nav" class="uik-tabs sheet-nav hidden" aria-label="Menus"></nav><div id="sheet-body" class="sheet-body"></div></div></div>
+<div id="loading" class="loading uik-splash"><div class="uik-aurora"></div><div class="uik-stars"></div></div>
+<script src="/game/ui-kit.js"></script>
+<script>UIKit.init({ key: 'isekai' }); window.__isekaiSplash = UIKit.mountSplash(document.getElementById('loading'), { title: 'ISEKAI', kicker: 'Pass or Cash', label: 'Opening the gate', fine: 'In-game gold only · no real money', tips: ['Tap a monster to lock on: you keep attacking while you stand next to it.', 'Pick 3 Major Skills. Some combinations hide a secret Unique Skill.', 'Use a skill often and it evolves to a stronger tier.', 'Guild Receptionist Mira hands out 3 daily quests. They reset at midnight (New York).', 'Craft things you remember from your old world at the Workshop or your home bench.', 'Bank your gold with Lys: banked gold cannot be stolen or fined.', 'The Lawless Wilds are PvP. Everywhere else, crimes need a witness.', 'Visit Bram and open the Armory for weapons, outfits and familiars.'] }); window.__isekaiSplash.progress(0.08);</script>
 
 <script src="/pop.js"></script>
-<script src="/game/vendor/pixi.min.js"></script>
 <script src="/game/data.js"></script>
 <script src="/game/gear.js"></script>
 <script src="/game/client.js"></script>

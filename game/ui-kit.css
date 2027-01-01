@@ -1,0 +1,186 @@
+/* Pass or Cash game UI kit — shared "premium mobile RPG" look for every game (glassy neon purple / pink / cyan).
+   Self-hosted OFL fonts (Exo 2 display, Nunito UI), tokens, splash/loader, hero buttons, glass panels, currency pills,
+   animated bars with a damage ghost, red-dot badges, toast banners, reward popup, level-up celebration, tabs,
+   rarity cards with shimmer. Pair with /game/ui-kit.js (sound, haptics, helpers). Everything is prefixed uik-.
+   Reduced motion: honours prefers-reduced-motion and the .uik-reduce class on <html>. */
+@font-face { font-family: 'UIK Display'; src: url(/game/assets/fonts/exo2-latin.woff2) format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: 'UIK Display'; src: url(/game/assets/fonts/exo2-italic-latin.woff2) format('woff2'); font-weight: 100 900; font-style: italic; font-display: swap; }
+@font-face { font-family: 'UIK Body'; src: url(/game/assets/fonts/nunito-latin.woff2) format('woff2'); font-weight: 200 1000; font-style: normal; font-display: swap; }
+:root {
+  --uik-display: 'UIK Display', 'Trebuchet MS', ui-sans-serif, system-ui, sans-serif;
+  --uik-body: 'UIK Body', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --uik-cyan: #59d6ff; --uik-violet: #8c7bff; --uik-pink: #ff7ad9; --uik-gold: #ffd36b; --uik-red: #ff4d6d; --uik-green: #6dffb0;
+  --uik-ink: #eef3ff; --uik-muted: #a3b2d8; --uik-bg: #070a14;
+  --uik-glass: linear-gradient(160deg, rgba(36, 30, 84, .62), rgba(10, 14, 34, .72));
+  --uik-line: rgba(170, 200, 255, .22); --uik-line-hi: rgba(200, 225, 255, .5);
+  --uik-neon: linear-gradient(135deg, #59d6ff 0%, #8c7bff 52%, #ff7ad9 100%);
+  --r-common: #b8c2d8; --r-uncommon: #6dffb0; --r-rare: #59d6ff; --r-epic: #c77dff; --r-legendary: #ffb84d; --r-mythic: #ff5a8a;
+  --uik-ease-out: cubic-bezier(.16, 1, .3, 1); --uik-ease-back: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* ---------- type ---------- */
+.uik-display { font-family: var(--uik-display); font-weight: 900; letter-spacing: .02em; }
+.uik-logo { position: relative; display: inline-block; margin: 0; font-family: var(--uik-display); font-style: italic; font-weight: 900; line-height: .86; letter-spacing: .04em;
+  background: linear-gradient(180deg, #ffffff 8%, #d9f4ff 38%, #9fd8ff 55%, #b79bff 78%, #ff9be6 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(40, 20, 90, .9)) drop-shadow(0 0 22px rgba(140, 123, 255, .65)); }
+.uik-logo::after { content: attr(data-text); position: absolute; inset: 0; background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .95) 48%, transparent 58%); background-size: 260% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: uikShine 4.2s ease-in-out .8s 3 both; pointer-events: none; }
+@keyframes uikShine { 0%, 55% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+.uik-kicker { font-family: var(--uik-display); font-weight: 700; letter-spacing: .42em; text-transform: uppercase; font-size: 11px; color: #c9d6ff; opacity: .85; }
+
+/* ---------- glass ---------- */
+.uik-glass { background: var(--uik-glass); border: 1px solid var(--uik-line); box-shadow: 0 10px 30px rgba(0, 0, 10, .45), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(140, 123, 255, .06);
+  -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%); }
+.uik-neon-edge { position: relative; }
+.uik-neon-edge::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: linear-gradient(135deg, rgba(89, 214, 255, .8), rgba(140, 123, 255, .25) 40%, rgba(255, 122, 217, .7));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+
+/* ---------- buttons ---------- */
+.uik-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 20px; border-radius: 16px; font-family: var(--uik-display); font-weight: 800; letter-spacing: .04em;
+  color: #fff; text-decoration: none; background: rgba(255, 255, 255, .08); border: 1px solid var(--uik-line); transition: transform .15s var(--uik-ease-back), box-shadow .2s, filter .2s; overflow: hidden; }
+.uik-btn:active { transform: scale(.95); }
+.uik-btn.primary { color: #0a0f24; border: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 52%), var(--uik-neon);
+  box-shadow: 0 8px 26px rgba(140, 123, 255, .45), 0 0 0 1px rgba(255, 255, 255, .35) inset, 0 -3px 0 rgba(40, 20, 90, .35) inset; }
+.uik-btn.gold { color: #2a1600; border: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .6), rgba(255, 255, 255, 0) 52%), linear-gradient(135deg, #ffe9a0, #ffb84d 60%, #ff8a4d); box-shadow: 0 8px 24px rgba(255, 184, 77, .45), 0 -3px 0 rgba(120, 50, 0, .35) inset; }
+/* Big glossy call to action, e.g. "Tap to Start" */
+.uik-hero { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 240px; padding: 18px 40px; border-radius: 999px; border: 0; cursor: pointer;
+  font-family: var(--uik-display); font-style: italic; font-weight: 900; font-size: 22px; letter-spacing: .14em; text-transform: uppercase; color: #fff; text-decoration: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, .02) 50%, rgba(0, 0, 0, .12)), linear-gradient(110deg, #36c6ff, #7b6bff 45%, #e85cf0 80%, #ff7ab8);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .55), 0 0 0 6px rgba(140, 123, 255, .25), 0 14px 40px rgba(140, 90, 255, .55), 0 -4px 0 rgba(40, 10, 90, .35) inset;
+  text-shadow: 0 2px 0 rgba(40, 10, 90, .55), 0 0 18px rgba(255, 255, 255, .6); overflow: hidden; isolation: isolate; animation: uikHeroPulse 2.4s ease-in-out infinite; transition: transform .16s var(--uik-ease-back); }
+.uik-hero::before { content: ""; position: absolute; left: 10%; right: 10%; top: 4px; height: 42%; border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0)); z-index: -1; }
+.uik-hero::after { content: ""; position: absolute; top: -20%; bottom: -20%; width: 34%; left: 0; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .75), transparent); transform: translateX(-160%) skewX(-20deg); animation: uikSweep 3s ease-in-out infinite; z-index: 1; }
+.uik-hero:active { transform: scale(.95); }
+.uik-hero small { font-size: 11px; letter-spacing: .18em; font-style: normal; opacity: .85; }
+@keyframes uikHeroPulse { 0%, 100% { filter: brightness(1) saturate(1); } 50% { filter: brightness(1.14) saturate(1.2); } } /* filter, not transform: the button's box stays put (tap targets / automation need a stable box) */
+@keyframes uikSweep { 0%, 50% { transform: translateX(-160%) skewX(-20deg); } 100% { transform: translateX(420%) skewX(-20deg); } }
+/* round icon button (HUD) */
+.uik-icon-btn { position: relative; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; color: #eaf2ff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .02) 55%), linear-gradient(160deg, rgba(48, 38, 110, .78), rgba(12, 16, 40, .82));
+  border: 1px solid rgba(190, 210, 255, .3); box-shadow: 0 6px 16px rgba(0, 0, 12, .45), inset 0 1px 0 rgba(255, 255, 255, .22); transition: transform .14s var(--uik-ease-back), box-shadow .2s; }
+.uik-icon-btn:active { transform: scale(.9); }
+.uik-icon-btn svg { width: 60%; height: 60%; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+
+/* ---------- icons (SVG from UIKit.icon) ---------- */
+.uik-ic { width: 1em; height: 1em; display: inline-block; vertical-align: -.14em; flex: none; }
+
+/* ---------- currency pill ---------- */
+.uik-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 3px; border-radius: 999px; font-family: var(--uik-display); font-weight: 800; font-size: 14px; color: #fff3d0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, 0)), rgba(10, 12, 30, .72); border: 1px solid rgba(255, 211, 107, .45); box-shadow: 0 4px 14px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .15);
+  font-variant-numeric: tabular-nums; white-space: nowrap; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.uik-pill .uik-coin { width: 24px; height: 24px; }
+.uik-pill.gem { color: #dff6ff; border-color: rgba(89, 214, 255, .5); }
+.uik-pill.bump { animation: uikBump .45s var(--uik-ease-back); }
+@keyframes uikBump { 30% { transform: scale(1.14); filter: brightness(1.4); } }
+
+/* ---------- bars ---------- */
+.uik-bar { position: relative; height: 12px; border-radius: 999px; overflow: hidden; background: linear-gradient(180deg, rgba(0, 0, 0, .6), rgba(20, 24, 50, .7)); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 255, 255, .12); }
+.uik-bar > .uik-ghost, .uik-bar > .uik-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit; }
+.uik-bar > .uik-ghost { background: linear-gradient(90deg, #fff3c4, #ffb36b); opacity: .85; transition: width .6s cubic-bezier(.5, 0, .4, 1) .35s; }
+.uik-bar > .uik-fill { transition: width .28s var(--uik-ease-out); background: var(--uik-fill, linear-gradient(90deg, #ff2e63, #ff7a9a)); box-shadow: 0 0 12px var(--uik-glow, rgba(255, 60, 110, .7)); }
+.uik-bar > .uik-fill::after { content: ""; position: absolute; inset: 0 0 50% 0; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0)); }
+.uik-bar.heal > .uik-ghost { background: linear-gradient(90deg, #b9ffd9, #6dffb0); transition: width .2s; }
+.uik-bar.ticks::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0, 0, 0, .35) calc(10% - 1px) 10%); pointer-events: none; }
+.uik-bar .uik-bar-t { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 800 9.5px/1 var(--uik-display); color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; z-index: 2; font-variant-numeric: tabular-nums; }
+.uik-bar.low > .uik-fill { animation: uikLow .9s ease-in-out infinite; }
+@keyframes uikLow { 50% { filter: brightness(1.6); } }
+
+/* ---------- red-dot badge ---------- */
+.uik-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font: 900 10px/1 var(--uik-display); color: #fff; font-style: normal;
+  background: radial-gradient(circle at 35% 30%, #ff9bb0, #ff2e63 60%, #c4103e); border: 1.5px solid #fff; box-shadow: 0 0 10px rgba(255, 46, 99, .8); animation: uikDot 1.8s ease-in-out infinite; z-index: 3; }
+.uik-badge:empty { min-width: 12px; width: 12px; height: 12px; padding: 0; top: -2px; right: -2px; }
+@keyframes uikDot { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.3); } 24% { transform: scale(1); } }
+
+/* ---------- toast banners ---------- */
+.uik-banners { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 80; display: grid; gap: 8px; justify-items: center; pointer-events: none; width: min(92vw, 460px); }
+.uik-banner { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px 10px 10px; border-radius: 16px; color: #fff; font: 700 14px/1.3 var(--uik-body);
+  background: linear-gradient(100deg, rgba(34, 24, 86, .92), rgba(12, 16, 40, .92)); border: 1px solid rgba(190, 210, 255, .28); box-shadow: 0 12px 30px rgba(0, 0, 10, .5), inset 0 1px 0 rgba(255, 255, 255, .15);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); animation: uikBanner 3.2s var(--uik-ease-out) forwards; overflow: hidden; position: relative; }
+.uik-banner::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--uik-accent, var(--uik-neon)); }
+.uik-banner .uik-bi { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none; font-size: 18px; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.uik-banner b { font-family: var(--uik-display); letter-spacing: .02em; }
+.uik-banner.good { --uik-accent: linear-gradient(#6dffb0, #59d6ff); } .uik-banner.bad { --uik-accent: linear-gradient(#ff4d6d, #ff9a5c); } .uik-banner.gold { --uik-accent: linear-gradient(#ffe9a0, #ffb84d); }
+@keyframes uikBanner { 0% { opacity: 0; transform: translateY(-18px) scale(.94); } 9%, 84% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px) scale(.97); } }
+
+/* ---------- reward popup ---------- */
+.uik-modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: radial-gradient(circle at 50% 45%, rgba(40, 20, 90, .55), rgba(2, 3, 10, .82)); animation: uikFade .25s ease-out; }
+.uik-modal.out { animation: uikFadeOut .25s ease-in forwards; }
+@keyframes uikFade { from { opacity: 0; } } @keyframes uikFadeOut { to { opacity: 0; } }
+.uik-rays { position: absolute; left: 50%; top: 45%; width: 180vmax; height: 180vmax; margin: -90vmax 0 0 -90vmax; pointer-events: none; opacity: .5;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 220, 140, .22) 0 6deg, transparent 6deg 18deg); -webkit-mask: radial-gradient(circle, #000 0, transparent 45%); mask: radial-gradient(circle, #000 0, transparent 45%); animation: uikSpin 24s linear infinite; }
+@keyframes uikSpin { to { transform: rotate(360deg); } }
+.uik-reward { position: relative; width: min(92vw, 380px); padding: 26px 20px 20px; border-radius: 26px; text-align: center; color: #fff;
+  background: radial-gradient(120% 70% at 50% 0%, rgba(255, 211, 107, .22), transparent 60%), linear-gradient(170deg, rgba(44, 32, 104, .96), rgba(12, 14, 36, .97));
+  border: 1px solid rgba(255, 225, 160, .45); box-shadow: 0 0 0 1px rgba(255, 255, 255, .06) inset, 0 30px 80px rgba(0, 0, 0, .6), 0 0 60px rgba(255, 184, 77, .25); animation: uikPop .55s var(--uik-ease-back) both; }
+.uik-reward h2 { margin: 0; font-family: var(--uik-display); font-style: italic; font-weight: 900; font-size: 30px; letter-spacing: .08em; text-transform: uppercase;
+  background: linear-gradient(180deg, #fff, #ffe9a0 50%, #ffb84d); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 rgba(90, 40, 0, .7)) drop-shadow(0 0 14px rgba(255, 184, 77, .6)); }
+.uik-reward p { margin: 6px 0 14px; color: var(--uik-muted); font: 600 14px/1.4 var(--uik-body); }
+.uik-loot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 6px 0 18px; }
+.uik-loot-i { --rc: var(--r-common); position: relative; width: 74px; padding: 10px 4px 8px; border-radius: 16px; display: grid; justify-items: center; gap: 4px; font: 800 12px/1.2 var(--uik-display);
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--rc) 35%, transparent), rgba(10, 12, 30, .8) 70%); border: 1px solid color-mix(in srgb, var(--rc) 70%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--rc) 40%, transparent), inset 0 1px 0 rgba(255, 255, 255, .2); animation: uikPop .5s var(--uik-ease-back) both; animation-delay: calc(.25s + var(--i, 0) * .08s); overflow: hidden; }
+.uik-loot-i .ic { font-size: 28px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .5)); }
+.uik-loot-i::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent); animation: uikSheen 2.4s ease-in-out infinite; pointer-events: none; }
+@keyframes uikSheen { 0%, 35% { transform: translateX(-130%) skewX(-18deg); } 100% { transform: translateX(330%) skewX(-18deg); } }
+@keyframes uikPop { 0% { opacity: 0; transform: scale(.4) translateY(14px); } 70% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+.uik-burst { position: absolute; left: 50%; top: 40px; width: 0; height: 0; pointer-events: none; }
+.uik-burst i { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--c, #ffd36b); box-shadow: 0 0 10px var(--c, #ffd36b); animation: uikBurst .9s var(--uik-ease-out) forwards; animation-delay: var(--d, 0s); opacity: 0; }
+@keyframes uikBurst { 0% { opacity: 1; transform: translate(0, 0) scale(1.3); } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(.3); } }
+
+/* ---------- level-up celebration ---------- */
+.uik-levelup { position: fixed; inset: 0; z-index: 85; pointer-events: none; display: grid; place-items: center; }
+.uik-levelup .uik-lu-band { position: relative; width: 100%; padding: 14px 0 16px; text-align: center; background: linear-gradient(90deg, transparent, rgba(60, 30, 140, .78) 20%, rgba(120, 50, 180, .85) 50%, rgba(60, 30, 140, .78) 80%, transparent);
+  border-top: 1px solid rgba(255, 230, 160, .55); border-bottom: 1px solid rgba(255, 230, 160, .55); animation: uikBand 2.6s var(--uik-ease-out) forwards; overflow: hidden; }
+.uik-levelup .uik-lu-band::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .35) 50%, transparent 70%); background-size: 250% 100%; animation: uikShimmer 1.4s ease-out .2s 1 both; }
+.uik-levelup h2 { margin: 0; font-family: var(--uik-display); font-style: italic; font-weight: 900; font-size: clamp(36px, 10vw, 64px); letter-spacing: .1em; line-height: 1;
+  background: linear-gradient(180deg, #fff 10%, #ffe9a0 45%, #ffb84d 75%, #ff7a4d); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 0 rgba(90, 30, 0, .8)) drop-shadow(0 0 22px rgba(255, 184, 77, .8)); animation: uikSlam .6s var(--uik-ease-back) both; }
+.uik-levelup p { margin: 6px 0 0; font: 800 15px/1.2 var(--uik-display); letter-spacing: .2em; text-transform: uppercase; color: #e6e0ff; animation: uikFade .5s .3s both; }
+.uik-levelup p b { color: #ffe27a; font-size: 20px; }
+@keyframes uikBand { 0% { opacity: 0; transform: scaleY(.2); } 12% { opacity: 1; transform: none; } 82% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+@keyframes uikSlam { 0% { opacity: 0; transform: scale(2.2); letter-spacing: .5em; } 100% { opacity: 1; transform: none; } }
+@keyframes uikShimmer { 0% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+
+/* ---------- tabs ---------- */
+.uik-tabs { position: relative; display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: rgba(0, 0, 0, .32); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); overflow-x: auto; scrollbar-width: none; }
+.uik-tabs::-webkit-scrollbar { display: none; }
+.uik-tabs > button { position: relative; flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 12px; font: 800 13px/1 var(--uik-display); letter-spacing: .03em; color: var(--uik-muted); transition: color .2s, background .25s, box-shadow .25s; }
+.uik-tabs > button .uik-ic { font-size: 16px; }
+.uik-tabs > button.on { color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .02)), linear-gradient(135deg, rgba(89, 214, 255, .45), rgba(140, 123, 255, .5) 55%, rgba(255, 122, 217, .45)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3), 0 4px 14px rgba(140, 123, 255, .35); }
+
+/* ---------- rarity cards ---------- */
+.uik-card { --rc: var(--r-common); position: relative; border-radius: 16px; overflow: hidden; background: linear-gradient(170deg, color-mix(in srgb, var(--rc) 18%, rgba(20, 22, 50, .9)), rgba(10, 12, 30, .92));
+  border: 1px solid color-mix(in srgb, var(--rc) 55%, transparent); box-shadow: 0 6px 18px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .12); }
+.uik-card.r-uncommon { --rc: var(--r-uncommon); } .uik-card.r-rare { --rc: var(--r-rare); } .uik-card.r-epic { --rc: var(--r-epic); } .uik-card.r-legendary { --rc: var(--r-legendary); } .uik-card.r-mythic { --rc: var(--r-mythic); }
+.uik-card.r-epic::after, .uik-card.r-legendary::after, .uik-card.r-mythic::after, .uik-card.shine::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%; pointer-events: none; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .22), transparent); animation: uikSheen 3s ease-in-out infinite; }
+
+/* ---------- splash / loading ---------- */
+.uik-splash { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; overflow: hidden; color: #fff; background: #05060f; transition: opacity .6s ease, visibility .6s; }
+.uik-splash.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.uik-splash .uik-aurora { position: absolute; inset: -30%; background: radial-gradient(40% 35% at 30% 35%, rgba(140, 123, 255, .55), transparent 70%), radial-gradient(35% 30% at 72% 60%, rgba(255, 122, 217, .42), transparent 70%), radial-gradient(40% 40% at 50% 85%, rgba(89, 214, 255, .35), transparent 70%);
+} /* static on purpose: no blur filter and no motion on this full-screen layer (the most expensive thing a phone can composite); the sigil, logo shine, tips and bar carry the motion */
+@keyframes uikAurora { to { transform: rotate(20deg) scale(1.12) translate(3%, -2%); } }
+.uik-splash .uik-stars { position: absolute; inset: 0; background-image: radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1px 1px at 70% 20%, #cfe9ff, transparent), radial-gradient(1.5px 1.5px at 40% 70%, #ffd6f5, transparent), radial-gradient(1px 1px at 85% 75%, #fff, transparent), radial-gradient(1px 1px at 10% 85%, #bfe9ff, transparent), radial-gradient(1.5px 1.5px at 55% 45%, #fff, transparent);
+  background-size: 260px 260px; opacity: .6; }
+@keyframes uikTwinkle { to { opacity: .3; } }
+.uik-splash .uik-splash-in { position: relative; display: grid; justify-items: center; gap: 14px; width: min(86vw, 440px); text-align: center; }
+.uik-splash .uik-sigil { width: 84px; height: 84px; animation: uikSpin 10s linear infinite; filter: drop-shadow(0 0 14px rgba(140, 123, 255, .9)); }
+.uik-splash .uik-logo { font-size: clamp(48px, 14vw, 84px); }
+.uik-progress { position: relative; width: 100%; height: 10px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14), 0 0 20px rgba(140, 123, 255, .2); }
+.uik-progress > i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: inherit; background: var(--uik-neon); box-shadow: 0 0 14px rgba(255, 122, 217, .8); transform-origin: 0 50%; transform: scaleX(0); will-change: transform; } /* scaleX, not width: compositor-only */
+.uik-progress > i { overflow: hidden; }
+.uik-progress > i::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .6), transparent); animation: uikBarRun 1.2s linear infinite; }
+@keyframes uikBarRun { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.uik-splash .uik-pct { display: flex; justify-content: space-between; width: 100%; font: 700 12px/1 var(--uik-display); letter-spacing: .12em; text-transform: uppercase; color: #c9d6ff; }
+.uik-splash .uik-pct b { font-variant-numeric: tabular-nums; color: #fff; }
+.uik-splash .uik-tip { min-height: 2.8em; margin: 4px 0 0; font: 600 13.5px/1.4 var(--uik-body); color: #d8e0ff; opacity: .9; transition: opacity .35s; }
+.uik-splash .uik-tip b { color: var(--uik-gold); font-family: var(--uik-display); letter-spacing: .08em; font-size: 11px; display: block; margin-bottom: 2px; }
+.uik-splash .uik-fine { position: absolute; bottom: calc(14px + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font: 600 11px/1 var(--uik-body); color: rgba(200, 210, 255, .45); letter-spacing: .08em; }
+
+.uik-splash.lite { background: radial-gradient(120% 80% at 50% 35%, #1c1448 0%, #0a0a1f 55%, #05060f 100%); }
+.uik-splash.lite .uik-aurora, .uik-splash.lite .uik-stars, .uik-splash.lite .uik-progress > i::after { display: none; }
+.uik-splash.lite .uik-sigil, .uik-splash.lite .uik-logo::after { animation: none !important; }
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .uik-logo::after, .uik-hero, .uik-hero::after, .uik-rays, .uik-splash .uik-aurora, .uik-splash .uik-stars, .uik-splash .uik-sigil, .uik-badge, .uik-card::after, .uik-loot-i::after, .uik-progress > i::after, .uik-bar.low > .uik-fill { animation: none !important; }
+}
+.uik-reduce .uik-logo::after, .uik-reduce .uik-hero, .uik-reduce .uik-hero::after, .uik-reduce .uik-rays, .uik-reduce .uik-aurora, .uik-reduce .uik-stars, .uik-reduce .uik-sigil, .uik-reduce .uik-badge, .uik-reduce .uik-card::after, .uik-reduce .uik-loot-i::after { animation: none !important; }
