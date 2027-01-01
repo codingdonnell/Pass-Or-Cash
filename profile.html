@@ -228,7 +228,7 @@ justify-between">
 <h2 class="text-xl font-bold">Customize your page</h2>
 <div><p class="text-sm font-semibold mb-2">Profile picture</p>
 <div class="flex flex-wrap items-center gap-3"><div id="e-photo-prev" class="w-16 h-16 rounded-full overflow-hidden grid place-items-center text-3xl bg-dark-900 border border-dark-700"></div>
-<label class="px-4 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold cursor-pointer text-sm">Upload my photo<input id="e-photo" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="hidden"></label>
+<label class="px-4 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold cursor-pointer text-sm">Upload my photo<input id="e-photo" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="hidden" data-camera="user" data-camera-square data-camera-label="Take a selfie" data-camera-class="px-4 py-2 rounded-xl text-sm"></label>
 <button id="e-photo-remove" class="hidden px-4 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 font-semibold text-sm">Use an avatar instead</button>
 <span id="e-photo-msg" class="text-sm text-slate-400"></span></div>
 <p class="text-xs text-slate-500 mt-1">Your photo shows on your page, posts and friend lists, and must follow the Community Guidelines.</p></div>
@@ -255,7 +255,7 @@ justify-between">
 <div class="flex flex-wrap gap-2"><button id="c-mode-photo" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold">Photo</button><button id="c-mode-video" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">Video</button><button id="c-mode-music" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">🎵 Music</button><button id="c-mode-reel" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">🎬 Reel</button><button id="c-mode-link" class="px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 font-semibold">🔗 Link</button></div>
 <div id="c-photo-box" class="space-y-3">
 <div class="bg-black rounded-2xl overflow-hidden max-w-xs aspect-square grid place-items-center"><img id="c-photo-preview" alt="" class="hidden w-full h-full object-contain"><p id="c-photo-hint" class="text-slate-500 text-sm">Pick a photo</p></div>
-<label class="inline-block px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer">Choose a photo<input id="c-photo-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden"></label>
+<div class="flex flex-wrap gap-2"><label class="inline-block px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer">🖼 Choose a photo<input id="c-photo-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden" data-camera="environment" data-camera-label="Take photo" data-camera-class="px-4 py-2 rounded-lg"></label></div>
 </div>
 <div id="c-video-box" class="hidden space-y-3">
 <div class="relative bg-black rounded-2xl overflow-hidden aspect-video max-w-xl">

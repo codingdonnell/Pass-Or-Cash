@@ -268,6 +268,10 @@ window.POC = window.POC || {};
     add('poc-game-nav-js', '/game/nav.js'); // Isekai rank badge on player pages
   }
   social();
+  // 📷 Camera (take a photo with the live camera) next to every photo upload: photo-cam.js, on every page.
+  if (!document.getElementById('poc-photocam-js') && !(window.POC && POC.PhotoCam)) {
+    const pc = document.createElement('script'); pc.id = 'poc-photocam-js'; pc.src = '/photo-cam.js'; pc.defer = true; document.head.appendChild(pc);
+  }
   function ready() { tabbar(); entrance(); urlMilestones(); pwa(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();

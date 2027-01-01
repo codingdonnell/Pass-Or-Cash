@@ -292,7 +292,17 @@ window.POC = window.POC || {};
         POC.Cam?.showFlip($('[data-flip]'), stream);
       } catch (e) {
         const h = $('[data-camhelp]');
-        if (POC.Cam) POC.Cam.help(h, e, () => startCam()); else { h.textContent = 'Camera unavailable. Upload a photo or video instead.'; h.classList.remove('hidden'); }
+        if (POC.Cam && navigator.mediaDevices?.getUserMedia) POC.Cam.help(h, e, () => startCam()); else { h.textContent = 'The live camera isn\'t available in this browser.'; h.classList.remove('hidden'); }
+        // The phone's own camera app still works where the live camera can't (http, old or in-app browsers, access blocked).
+        if (!h.querySelector('[data-native]')) {
+          h.insertAdjacentHTML('beforeend', '<div class="mt-2"><button type="button" class="w2-chipbtn" data-native>📷 Use phone camera</button></div>');
+          h.querySelector('[data-native]').addEventListener('click', () => {
+            const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'user'); inp.className = 'hidden'; inp.dataset.nativeCapture = '1';
+            sh.body.appendChild(inp);
+            inp.addEventListener('change', () => { const f = inp.files[0]; inp.remove(); if (!f) return; if (f.size > 5 * 1024 * 1024) { toast('Story photos must be under 5 MB.'); return; } blob = f; kind = 'photo'; durationMs = null; h.classList.add('hidden'); showPreview(URL.createObjectURL(f)); });
+            inp.click();
+          });
+        }
       }
     }
     sh.body.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
@@ -317,7 +327,7 @@ window.POC = window.POC || {};
     function snap() {
       const w = 720, h = 1280, c = document.createElement('canvas'); c.width = w; c.height = h;
       const ctx = c.getContext('2d'); const vw = cam.videoWidth || w, vh = cam.videoHeight || h; const sc = Math.max(w / vw, h / vh);
-      if (cam.classList.contains('pop-mirror')) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+      // The selfie preview is mirrored, but the saved photo is not (the way Instagram saves it), so text reads right.
       ctx.drawImage(cam, (w - vw * sc) / 2, (h - vh * sc) / 2, vw * sc, vh * sc);
       c.toBlob((b) => { blob = b; kind = 'photo'; durationMs = null; showPreview(URL.createObjectURL(b)); }, 'image/jpeg', 0.88);
     }

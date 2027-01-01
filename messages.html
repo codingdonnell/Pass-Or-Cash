@@ -118,14 +118,14 @@ justify-between">
 </header>
 <main id="main" class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-grow w-full relative z-10">
 <div id="dm-msg" class="hidden mb-4 rounded-xl border border-dark-700 bg-dark-800 p-4 text-sm"></div>
-<div id="dm-app" class="grid md:grid-cols-[18rem_1fr] gap-4 min-h-[70vh]">
-<section id="dm-list-pane" class="rounded-2xl bg-dark-800 border border-dark-700 p-3 flex flex-col min-h-0">
+<div id="dm-app" class="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[18rem_minmax(0,1fr)] gap-4 min-h-[70vh]">
+<section id="dm-list-pane" class="min-w-0 rounded-2xl bg-dark-800 border border-dark-700 p-3 flex flex-col min-h-0">
 <div class="flex items-center justify-between px-1 pb-2"><h1 class="text-xl font-extrabold">Messages</h1><button id="dm-new" type="button" class="text-sm px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">New</button></div>
 <div id="dm-picker" class="hidden mb-2 rounded-xl bg-dark-900 p-2 max-h-64 overflow-y-auto"></div>
 <ul id="dm-list" class="space-y-1 overflow-y-auto flex-1"><li class="text-slate-500 text-sm p-2">Loading…</li></ul>
 <p class="text-xs text-slate-500 px-1 pt-2">Messages are private between you and your friend. Reported conversations may be reviewed by our team.</p>
 </section>
-<section id="dm-thread-pane" class="rounded-2xl bg-dark-800 border border-dark-700 flex flex-col min-h-[60vh] max-h-[80vh]">
+<section id="dm-thread-pane" class="min-w-0 rounded-2xl bg-dark-800 border border-dark-700 flex flex-col min-h-[60vh] max-h-[80vh]">
 <div id="dm-empty" class="m-auto text-center text-slate-400 p-8"><p class="text-4xl mb-2">💬</p><p>Pick a conversation, or tap New to message a friend.</p><p class="text-xs mt-2">You can message players who accepted your friend request.</p></div>
 <div id="dm-thread" class="hidden flex flex-col flex-1 min-h-0">
 <div class="flex items-center gap-3 p-3 border-b border-dark-700">
@@ -141,8 +141,8 @@ justify-between">
 <form id="dm-form" class="p-3 border-t border-dark-700 space-y-2">
 <div id="dm-photo-prev" class="hidden flex items-center gap-2 text-xs text-slate-300"><img alt="" class="w-14 h-14 object-cover rounded-lg"><span></span><button type="button" id="dm-photo-x" class="underline">Remove</button></div>
 <div class="flex gap-2 items-end">
-<label class="shrink-0 w-10 h-10 grid place-items-center rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer" title="Add a photo"><span aria-hidden="true">📷</span><span class="sr-only">Add a photo</span><input id="dm-photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden"></label>
-<textarea id="dm-text" rows="1" maxlength="1000" placeholder="Message" aria-label="Message" class="flex-1 resize-none bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 max-h-40"></textarea>
+<label class="shrink-0 w-10 h-10 grid place-items-center rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer" title="Add a photo"><span aria-hidden="true">🖼</span><span class="sr-only">Add a photo</span><input id="dm-photo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" data-camera="environment" data-camera-icon data-camera-aria="Take a photo to send" data-camera-class="shrink-0 w-10 h-10 grid place-items-center rounded-lg"></label>
+<textarea id="dm-text" rows="1" maxlength="1000" placeholder="Message" aria-label="Message" class="flex-1 min-w-0 resize-none bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 max-h-40"></textarea>
 <button class="shrink-0 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 h-10 rounded-lg disabled:opacity-50" id="dm-send">Send</button>
 </div>
 <p class="flex justify-between text-xs text-slate-500"><span id="dm-err" class="text-rose-400"></span><span id="dm-count">0/1000</span></p>

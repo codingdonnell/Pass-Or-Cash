@@ -515,7 +515,7 @@ window.POC = window.POC || {};
       <label id="lf-intl-row" class="flex items-center gap-2 text-sm"><input id="lf-intl" type="checkbox"> Also ship outside the US (Canada, UK, EU, Australia and a few more)</label>
       <div><p class="text-sm font-semibold mb-1">Photos <span class="font-normal text-slate-400">(at least 1, up to ${cfg.maxPhotos}; location data is removed)</span></p>
         <div id="lf-photos" class="flex flex-wrap gap-2"></div>
-        <label class="inline-block mt-2 px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer text-sm font-semibold">Add photos<input id="lf-photo-in" type="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden"></label></div>
+        <label class="inline-block mt-2 px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer text-sm font-semibold">Add photos<input id="lf-photo-in" type="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden" data-camera="environment" data-camera-label="Take photo" data-camera-class="inline-block mt-2 ml-1 px-4 py-2 rounded-lg text-sm"></label></div>
       <div><p class="text-sm font-semibold mb-1">Promo video <span class="font-normal text-slate-400">(optional, up to 15 MB)</span></p><div id="lf-video" class="text-sm"></div>
         <label class="inline-block mt-1 px-4 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 cursor-pointer text-sm font-semibold">Add video<input id="lf-video-in" type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden"></label>
         <label class="flex items-center gap-2 text-sm mt-1"><input id="lf-postvideo" type="checkbox"> Also post the video on my page</label></div>
