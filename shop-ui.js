@@ -45,14 +45,14 @@ window.POC = window.POC || {};
   const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
   let adsCache = null;
   async function loadAds() { try { adsCache = await api('GET', '/api/ads/my'); } catch { adsCache = { enabled: false, products: [], listingBoosts: {}, shopSpotlight: null, canSpotlight: false }; } return adsCache; }
-  const boostStatus = (b) => (b ? `<p class="text-xs ${b.showing ? 'text-emerald-300' : 'text-amber-200'}">🚀 ${b.scheduled ? 'Boost queued: starts ' + esc(when(b.startsAt)) + ', ends ' : 'Sponsored until '}${esc(when(b.endsAt))}${b.showing || b.scheduled ? '' : ` · <b>not showing: ${esc(b.reason)}</b>`}</p>` : '');
+  const boostStatus = (b) => (b ? `<p class="text-xs ${b.showing ? 'text-emerald-300' : 'text-amber-200'}">🚀 ${b.scheduled ? 'Promotion queued: starts ' + esc(when(b.startsAt)) + ', ends ' : 'Sponsored until '}${esc(when(b.endsAt))}${b.showing || b.scheduled ? '' : ` · <b>not showing: ${esc(b.reason)}</b>`}</p>` : '');
   // Buttons for one listing ('listing') or the whole shop ('shop'). canBuy = listing is live and in stock.
   function boostButtons(ads, kind, listingId, canBuy) {
-    if (!ads || !ads.enabled) return '<p class="text-xs text-slate-400">🚀 Boosts coming soon</p>';
+    if (!ads || !ads.enabled) return '<p class="text-xs text-slate-400">🚀 Promotions coming soon</p>';
     if (!canBuy) return '';
     const active = kind === 'listing' ? ads.listingBoosts[listingId] : ads.shopSpotlight;
     return `<div class="flex flex-wrap gap-2">${ads.products.filter((p) => p.kind === kind).map((p) => `<button type="button" data-boost="${esc(p.id)}" ${listingId ? `data-lid="${listingId}"` : ''}
-      class="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-300/90 hover:bg-amber-200 text-dark-900">${active ? 'Add' : kind === 'shop' ? 'Spotlight' : 'Boost'} ${p.days} days · ${money(p.cents)}</button>`).join('')}</div>`;
+      class="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-300/90 hover:bg-amber-200 text-dark-900">${active ? 'Add' : 'Promote'} ${p.days} days · ${money(p.cents)}</button>`).join('')}</div>`;
   }
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-boost]');
@@ -71,7 +71,7 @@ window.POC = window.POC || {};
     if (!v) return;
     q.delete('boost');
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
-    setTimeout(() => toast(v === 'paid' ? 'Payment received. Your boost starts in a moment.' : 'Checkout canceled. You were not charged.', v === 'paid'), 300);
+    setTimeout(() => toast(v === 'paid' ? 'Payment received. Your promotion starts in a moment.' : 'Checkout canceled. You were not charged.', v === 'paid'), 300);
   })();
 
   // ---------------- Report seller modal ----------------
@@ -108,7 +108,7 @@ window.POC = window.POC || {};
         <video id="shop-explainer-video" src="/shop-explainer.mp4" ${cfg.explainerPoster ? 'poster="/shop-explainer-poster.jpg"' : ''} autoplay muted loop playsinline preload="metadata" class="w-full max-h-[60vh] object-contain" aria-label="How the Pass or Cash Shop works (53-second video with voiceover and on-screen captions)"></video>
         <button id="shop-explainer-sound" type="button" class="absolute bottom-2 right-2 text-xs font-semibold bg-black/70 hover:bg-black/90 rounded-lg px-3 py-1.5">🔊 Tap for sound</button></div>` : ''}
       <div class="flex flex-wrap items-end justify-between gap-3 mb-4"><div><h1 class="text-3xl font-extrabold tracking-tight">Shop</h1>
-        <p class="text-slate-400 text-sm">Real items from members, shipped by the seller. Pay securely on Pass or Cash; sellers are paid after they ship with tracking.</p></div></div>
+        <p class="text-slate-400 text-sm">Real items from members, shipped by the seller. Checkout coming soon. Sellers receive payment after an order ships.</p></div></div>
       ${subnav('/shop')}
       ${cfg.sellingOpen ? '' : notice('🛍 <b>Selling opens soon.</b> You can browse and buy now.')}
       <div data-sponsor="shop_top" class="mb-4" hidden></div>
@@ -316,12 +316,12 @@ window.POC = window.POC || {};
   async function pageBoard() {
     const b = await api('GET', '/api/shop/board');
     root().innerHTML = `<h1 class="text-3xl font-extrabold tracking-tight mb-1">🏆 View Board</h1>
-      <p class="text-slate-400 text-sm mb-4">Top items and most-viewed shops over the last ${b.days} days. Every Monday the #1 item's seller and the #1 most-viewed seller each win ${b.awardTokens} reward tokens.</p>
+      <p class="text-slate-400 text-sm mb-4">Top items and most-viewed shops over the last ${b.days} days. Every Monday the #1 item's seller and the #1 most-viewed seller each get ${b.awardTokens} reward tokens.</p>
       ${subnav('/shop/board')}
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section class="lg:col-span-2 min-w-0"><h2 class="text-xl font-bold mb-3">Top items (by purchases)</h2><ol id="bd-items" class="space-y-2"></ol></section>
         <section class="min-w-0"><h2 class="text-xl font-bold mb-3">Most-viewed shops</h2><ol id="bd-sellers" class="space-y-2"></ol>
-          <h2 class="text-lg font-bold mt-6 mb-2">Recent winners</h2><ul id="bd-awards" class="space-y-1 text-sm text-slate-300"></ul></section>
+          <h2 class="text-lg font-bold mt-6 mb-2">Recent top sellers</h2><ul id="bd-awards" class="space-y-1 text-sm text-slate-300"></ul></section>
       </div>`;
     const spon = (b.sponsored || []).map((l) => `<li><a href="/shop/item/${l.id}" data-sponsored="1" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-amber-200/50 p-2 hover:border-amber-200/80">
       <span class="sponsored-tag shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-black/60 text-amber-100">Sponsored</span>
@@ -335,7 +335,7 @@ window.POC = window.POC || {};
     $('bd-sellers').innerHTML = b.sellers.map((x) => `<li><a href="/shop/${encodeURIComponent(x.seller.username)}" class="flex items-center gap-3 rounded-2xl bg-dark-800 border border-dark-700 p-2 hover:border-amber-200/60">
       <span class="w-7 text-center font-extrabold ${x.rank <= 3 ? 'text-amber-200' : 'text-slate-400'}">${x.rank}</span>${avatar(x.seller, 'w-9 h-9 text-lg')}
       <span class="font-semibold truncate flex-1">$${esc(x.seller.username)}${x.seller.trusted ? ' ✓' : ''}</span><span class="text-sm text-slate-300 shrink-0">👁 ${x.views}</span></a></li>`).join('') || '<p class="text-slate-500 text-sm">No shop views yet.</p>';
-    $('bd-awards').innerHTML = b.recentAwards.map((a) => `<li>Week of ${esc(a.week)}: <b>$${esc(a.username)}</b> — ${a.kind === 'top_item' ? 'top item' : 'most-viewed shop'}</li>`).join('') || '<li class="text-slate-500">First winners are announced Monday.</li>';
+    $('bd-awards').innerHTML = b.recentAwards.map((a) => `<li>Week of ${esc(a.week)}: <b>$${esc(a.username)}</b> — ${a.kind === 'top_item' ? 'top item' : 'most-viewed shop'}</li>`).join('') || '<li class="text-slate-500">First top sellers are announced Monday.</li>';
   }
 
   // ---------------- Orders ----------------
@@ -358,7 +358,7 @@ window.POC = window.POC || {};
     const tone = o.status === 'refunded' ? 'text-slate-400' : o.status === 'disputed' ? 'text-rose-300' : o.status === 'paid' ? 'text-amber-200' : 'text-emerald-300';
     const tracking = o.tracking ? `<p class="text-sm">📦 ${esc(o.carrier === 'Other' ? o.carrierOther : o.carrier)} <span class="font-mono select-all">${esc(o.tracking)}</span></p>` : '';
     const sellerBox = o.role === 'seller' ? `<div class="text-sm text-slate-300 space-y-0.5">
-        <p>Item ${money(o.subtotalCents)} + shipping ${money(o.shippingCents)} − ${o.feePercent}% fee ${money(o.feeCents)} = <b>you get ${money(o.payoutCents)}</b></p>
+        <p>Item ${money(o.subtotalCents)} + shipping ${money(o.shippingCents)} − ${o.feePercent}% service fee ${money(o.feeCents)} = <b>${money(o.payoutCents)} to you</b></p>
         <p class="${o.payoutReleased ? 'text-emerald-300 font-semibold' : 'text-amber-200'}">${esc(o.payoutText)}</p>
         ${o.status !== 'refunded' ? `<details class="mt-1"><summary class="cursor-pointer text-slate-400">Ship to</summary><p class="mt-1 whitespace-pre-line" data-addr></p></details>` : ''}
         ${o.oversold ? '<p class="text-rose-300">⚠ This sold more than you had in stock. Refund it if you can’t ship.</p>' : ''}</div>` : `<p class="text-sm ${o.payoutReleased ? 'text-slate-400' : 'text-amber-200'}">${o.status === 'paid' ? 'Your payment is held until the seller ships with tracking.' : esc(o.payoutText)}</p>`;
@@ -368,7 +368,7 @@ window.POC = window.POC || {};
           <input name="other" placeholder="Carrier name" class="hidden w-32 bg-dark-900 border border-dark-700 rounded-lg px-2 py-2 text-sm"><input name="tracking" required placeholder="Tracking number" class="flex-1 min-w-[10rem] bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm font-mono">
           <button class="match-btn px-4 py-2 rounded-lg font-bold text-sm">Mark shipped & get paid</button></form>`);
       if (o.canHandoff) acts.push(`<button data-act="handoff" data-id="${o.id}" class="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold">Mark delivered / handed off (no tracking)</button>`);
-      if (['failed', 'blocked'].includes(o.payoutStatus) && o.status !== 'refunded') acts.push(`<button data-act="retry-payout" data-id="${o.id}" class="px-3 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Retry payout</button>`);
+      if (['failed', 'blocked'].includes(o.payoutStatus) && o.status !== 'refunded') acts.push(`<button data-act="retry-payout" data-id="${o.id}" class="px-3 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Retry payment to me</button>`);
       if (!['refunded', 'disputed'].includes(o.status)) acts.push(`<button data-act="refund" data-id="${o.id}" class="px-3 py-2 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Refund buyer</button>`);
     } else {
       if (['paid', 'shipped'].includes(o.status)) acts.push(`<button data-act="received" data-id="${o.id}" class="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-sm font-semibold">Received — release payment</button>`);
@@ -394,8 +394,8 @@ window.POC = window.POC || {};
     received: 'Release payment to the seller now? Only do this once you have the item (or are sure it is on its way). This ends your 7-day cancel option.',
     trust: 'Trust this seller and let them hand the item off without a tracking number?\n\nYou give up tracking protection and the 7-day cancel for this order. The seller can then mark it delivered, which releases your payment to them.',
     cancel: 'Cancel this order? You get a full refund to your card.',
-    refund: 'Refund the buyer in full? If you were already paid, that payout is taken back first.',
-    handoff: 'Mark this order delivered/handed off without tracking? This releases your payout.'
+    refund: 'Refund the buyer in full? If you were already paid, that amount is taken back first.',
+    handoff: 'Mark this order delivered/handed off without tracking? This releases payment to you.'
   };
   function bindOrders(list) {
     const reload = () => pageOrders();
@@ -413,7 +413,7 @@ window.POC = window.POC || {};
         const btn = f.querySelector('button'); btn.disabled = true;
         try {
           const r = await api('POST', `/api/shop/orders/${f.dataset.ship}/ship`, { carrier: sel.value, tracking: f.querySelector('[name=tracking]').value, carrierOther: other.value });
-          toast(r.payout?.released ? `Shipped! Payout released: ${money(r.payout.amountCents)}` : r.payout?.blocked ? 'Shipped. Your payout is held while your account is reviewed.' : 'Shipped. ' + (r.payout?.error || 'Payout will be sent shortly.'));
+          toast(r.payout?.released ? `Shipped! Payment released: ${money(r.payout.amountCents)}` : r.payout?.blocked ? 'Shipped. Payment to you is held while your account is reviewed.' : 'Shipped. ' + (r.payout?.error || 'Payment will be sent shortly.'));
           reload();
         } catch (err) { toast(err.message, false); btn.disabled = false; }
       };
@@ -454,14 +454,14 @@ window.POC = window.POC || {};
     if (q.get('onboard') === 'done' || q.get('onboard') === 'refresh') { try { await api('POST', '/api/shop/seller/refresh', {}); await loadConfig(); } catch {} }
     const s = cfg.seller || {};
     const st = $('sell-status');
-    if (s.suspended) st.innerHTML = notice('<b>Selling suspended — under review.</b> Your listings are hidden and any payouts are held while the Pass or Cash team reviews reports. Contact support@passorcash.com if you think this is a mistake.', 'warn');
+    if (s.suspended) st.innerHTML = notice('<b>Selling suspended — under review.</b> Your listings are hidden and any payments to you are held while the Pass or Cash team reviews reports. Contact support@passorcash.com if you think this is a mistake.', 'warn');
     else if (!cfg.sellingOpen) st.innerHTML = notice('🛍 <b>Selling opens soon.</b> We’re finishing payment setup. You can still browse and buy.');
     else if (!cfg.member) {
       st.innerHTML = notice('Selling is for paid members. You can browse and buy now. <button type="button" id="s-upgrade" class="underline font-semibold">Upgrade to unlock</button> selling.');
       $('s-upgrade')?.addEventListener('click', () => POC.showUpgrade?.('sell'));
     }
     else if (!s.ready) {
-      st.innerHTML = notice(`<p class="font-semibold mb-1">Get paid for what you sell</p><p class="text-slate-300 mb-3">Set up payouts with our payment provider. It takes a few minutes: your name, date of birth, last 4 of SSN and a bank account. ${s.connected ? 'You started already. Finish where you left off.' : ''}</p>
+      st.innerHTML = notice(`<p class="font-semibold mb-1">Set up selling</p><p class="text-slate-300 mb-3">Connect a bank account with our payment provider. It takes a few minutes: your name, date of birth, last 4 of SSN and a bank account. ${s.connected ? 'You started already. Finish where you left off.' : ''}</p>
         <button id="s-onboard" class="match-btn px-5 py-2 rounded-lg font-bold">${s.connected ? 'Continue seller setup' : 'Start selling'}</button>`);
       $('s-onboard').onclick = async () => {
         $('s-onboard').disabled = true;
@@ -469,8 +469,8 @@ window.POC = window.POC || {};
         catch (e) { if (e.data?.sellingOpensSoon) { await loadConfig(); pageSell(); return; } if (POC.handleGate?.(e.data)) { $('s-onboard').disabled = false; return; } toast(e.message, false); $('s-onboard').disabled = false; }
       };
     } else {
-      st.innerHTML = `<div class="flex flex-wrap items-center gap-2 mb-4 text-sm"><span class="badge-soft">✅ Payouts set up</span>${s.trusted ? '<span class="badge-soft">Trusted seller ✓</span>' : ''}
-        <button id="s-dash" class="underline text-slate-300">Payouts & bank</button><a class="underline text-slate-300" href="/shop/${encodeURIComponent(cfg.username)}">View my shop</a></div>`;
+      st.innerHTML = `<div class="flex flex-wrap items-center gap-2 mb-4 text-sm"><span class="badge-soft">✅ Bank account connected</span>${s.trusted ? '<span class="badge-soft">Trusted seller ✓</span>' : ''}
+        <button id="s-dash" class="underline text-slate-300">Bank account</button><a class="underline text-slate-300" href="/shop/${encodeURIComponent(cfg.username)}">View my shop</a></div>`;
       $('s-dash').onclick = async () => { try { location.href = (await api('POST', '/api/shop/seller/dashboard', {})).url; } catch (e) { toast(e.message, false); } };
     }
     if (s.warned && !s.suspended) st.insertAdjacentHTML('beforeend', notice('⚠ The Pass or Cash team sent your shop a warning. Please review the marketplace rules in the <a class="underline" href="/terms#marketplace">Terms</a>.', 'warn'));
@@ -485,7 +485,7 @@ window.POC = window.POC || {};
   function prohibitedHtml() {
     return `<details class="rounded-xl border border-rose-300/30 bg-rose-950/20 p-3 text-sm"><summary class="cursor-pointer font-semibold text-rose-200">Prohibited items (read before listing)</summary>
       <ul class="list-disc ml-5 mt-2 space-y-0.5 text-slate-300">${cfg.prohibited.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-      <p class="mt-2 text-slate-400">No adult products, media or services of any kind. Seller fee: ${cfg.feePercent}% of the item price (see <a href="/#pricing" class="underline">Pricing</a>).</p></details>`;
+      <p class="mt-2 text-slate-400">No adult products, media or services of any kind. Service fee: ${cfg.feePercent}% of the item price (see <a href="/#pricing" class="underline">Pricing</a>).</p></details>`;
   }
   async function listingsTab(canSell, editId) {
     const box = $('sell-tab');
@@ -525,8 +525,8 @@ window.POC = window.POC || {};
       <button id="lf-save" class="match-btn w-full sm:w-auto px-8 py-3 rounded-xl font-extrabold">${editing ? 'Save changes' : 'List item'}</button>
     </form>` : ''}
       <div id="spotlight" class="rounded-2xl bg-dark-800 border border-amber-200/40 p-4 mb-5 space-y-2">
-        <div class="flex items-center gap-2"><h2 class="text-lg font-bold">🚀 Boost your sales</h2><span class="badge-soft">Sponsored ads</span></div>
-        <p class="text-sm text-slate-300">Boost a listing to show it in the <b>Sponsored</b> row at the top of the Shop and on the View Board, or spotlight your shop in <b>Featured shops</b>. Ads are labeled “Sponsored”. Boosts pause while an item is sold out, removed or hidden; time isn’t paused or refunded.</p>
+        <div class="flex items-center gap-2"><h2 class="text-lg font-bold">🚀 Promote your listings</h2><span class="badge-soft">Sponsored ads</span></div>
+        <p class="text-sm text-slate-300">Promote a listing to show it in the <b>Sponsored</b> row at the top of the Shop and on the View Board, or spotlight your shop in <b>Featured shops</b>. Ads are labeled “Sponsored”. Promotions pause while an item is sold out, removed or hidden; time isn’t paused or refunded.</p>
         ${boostStatus(ads.shopSpotlight)}
         ${ads.enabled ? (ads.canSpotlight ? boostButtons(ads, 'shop', null, true) : '<p class="text-xs text-slate-400">List an item to spotlight your shop.</p>') : boostButtons(ads, 'shop', null, false)}
       </div>
@@ -564,9 +564,9 @@ window.POC = window.POC || {};
     const fee = () => {
       const p = toCents($('lf-price').value), sh = toCents($('lf-ship').value) || 0;
       $('lf-newcat-row').classList.toggle('hidden', $('lf-cat').value !== '__new');
-      if (!(p > 0)) { $('lf-fee').textContent = `Fee: ${cfg.feePercent}% of the item price. Shipping is yours.`; return; }
+      if (!(p > 0)) { $('lf-fee').textContent = `Service fee: ${cfg.feePercent}% of the item price. No service fee on shipping.`; return; }
       const pct = cfg.feePercent, feeC = Math.round(p * pct / 100);
-      $('lf-fee').textContent = `Per item sold: ${money(p)} + ${money(sh)} shipping − ${pct}% fee ${money(feeC)} = you get ${money(p + sh - feeC)}, paid when you add tracking.`;
+      $('lf-fee').textContent = `Per item sold: ${money(p)} + ${money(sh)} shipping − ${pct}% service fee ${money(feeC)} = ${money(p + sh - feeC)} to you, sent after you add tracking.`;
     };
     ['lf-price', 'lf-ship', 'lf-cat'].forEach((i) => $(i).addEventListener('input', fee)); $('lf-cat').addEventListener('change', fee); fee();
     drawMedia();

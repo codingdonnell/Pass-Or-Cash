@@ -15,7 +15,7 @@ const GROUPS = {
   mentions:        { label: '@mentions', types: ['mention'] },
   follows:         { label: 'New followers and follow requests', types: ['follow', 'follow_request', 'follow_accept'] },
   reposts:         { label: 'Reposts of your posts', types: ['repost'] },
-  tips:            { label: 'Tips and tokens you receive', types: ['tip'] },
+  tips:            { label: 'Tokens you receive', types: ['tip'] },
   unlocks:         { label: 'Unlocks of your paid posts', types: ['unlock'] },
   subscriptions:   { label: 'Fan subscriptions (new, renewed, canceled, payment problems)', types: ['sub_new', 'sub_renewed', 'sub_canceled', 'sub_failed', 'sub_lapsed', 'sub_ended'] },
   account:         { label: 'Verification, post reviews, strikes, appeals and membership', types: ['verified', 'mod_review', 'strike', 'appeal', 'membership'] },

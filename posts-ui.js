@@ -283,7 +283,7 @@ window.POC = window.POC || {};
       ${change ? `<p class="key-note text-sm text-slate-400">A new key locks this post again for everyone who used the old key (${p.unlocks || 0} so far) until you share the new one.</p>
       <input class="key-custom w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 font-mono" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Custom key (optional, 6-20 characters)">
       <p class="key-err text-sm text-rose-400"></p>
-      <div class="flex gap-2"><button type="button" class="key-auto flex-1 bg-dark-700 hover:bg-dark-600 font-semibold py-2 rounded-lg">New random key</button>
+      <div class="flex gap-2"><button type="button" class="key-auto flex-1 bg-dark-700 hover:bg-dark-600 font-semibold py-2 rounded-lg">New key</button>
       <button type="button" class="key-set flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-lg">Use custom key</button></div>` : ''}</div>`;
     m.classList.remove('hidden');
     POC.showPostKey(m.querySelector('.key-now'), p.key, `${p.unlocks || 0} ${p.unlocks === 1 ? 'person has' : 'people have'} unlocked it with this key.`);
@@ -302,7 +302,7 @@ window.POC = window.POC || {};
     m.querySelector('.key-auto')?.addEventListener('click', () => save(null));
     m.querySelector('.key-set')?.addEventListener('click', () => {
       const k = m.querySelector('.key-custom').value.trim();
-      if (!k) { m.querySelector('.key-err').textContent = 'Type a custom key, or pick a new random one.'; return; }
+      if (!k) { m.querySelector('.key-err').textContent = 'Type a custom key, or generate a new one.'; return; }
       save(k);
     });
   }

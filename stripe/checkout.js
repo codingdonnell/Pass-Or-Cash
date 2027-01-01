@@ -47,7 +47,7 @@ function mount(app, { db, requireUser, stripe }) {
   // $40 one-time (covers the first 30 days) + the $1.99/mo membership from day 30; starts from 0 tokens.
   app.post('/api/checkout/reinstate', needStripe, wrap(async (req, res) => {
     const uid = bans.verifyReinstateToken(req.body?.token);
-    if (!uid) return res.status(401).json({ error: 'This reinstatement link expired. Log in again to get a new one.' });
+    if (!uid) return res.status(401).json({ error: 'This account restoration link expired. Log in again to get a new one.' });
     const u = await bans.status(uid);
     if (!u || !u.is_banned) return res.status(409).json({ error: "This account isn't banned. Log in normally." });
     if (u.ban_permanent) return res.status(403).json({ error: bans.PERMANENT_MESSAGE });
@@ -56,7 +56,7 @@ function mount(app, { db, requireUser, stripe }) {
     // Membership emails need an address: a banned account without one adds it here.
     let email = urow.email;
     if (!email) {
-      if (!req.body?.email) return res.status(400).json({ error: 'Add your email: reinstated memberships need one for the confirmation, renewal reminders and receipts.', emailRequired: true });
+      if (!req.body?.email) return res.status(400).json({ error: 'Add your email: restored memberships need one for the confirmation, renewal reminders and receipts.', emailRequired: true });
       try { await db.setEmail(uid, req.body.email); } catch (e) { return res.status(400).json({ error: e.message, emailRequired: true }); }
       email = (await db.pool.query('SELECT email FROM users WHERE id = $1', [uid])).rows[0]?.email;
     }
@@ -67,7 +67,7 @@ function mount(app, { db, requireUser, stripe }) {
       ...(cust ? { customer: cust } : {}),
       line_items: [
         { quantity: 1, price_data: { currency: 'usd', unit_amount: PRICES.reinstateCents,
-          product_data: { name: 'Pass or Cash account reinstatement – one-time (includes first 30 days; starts at 0 tokens)' } } },
+          product_data: { name: 'Pass or Cash account restoration fee – one-time (includes first month of Membership; starts at 0 tokens)' } } },
         { quantity: 1, price_data: { currency: 'usd', unit_amount: PRICES.monthlyCents, recurring: { interval: 'month' },
           product_data: { name: 'Pass or Cash membership – $1.99/month from day 30, renews until you cancel' } } }
       ],

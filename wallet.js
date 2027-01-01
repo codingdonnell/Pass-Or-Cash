@@ -43,7 +43,7 @@ window.POC = window.POC || {};
     const bonus = r.bonus || 50;
     return `<div class="poc-invite space-y-2">
       <p class="font-semibold">Invite friends <span class="text-xs font-normal text-slate-400">(you both get ${bonus} tokens when they join)</span></p>
-      <p class="text-sm text-slate-400">Share your link. When a friend signs up with it (or types $${esc(r.username || POC.me?.username || '')} as who referred them) and joins for $10 (joining free doesn't count), you each get ${bonus} in-app reward tokens. Up to ${r.monthlyCap || 20} referral bonuses a month.</p>
+      <p class="text-sm text-slate-400">Share your link. When a friend signs up with it (or types $${esc(r.username || POC.me?.username || '')} as who referred them) and gets Membership (joining free doesn't count), you each get ${bonus} in-app reward tokens. Up to ${r.monthlyCap || 20} referral bonuses a month.</p>
       <div class="flex gap-2"><input readonly value="${esc(r.link)}" aria-label="Your invite link" class="poc-invite-link flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm"><button type="button" class="poc-invite-copy px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg whitespace-nowrap">Copy</button></div>
       <p class="text-sm"><span class="font-semibold">${r.joined}</span> friend${r.joined === 1 ? '' : 's'} joined · <span class="font-semibold text-emerald-400">${r.tokens}</span> tokens earned from referrals${r.pending ? ` · ${r.pending} signed up, not joined yet` : ''}</p>
     </div>`;
@@ -140,7 +140,7 @@ window.POC = window.POC || {};
     const db = $('daily-btn');
     db.disabled = !POC.me.dailyReady;
     db.textContent = POC.me.dailyReady ? 'Claim daily 10 tokens' : 'Daily bonus claimed · back ' + new Date(POC.me.dailyNext).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Tip', live_tip: 'Live tip', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund', fan_sub: 'Fan subscription', account_deleted: 'Forfeited (account deleted)', gift_received: 'Gift pack from a friend', gift_reversed: 'Gift pack refunded (removed)' };
+    const labels = { signup_bonus: 'Welcome bonus', join_bonus: 'Membership tokens', token_purchase: 'Token pack', daily_bonus: 'Daily bonus', transfer: 'Transfer', tip: 'Token send (retired)', live_tip: 'Live token send (retired)', live_reward: 'Live stream reward', shop_award: 'Shop weekly award', filter_purchase: 'Filter unlock', post_reward: 'Post reward', like_reward: 'Like on your post', dislike_penalty: 'Dislike on your post', dislike_reversal: 'Dislike removed', reward_reversal: 'Reward reversed', challenge_reward: 'Challenge reward', referral_bonus: 'Referral bonus', referral_welcome: 'Referral welcome bonus', ban_forfeit: 'Forfeited (account ban)', post_unlock: 'Post unlock', post_refund: 'Post unlock refund', fan_sub: 'Fan subscription', account_deleted: 'Forfeited (account deleted)', gift_received: 'Gift pack from a friend', gift_reversed: 'Gift pack refunded (removed)' };
     $('w-history').innerHTML = (POC.me.history || []).map((h) => {
       const sign = h.direction === 'in' ? '+' : '−';
       const who = h.kind === 'referral_bonus' ? (h.ref ? `· $${h.ref} joined` : '')
@@ -312,27 +312,27 @@ window.POC = window.POC || {};
           const b = document.createElement('button');
           b.type = 'button'; b.id = 'reinstate-btn';
           b.className = 'mt-2 w-full bg-amber-500 hover:bg-amber-400 text-dark-900 font-semibold py-2 rounded-lg';
-          b.textContent = `Reinstate my account for $${err.data.reinstateUsd}`;
+          b.textContent = `Restore my account ($${err.data.reinstateUsd} account restoration fee)`;
           const note = document.createElement('span');
           note.className = 'block mt-1 text-xs text-slate-400';
-          note.textContent = 'One-time $40, including your first 30 days of membership, then $1.99/month until you cancel. You start from 0 tokens; old balances are forfeited.';
+          note.textContent = 'Account restoration fee: $40, one-time. It covers reviewing and restoring your account and includes your first month of Membership, then $1.99/month. Renews automatically. Cancel anytime in Settings. You start from 0 tokens; old balances are forfeited.';
           // Required checkbox (consent.js) next to the button; the button stays off until it's ticked.
           const box = document.createElement('div'); box.className = 'mt-2 space-y-1';
           box.innerHTML = (POC.consentBoxHtml ? POC.consentBoxHtml('reinstate', 'reinstate-agree') : '') + '<input id="reinstate-email" type="email" autocomplete="email" placeholder="Email for receipts and reminders (if you have none on file)" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm text-white">';
           b.disabled = true; b.classList.add('opacity-60');
-          if (POC.isPaymentsPaused?.()) { b.disabled = true; b.classList.add('opacity-60', 'cursor-not-allowed'); note.textContent = POC.pausedMessage?.() || 'Card payments are briefly paused. Reinstatement will be back soon.'; }
+          if (POC.isPaymentsPaused?.()) { b.disabled = true; b.classList.add('opacity-60', 'cursor-not-allowed'); note.textContent = POC.pausedMessage?.() || 'Card payments are briefly paused. Account restoration will be back soon.'; }
           b.addEventListener('click', async () => {
-            if (!$('reinstate-agree')?.checked) { note.textContent = 'Tick the box to agree to the one-time fee and the renewal terms first.'; return; }
+            if (!$('reinstate-agree')?.checked) { note.textContent = 'Tick the box to agree to the account restoration fee and the renewal terms first.'; return; }
             b.disabled = true; b.textContent = 'Opening checkout...';
             try { const r = await api('/api/checkout/reinstate', { token: err.data.reinstateToken, email: ($('reinstate-email')?.value || '').trim() || undefined, ...(POC.consentBody ? POC.consentBody() : { consent: true }) }); location.href = r.url; }
-            catch (e2) { b.disabled = false; b.textContent = `Reinstate my account for $${err.data.reinstateUsd}`; note.textContent = e2.message; }
+            catch (e2) { b.disabled = false; b.textContent = `Restore my account ($${err.data.reinstateUsd} account restoration fee)`; note.textContent = e2.message; }
           });
           if (!POC.isPaymentsPaused?.()) el.appendChild(box);
           el.appendChild(b); el.appendChild(note);
           const agree = $('reinstate-agree');
           if (agree && !POC.isPaymentsPaused?.()) agree.addEventListener('change', () => { b.disabled = !agree.checked; b.classList.toggle('opacity-60', !agree.checked); });
         } else if (!err.data.paymentsOpen) {
-          el.textContent = err.message + ' Reinstatement opens when payments do; contact us in the meantime.';
+          el.textContent = err.message + ' Account restoration opens when payments do; contact us in the meantime.';
         }
       }
       // Banned account: a free appeal is always offered (strikes.js), whatever the ban and whether payments are on.

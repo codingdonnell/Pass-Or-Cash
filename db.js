@@ -1071,10 +1071,10 @@ async function login(username, password) {
   const r = await pool.query('SELECT id, password_hash, is_banned, ban_permanent FROM users WHERE lower(username) = lower($1)', [username || '']);
   const u = r.rows[0];
   if (!u || !checkPassword(password || '', u.password_hash)) throw new Error('Wrong username or password.');
-  // Banned (right password): server.js offers paid reinstatement unless the ban is permanent (see bans.js).
+  // Banned (right password): server.js offers paid account restoration unless the ban is permanent (see bans.js).
   if (u.is_banned) {
-    throw Object.assign(new Error(u.ban_permanent ? "Your account was permanently banned for breaking the rules and can't be reinstated."
-      : 'Your account was banned for breaking the rules. You can reinstate it for $40.'), { banned: true, userId: u.id, permanent: !!u.ban_permanent });
+    throw Object.assign(new Error(u.ban_permanent ? "Your account was permanently banned for breaking the rules and can't be restored."
+      : 'Your account was banned for breaking the rules. You can ask us to restore it for a one-time $40 account restoration fee.'), { banned: true, userId: u.id, permanent: !!u.ban_permanent });
   }
   return createSession(u.id);
 }

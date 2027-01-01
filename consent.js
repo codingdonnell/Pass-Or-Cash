@@ -6,7 +6,7 @@
 // nothing in the app deletes them, account deletion included.
 const db = require('./db');
 
-const VERSION = '2026-12-31';
+const VERSION = '2026-12-31b'; // b: mainstream price wording (Job 3)
 // Merchant line shown next to every checkout button (Visa Core Rules §5.8.4.1: merchant country on the checkout screen).
 const SUPPORT_EMAIL = 'support@passorcash.com';
 const SUPPORT_PHONE = '(434) 347-9316';
@@ -14,12 +14,12 @@ const MERCHANT_LINE = `Merchant: Ancient Intelligenz LLC · Danville, Virginia, 
 
 const TERMS = 'I agree to the Terms and Refund Policy.';
 const TEXTS = {
-  join: `${TERMS} I understand I'm charged $10 today and then $1.99 every month, starting 30 days from today, until I cancel. I can cancel anytime in Account settings.`,
-  reinstate: `${TERMS} I understand the $40 reinstatement fee is one-time and non-refundable once my account is restored, and that my membership then renews at $1.99/month starting 30 days from today until I cancel.`,
-  tokens: `${TERMS} Tokens are in-app credits with no cash value; unused tokens can be refunded within 14 days. This is a one-time purchase, not a subscription.`,
-  gift: `${TERMS} I'm buying a one-time token pack as a gift for a friend. Gifted tokens are in-app credits with no cash value, can't be transferred again, and are removed if the payment is refunded or charged back.`,
-  boost: `${TERMS} This is a one-time payment for a boost of the length shown; it does not renew.`,
-  ad: `${TERMS} This is a one-time payment for the banner placement shown. My ad is reviewed before it runs and fully refunded if it isn't approved; once it runs, refunds are at Pass or Cash's discretion.`
+  join: `${TERMS} I understand Membership is $10 today for my first month, then $1.99/month starting 30 days from today. It renews automatically until I cancel, and I can cancel anytime in Settings.`,
+  reinstate: `${TERMS} I understand the $40 account restoration fee is one-time and non-refundable once my account is restored. It includes my first month of Membership, then $1.99/month starting 30 days from today; it renews automatically until I cancel, and I can cancel anytime in Settings.`,
+  tokens: `${TERMS} Tokens are used for items and features in Pass or Cash and have no cash value. Unused tokens can be refunded within 14 days. This is a one-time purchase, not a subscription.`,
+  gift: `${TERMS} I'm buying a one-time token pack as a gift for a friend. Gifted tokens are used for items and features in Pass or Cash, have no cash value, can't be transferred again, and are removed if the payment is refunded or charged back.`,
+  boost: `${TERMS} This is a one-time payment to promote my listing or shop for the length shown; it does not renew.`,
+  ad: `${TERMS} This is a one-time payment to promote my ad in the banner placement shown. My ad is reviewed before it runs and fully refunded if it isn't approved; once it runs, refunds are at Pass or Cash's discretion.`
 };
 
 const version = (product) => `${product}-${VERSION}`;

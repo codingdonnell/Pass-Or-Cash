@@ -38,7 +38,7 @@ window.POC = window.POC || {};
       body = `<p class="text-sm text-slate-200">Your membership is canceled. You won't be charged again, and you keep paid access until <b>${esc(day(s.endsAt))}</b>.</p>
         <p id="ms-msg" class="text-sm"></p><button id="ms-resume" class="${btn} bg-dark-700 hover:bg-dark-600 text-white">Keep my membership</button>`;
     } else if (s.canCancel) {
-      body = `<div class="text-sm text-slate-200 space-y-1"><p>Paid membership: <b>${price}/month</b>, charged automatically until you cancel.</p>
+      body = `<div class="text-sm text-slate-200 space-y-1"><p>Membership: <b>${price}/month</b>. Renews automatically until you cancel.</p>
         ${s.renewsAt ? `<p>Next charge: <b>${esc(day(s.renewsAt))}</b>.</p>` : ''}${s.startedAt ? `<p class="text-slate-400">Member since ${esc(day(s.startedAt))}.</p>` : ''}</div>
         <button id="ms-cancel" class="${btn} bg-rose-600 hover:bg-rose-500 text-white">Cancel membership</button>
         <p class="text-xs text-slate-400">Cancelling takes effect at the end of the period you already paid for; we email you a confirmation.</p>`;
@@ -132,7 +132,7 @@ window.POC = window.POC || {};
     if (needLogin()) return;
     await (POC.paymentsPausedReady || Promise.resolve());
     if (POC.isPaymentsPaused?.()) { toast(POC.pausedMessage?.() || 'Card payments are paused.', false); return; }
-    const m = sheet('gift-modal', `<p class="text-sm text-slate-300">Buy a token pack by card as a gift for a friend. Friends only; up to 2 gifts a day and 10 a month. Gifted tokens are in-app credits with no cash value and can't be transferred again.</p>
+    const m = sheet('gift-modal', `<p class="text-sm text-slate-300">Buy a token pack by card as a gift for a friend. Friends only; up to 2 gifts a day and 10 a month. Gifted tokens are used for items and features in Pass or Cash, have no cash value and can't be transferred again.</p>
       <label class="block text-sm">Friend's username<input id="gift-to" value="${esc(to)}" placeholder="$username" class="mt-1 w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2"></label>
       <fieldset class="grid grid-cols-2 gap-2 text-sm"><legend class="sr-only">Pack</legend>
         <label class="bg-dark-900 rounded-lg p-3 flex gap-2 items-center"><input type="radio" name="gift-pack" value="15" checked> 15 tokens – $3</label>

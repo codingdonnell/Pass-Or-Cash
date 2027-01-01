@@ -167,7 +167,7 @@ async function refundReinstatement(userId, since) {
     if (!pi) throw new Error('no payment intent found');
     await s.client.refunds.create({ payment_intent: pi });
     console.log(JSON.stringify({ event: 'reinstate-refunded', userId, payment: p.id }));
-    return `Reinstatement fee of $${(p.amount_cents / 100).toFixed(2)} refunded.`;
+    return `Account restoration fee of $${(p.amount_cents / 100).toFixed(2)} refunded.`;
   } catch (e) {
     console.error(JSON.stringify({ event: 'reinstate-refund-owed', userId, payment: p.id, error: e.message }));
     return `${note} Automatic refund failed (${e.message}); refund it by hand.`;

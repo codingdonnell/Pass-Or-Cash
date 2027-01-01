@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Pass or Cash",
   "short_name": "Pass or Cash",
-  "description": "A social video chat community for people 18 and older: meet face to face, post reels, go live and play games.",
+  "description": "A social video chat community for people 18 and older: meet new people face to face, post reels, go live and play games. No real money is involved.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

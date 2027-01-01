@@ -150,13 +150,13 @@ window.POC = window.POC || {};
   function tipPop(e) {
     const el = document.createElement('div');
     el.className = 'tip-pop';
-    el.textContent = `💸 $${e.user} tipped ${e.amount}`;
+    el.textContent = `🪙 $${e.user} sent ${e.amount}`;
     $('ls-tips-layer').appendChild(el);
     setTimeout(() => el.remove(), 3300);
   }
   function chatLine(e) {
     if (e.kind === 'system') return `<li class="text-amber-200 text-xs">${esc(e.text)}</li>`;
-    if (e.kind === 'tip') return `<li class="text-emerald-300 font-semibold">💸 $${esc(e.user)} tipped ${e.amount} tokens</li>`;
+    if (e.kind === 'tip') return `<li class="text-emerald-300 font-semibold">🪙 $${esc(e.user)} sent ${e.amount} tokens</li>`;
     const mine = POC.me && POC.me.username === e.user;
     return `<li data-eid="${e.id}" class="group flex gap-2"><span class="min-w-0"><b class="text-indigo-300">$${esc(e.user)}</b> ${esc(e.text)}</span>
       ${mine ? '' : `<button type="button" data-report-chat="${e.id}" class="ml-auto shrink-0 text-xs text-slate-500 hover:text-rose-300" title="Report message" aria-label="Report message from $${esc(e.user)}">⚑</button>`}</li>`;

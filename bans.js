@@ -34,8 +34,8 @@ function verifyReinstateToken(token, now = Date.now()) {
   return d.u;
 }
 
-const BAN_MESSAGE = 'Your account was banned for breaking the rules. You can reinstate it for $40.';
-const PERMANENT_MESSAGE = "Your account was permanently banned for breaking the rules and can't be reinstated.";
+const BAN_MESSAGE = 'Your account was banned for breaking the rules. You can ask us to restore it for a one-time $40 account restoration fee.';
+const PERMANENT_MESSAGE = "Your account was permanently banned for breaking the rules and can't be restored.";
 
 async function status(userId) {
   const r = await db.pool.query('SELECT id, username, is_banned, ban_permanent, ban_reason, banned_at, tokens, earned, reward_halves, member_status FROM users WHERE id = $1', [userId]);

@@ -22,9 +22,9 @@ const DAY_MS = 24 * 3600 * 1000;
 
 // ---------- Prices and slots (change here) ----------
 const BOOST_PRODUCTS = {
-  listing3: { kind: 'listing', days: 3, cents: 500, name: 'Listing boost · 3 days' },
-  listing7: { kind: 'listing', days: 7, cents: 1000, name: 'Listing boost · 7 days' },
-  shop7: { kind: 'shop', days: 7, cents: 1500, name: 'Shop spotlight · 7 days' }
+  listing3: { kind: 'listing', days: 3, cents: 500, name: 'Promote your listing · 3 days' },
+  listing7: { kind: 'listing', days: 7, cents: 1000, name: 'Promote your listing · 7 days' },
+  shop7: { kind: 'shop', days: 7, cents: 1500, name: 'Promote your shop (Spotlight) · 7 days' }
 };
 const SHOP_TOP_SLOTS = 4; // sponsored items at the top of /shop
 const BOARD_SLOTS = 1; // sponsored items at the top of /shop/board
@@ -374,7 +374,7 @@ function mount(app, { db: database, requireUser, requireAdmin, viewer, limited, 
     res.json({ enabled: enabled(), products: productList(), ...(await myBoosts(req.user.id)) });
   }));
   app.post('/api/ads/boost/checkout', needDb, requireUser, wrap(async (req, res) => {
-    if (!enabled()) throw fail('Boosts coming soon.', 503);
+    if (!enabled()) throw fail('Promotions coming soon.', 503);
     if (tiers.locked(req.user, 'boosts')) throw Object.assign(fail(tiers.upgradeError('boosts').error, 403), { extra: { upgradeRequired: true, feature: 'boosts' } });
     if (limited('ad-checkout:' + req.user.id, 20, 60 * 60 * 1000)) throw fail('Slow down a little. Try again soon.', 429);
     const session = await createCheckout(req.user, { product: String(req.body?.product || ''), listingId: req.body?.listingId }, stripePay.config(),

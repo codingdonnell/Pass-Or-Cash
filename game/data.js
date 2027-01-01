@@ -143,7 +143,7 @@
     { id: 'party5', text: 'Defeat 5 monsters while in a party', goal: 'partykill', n: 5, xp: 160, gold: 40, tokens: 3 },
     { id: 'skill20', text: 'Use your major skills 20 times', goal: 'skill', n: 20, xp: 110, gold: 30, tokens: 2 },
     { id: 'boss1', text: 'Help defeat the Forest Titan', goal: 'boss', n: 1, xp: 400, gold: 120, tokens: 5 },
-    { id: 'event1', text: 'Take part in a random event', goal: 'event', n: 1, xp: 120, gold: 40, tokens: 2 }
+    { id: 'event1', text: 'Take part in a surprise event', goal: 'event', n: 1, xp: 120, gold: 40, tokens: 2 }
   ];
   const TOKENS_PER_QUEST_MAX = 5, TOKENS_PER_DAY_MAX = 15;
 
@@ -187,7 +187,7 @@
     buildings: {
       cabin: { name: 'Cabin', icon: '🛖', gold: 300, mats: { wood: 20, stone: 10 }, text: 'Storage + crafting bench + respawn point (if you have no town home).' },
       farm: { name: 'Farm', icon: '🌾', gold: 150, mats: { wood: 10, fiber: 10 }, text: 'Harvest 5 Herb + 5 Plant Fiber + 3 Wood every in-game day.' },
-      workshop: { name: 'Workshop', icon: '⚒️', gold: 250, mats: { wood: 10, iron: 8, stone: 6 }, text: 'Your own crafting bench; crafting there refunds 1 random material 30% of the time.' }
+      workshop: { name: 'Workshop', icon: '⚒️', gold: 250, mats: { wood: 10, iron: 8, stone: 6 }, text: 'Your own crafting bench; crafting there gives back 1 of the materials used 30% of the time.' }
     } };
   const TRADE = { maxItems: 8, maxGold: 1000000, range: 4, idleMs: 120000 };
   const BANK_MAX = 10000000;

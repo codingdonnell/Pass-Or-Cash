@@ -11,7 +11,7 @@ const pool = () => db.pool;
 
 const RANGES = [7, 30, 90];
 const SOURCES = {
-  tips: { label: 'Tips', kinds: ['tip', 'live_tip', 'transfer'] },
+  tips: { label: 'Token sends (retired)', kinds: ['tip', 'live_tip', 'transfer'] },
   unlocks: { label: 'Unlocks', kinds: ['post_unlock'] },
   subs: { label: 'Subscriptions', kinds: ['fan_sub'] },
   live: { label: 'Live rewards', kinds: ['live_reward'] },

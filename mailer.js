@@ -53,8 +53,8 @@ async function sendWelcomeBack(to, username) {
   return send({
     to, replyTo: REPLY_TO,
     subject: 'Your Pass or Cash account is back',
-    text: `Hi ${name},\n\nYour Pass or Cash account has been reinstated and your membership is active. As our Terms say, reinstated accounts start from 0 tokens, and earlier balances were forfeited.\n\nPlease keep to the Community Guidelines (passorcash.com/guidelines). Another ban may not be reversible.\n\nDonnell\nAncient Intelligenz LLC\n`,
-    html: `<p>Hi ${esc(name)},</p><p>Your Pass or Cash account has been reinstated and your membership is active. As our Terms say, reinstated accounts start from 0 tokens, and earlier balances were forfeited.</p><p>Please keep to the <a href="https://passorcash.com/guidelines">Community Guidelines</a>. Another ban may not be reversible.</p><p>Donnell<br>Ancient Intelligenz LLC</p>`
+    text: `Hi ${name},\n\nYour Pass or Cash account has been restored and your membership is active. As our Terms say, restored accounts start from 0 tokens, and earlier balances were forfeited.\n\nPlease keep to the Community Guidelines (passorcash.com/guidelines). Another ban may not be reversible.\n\nDonnell\nAncient Intelligenz LLC\n`,
+    html: `<p>Hi ${esc(name)},</p><p>Your Pass or Cash account has been restored and your membership is active. As our Terms say, restored accounts start from 0 tokens, and earlier balances were forfeited.</p><p>Please keep to the <a href="https://passorcash.com/guidelines">Community Guidelines</a>. Another ban may not be reversible.</p><p>Donnell<br>Ancient Intelligenz LLC</p>`
   });
 }
 
@@ -74,7 +74,7 @@ const mail = (to, subject, text) => module.exports.send({ to, replyTo: REPLY_TO,
 async function sendMembershipConfirmation(to, username, { kind = 'join', chargedCents = 1000, firstChargeAt, monthlyCents = 199, referralTokens = 0 } = {}) {
   const name = username || 'there';
   const what = kind === 'reinstate'
-    ? `Your Pass or Cash account has been reinstated. You paid ${usd(chargedCents)} today (one-time reinstatement fee, including your first 30 days of membership). Reinstated accounts start from 0 tokens.`
+    ? `Your Pass or Cash account has been restored. You paid ${usd(chargedCents)} today (one-time account restoration fee, including your first month of Membership). Restored accounts start from 0 tokens.`
     : `Thank you for joining Pass or Cash. You paid ${usd(chargedCents)} today for your first 30 days of membership, and your 50 join tokens are in your wallet.${referralTokens > 0 ? ` Because a friend referred you, you also got +${referralTokens} referral tokens.` : ''}`;
   return mail(to, kind === 'reinstate' ? 'Your Pass or Cash account is back: your membership terms' : 'Welcome to Pass or Cash: your membership terms',
     `Hi ${name},\n\n${what}\n\nYour membership terms:\n• ${usd(monthlyCents)}/month starts on ${day(firstChargeAt)} and renews automatically every month until you cancel.\n• We'll email you a reminder at least 7 days before that first ${usd(monthlyCents)} charge, and a receipt after every charge.\n• Cancel anytime: ${CANCEL_LINK} (Account settings → Cancel membership). You keep access until the end of the period you paid for.\n• Terms: ${SITE}/terms · Refund Policy: ${SITE}/refunds\n\nWelcome aboard,\nDonnell`);

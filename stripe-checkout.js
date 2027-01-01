@@ -154,7 +154,7 @@ window.POC = window.POC || {};
         <div id="join-modal-email-row" class="hidden text-left space-y-1"><label for="join-modal-email" class="text-xs text-slate-300">Email for your membership confirmation, renewal reminders and receipts (required)</label>
         <div class="flex gap-2"><input id="join-modal-email" type="email" autocomplete="email" class="flex-1 min-w-0 bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-sm" placeholder="you@example.com"><button id="join-modal-email-save" type="button" class="px-3 rounded-lg bg-dark-700 hover:bg-dark-600 text-sm">Save</button></div><p id="join-modal-email-msg" class="text-xs"></p></div>
         <div id="join-modal-consent" class="space-y-1">${POC.consentBoxHtml('join', 'join-modal-agree')}</div>
-        <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed" disabled>Join – $10 today, then $1.99/mo</button>
+        <button id="join-modal-btn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed" disabled>Join – $10 first month, then $1.99/mo</button>
         <button id="join-modal-free" class="w-full bg-dark-700 hover:bg-dark-600 text-white font-semibold py-3 rounded-xl">Join free</button>
         <button id="join-modal-promo" class="block w-full text-sm text-amber-300 underline">Have a promo code?</button>
         <div id="join-modal-promo-box" class="hidden space-y-2"><input id="join-modal-code" maxlength="40" autocomplete="off" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-center uppercase" placeholder="Enter code">
@@ -186,12 +186,12 @@ window.POC = window.POC || {};
     const upgrade = !!feature;
     $('join-modal-title').textContent = upgrade ? 'Upgrade to unlock' : 'Join Pass or Cash';
     $('join-modal-text').innerHTML = upgrade
-      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for paid members. Membership is $10 today for your first 30 days (plus 50 tokens), then $1.99/month, charged automatically until you cancel. Cancel anytime in Account settings.`
-      : 'Join free to match, chat, post, message friends, join rooms, watch live and play games. Or become a member: $10 today for your first 30 days (plus 50 tokens), then $1.99/month, charged automatically until you cancel. Cancel anytime in Account settings.';
+      ? `<b>${esc(paidOnly[feature] || 'This feature')}</b> is for members. Membership is $10 for your first month (includes 50 tokens), then $1.99/month. Renews automatically. Cancel anytime in Settings.`
+      : 'Join free to match, chat, post, message friends, join rooms, watch live and play games. Or get Membership: $10 for your first month (includes 50 tokens), then $1.99/month. Renews automatically. Cancel anytime in Settings.';
     $('join-modal-perks').innerHTML = Object.values(paidOnly).length
       ? `<li class="text-xs uppercase tracking-wider text-indigo-300 font-semibold">${upgrade ? 'Paid members also get' : 'Paid unlocks'}</li>` + Object.values(paidOnly).map((t) => `<li>✓ ${esc(t)}</li>`).join('')
       : '';
-    $('join-modal-btn').textContent = upgrade ? 'Upgrade – $10 today, then $1.99/mo' : 'Join – $10 today, then $1.99/mo';
+    $('join-modal-btn').textContent = upgrade ? 'Upgrade – $10 first month, then $1.99/mo' : 'Join – $10 first month, then $1.99/mo';
     // Fresh, unticked box every time (text from /api/config, the same text the server stores).
     $('join-modal-consent').innerHTML = POC.consentBoxHtml('join', 'join-modal-agree');
     $('join-modal-agree').addEventListener('change', () => { $('join-modal-btn').disabled = !$('join-modal-agree').checked; });
@@ -229,7 +229,7 @@ window.POC = window.POC || {};
     if (join) {
       const member = !!POC.me?.member;
       const free = POC.me?.tier === 'free';
-      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : paused ? 'Paid membership paused' : free ? 'Upgrade – $10 today, then $1.99/mo' : POC.me ? 'Join – $10 today, then $1.99/mo' : 'Sign up & join – $10 today, then $1.99/mo';
+      join.textContent = !on ? 'Sign up (coming soon)' : member ? "You're a member" : paused ? 'Paid membership paused' : free ? 'Upgrade – $10 first month, then $1.99/mo' : POC.me ? 'Join – $10 first month, then $1.99/mo' : 'Sign up & join – $10 first month, then $1.99/mo';
       style(join, on && !member && !paused);
     }
     const jf = $('join-free-btn');
@@ -300,7 +300,7 @@ window.POC = window.POC || {};
       if (paid === 'join') toast("Welcome! You're a member. Your 50 tokens are on the way.");
       else if (paid === 'tokens') toast('Payment received. Your tokens are on the way.');
       else if (paid === 'gift') toast('Payment received. Your gift pack is on its way to your friend.');
-      else if (paid === 'reinstate') { toast('Payment received. Your account is being reinstated. Log in in a moment; you start from 0 tokens.'); setTimeout(() => POC.openAuth?.('login'), 2500); }
+      else if (paid === 'reinstate') { toast('Payment received. Your account is being restored. Log in in a moment; you start from 0 tokens.'); setTimeout(() => POC.openAuth?.('login'), 2500); }
       else toast('Checkout canceled. You were not charged.', false);
       if (paid) {
         // The webhook can land a moment after the redirect: refresh now and again shortly.

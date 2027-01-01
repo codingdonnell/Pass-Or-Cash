@@ -854,7 +854,7 @@
   function eventMsg(m) {
     if (m.key === 'festival') festivalUntil = m.until - clockSkew;
     if (m.personal) personalInfo = m; else eventInfo = m;
-    sysPop(m.personal ? 'Random Encounter' : 'World Event', `${m.icon} ${m.name}\n${m.text}`, '', 'OK', 4500);
+    sysPop(m.personal ? 'Surprise Encounter' : 'World Event', `${m.icon} ${m.name}\n${m.text}`, '', 'OK', 4500);
     if (!m.personal) chat({ sys: true, text: `${m.icon} ${m.name}: ${m.text}` });
     renderBanner();
   }
@@ -997,7 +997,7 @@
   const hrsLeft = (ms) => { const h = (ms - Date.now() - clockSkew) / 3600000; return h <= 0 ? 'overdue' : h < 1 ? Math.round(h * 60) + ' min' : h.toFixed(1) + ' h'; };
   function sheet2(k, body, title) {
     const on = (sel, ev, fn) => body.querySelectorAll(sel).forEach((b) => b.addEventListener(ev, () => fn(b)));
-    if (k === 'refused') { const m = sheetArg || {}; title.textContent = `🚫 ${m.npc || 'Closed'}`; body.innerHTML = `<p class="npc-greet">“${esc(m.greet || 'Leave.')}”</p><p class="note">Your reputation is too low or you are wanted. Pay your fine to Guard Captain Rhea, do good deeds (defend the town, help travelers, finish quests) to win people back.</p>`; return; }
+    if (k === 'refused') { const m = sheetArg || {}; title.textContent = `🚫 ${m.npc || 'Closed'}`; body.innerHTML = `<p class="npc-greet">“${esc(m.greet || 'Leave.')}”</p><p class="note">Your reputation is too low or you are wanted. Pay your fine to Guard Captain Rhea, do good deeds (defend the town, help travelers, finish quests) to earn back people's trust.</p>`; return; }
     if (k === 'law') {
       const sd = me.standing; title.textContent = '⚖️ Reputation & Law';
       const bar = (v) => `<div class="repbar"><i style="left:${50 + Math.min(0, v) / 20}%;width:${Math.abs(v) / 20}%;background:${v >= 0 ? '#6dffb0' : '#ff6b81'}"></i></div>`;

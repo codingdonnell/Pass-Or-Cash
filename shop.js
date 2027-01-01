@@ -694,7 +694,7 @@ async function releasePayout(orderId, { by, reason }) {
   } catch (e) {
     await pool().query("UPDATE shop_orders SET payout_status = 'failed', payout_error = $2, release_reason = $3, released_by = $4 WHERE id = $1", [o.id, cleanLine(e.message, 300), reason, by]);
     console.error(JSON.stringify({ event: 'shop-payout-failed', order: o.id, error: e.message }));
-    return { released: false, failed: true, error: e.status ? e.message : 'The payout could not be sent yet. It will be retried.' };
+    return { released: false, failed: true, error: e.status ? e.message : 'The payment to you could not be sent yet. It will be retried.' };
   }
 }
 
@@ -825,7 +825,7 @@ async function markRefundedExternally(paymentIntent, chargeId) {
 }
 
 const STATUS_TEXT = {
-  paid: 'Awaiting shipment — payout held', shipped: 'Shipped', delivered: 'Delivered', refunded: 'Refunded', disputed: 'Disputed'
+  paid: 'Awaiting shipment — payment held', shipped: 'Shipped', delivered: 'Delivered', refunded: 'Refunded', disputed: 'Disputed'
 };
 function shapeOrder(o, role, extra = {}) {
   const addr = safeJson(o.ship_address, {});
@@ -838,10 +838,10 @@ function shapeOrder(o, role, extra = {}) {
     payoutCents: role === 'seller' ? o.payout_cents : undefined,
     status: o.status, statusText: o.status === 'paid' ? STATUS_TEXT.paid : STATUS_TEXT[o.status] || o.status,
     payoutStatus: o.payout_status, payoutReleased: o.payout_status === 'released', transferredAt: o.transferred_at,
-    payoutText: o.payout_status === 'released' ? `Payout released${role === 'seller' ? ` — $${(o.payout_cents / 100).toFixed(2)}` : ''}`
-      : o.payout_status === 'blocked' ? 'Payout held (seller account under review)'
-        : o.payout_status === 'failed' ? (role === 'seller' ? 'Payout not sent yet — ' + (o.payout_error || 'will retry') : 'Payout held')
-          : o.payout_status === 'reversed' ? 'Payout reversed' : o.payout_status === 'none' ? 'No payout' : 'Payout held',
+    payoutText: o.payout_status === 'released' ? `Payment released${role === 'seller' ? ` — $${(o.payout_cents / 100).toFixed(2)}` : ''}`
+      : o.payout_status === 'blocked' ? 'Payment held (seller account under review)'
+        : o.payout_status === 'failed' ? (role === 'seller' ? 'Payment to seller not sent yet — ' + (o.payout_error || 'will retry') : 'Payment held')
+          : o.payout_status === 'reversed' ? 'Payment reversed' : o.payout_status === 'none' ? 'No payment to seller' : 'Payment held',
     releaseReason: o.release_reason, buyerTrusted: !!o.buyer_trusted_at,
     carrier: o.carrier, carrierOther: o.carrier_other, tracking: o.tracking, shippedAt: o.shipped_at, deliveredAt: o.delivered_at,
     refundedAt: o.refunded_at, refundReason: o.refund_reason, createdAt: o.created_at, oversold: role === 'seller' ? o.oversold : undefined,
