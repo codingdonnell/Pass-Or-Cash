@@ -10,7 +10,7 @@ function mount(app, { requireUser, viewer, limited, tiers }) {
   const page = (f) => (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, f)); };
   app.get('/game', page('game.html'));
   app.get('/game/credits', page('game/credits.html'));
-  const STATIC = new Set(['data.js', 'client.js', 'game.css', 'nav.js']);
+  const STATIC = new Set(['data.js', 'client.js', 'game.css', 'nav.js', 'gear.js', 'gear-art.js', 'gear-ui.js', 'gear.css']);
   app.get('/game/:file', (req, res, next) => (STATIC.has(req.params.file) ? (res.setHeader('Cache-Control', 'no-cache'), res.sendFile(path.join(dir, req.params.file))) : next()));
   app.use('/game/assets', express.static(path.join(dir, 'assets'), { maxAge: '7d', index: false }));
   app.use('/game/vendor', express.static(path.join(dir, 'vendor'), { maxAge: '7d', index: false }));

@@ -1,5 +1,47 @@
 # Isekai mini-MMO — progress
 
+## Armory update: gear, shop rotation, forge, talents, familiars (branch `isekai-shop`) — not deployed
+Owner's ask: more upgrades and many more buyable items (clothes, weapons), all with in-game gold. No real money, no
+Pass or Cash tokens, no real purchases, no loot boxes / random paid rolls, no wagering or cash-out.
+
+- **Catalog (`game/gear.js`, shared server + browser, pure rules)**: 89 items. 32 weapons = 8 classes (sword, katana, spear,
+  bow, staff, dagger, gunblade, gauntlets) × 4 tiers Common→Rare→Epic→Legendary (grey / blue / purple / gold, level 1/8/18/28).
+  Each class changes the basic attack (bow/staff/gunblade shoot at range 6/4.5/5.5; dagger/gauntlets swing faster; spear
+  reaches further) and adds a class stat (crit, DEF, HP, luck, skill power). 9 outfit sets × head/body/legs/feet (Adventurer,
+  School Uniform, Ninja Garb, Mage Robes, Shrine Maiden, Samurai Armor, Idol Outfit, Mecha Suit, Demon Lord) with 4-piece set
+  bonuses; 12 accessories; 9 cosmetic skins (Yukata, Beach Day, Maid Café, Sky Pirate, Neon Hacker, Magical Girl, Space Cadet,
+  Shadow Monarch, Royal Regalia; looks only). New materials Enhance Stone (Bram, 30 g) and Arcane Essence (salvage).
+- **Shop**: Merchant Bram's Armory. Per-player stock of 8 (3 weapons + 4 armor + 1 accessory, near your level) that restocks
+  every 4 hours; one featured item −20%; each offer buyable once per restock; exact item + price always shown. Wardrobe skins
+  and familiars always on sale. Sell gear back for 25% (+25% of enhance gold). Prices follow the existing origin + merchant
+  standing multipliers. Buying needs to be at Bram (browse anywhere).
+- **Upgrades**: enhance +1…+10 at any crafting bench (always succeeds, +6% stats per level; gold + Enhance Stones, Star
+  Crystals from +7, Essence from +9). Forge Epic/Legendary gear from monster materials + crystals + Titan Core + Essence +
+  gold. Salvage gear → Essence (+ stones back from enhanced items).
+- **Talent tree**: 1 point per level after 1; 4 branches (Might, Guard, Fortune, Arcana) × 4 nodes (3-5 ranks); a node needs 2
+  ranks in the one above; reset for 40 g × level.
+- **Familiars**: 8 (Slime Buddy, Kitsune Kit, Lucky Maneki Cat, Spirit Owl, Pebble Golem, Lantern Fairy, Shadow Wolf Pup,
+  Baby Dragon), level-gated, one active, follow you in the world; passive per bond level; feed treats (gold) to bond 5.
+- **Stats**: `logic.statsFor` adds gear/sets/familiar/talent bonuses (HP, ATK, DEF, luck, speed %, crit %, skill power %, regen %,
+  gold find %, XP %, ATK %, HP %); gear under your level gives nothing. Server applies crit, gold find (kills) and XP mult.
+- **Saves**: new table `game_gear` (one versioned JSON document per character, v2), written in `store.saveWith`. `gear.migrate`
+  loads anything: no row (pre-update save) → starter kit (Bronze Shortsword + Traveler's Tunic + Trail Boots, equipped) and a
+  one-time, non-blocking "The Armory is open" banner (no System pop-up, so it never blocks play); corrupt/early-draft/tampered documents are repaired (unknown items dropped,
+  +levels clamped, slot checks, over-spent talents refunded).
+- **Server** (`game/gear-server.js`, `{ t: 'gear', op }`): buy / buy-mat / sell / equip / unequip / enhance / forge / salvage /
+  talent / respec / pet-buy / pet-set / pet-feed. Location checks (Bram, bench), jail + merchant-refusal checks, saves right
+  after purchases. `me` carries `gear` (view incl. the current stock); player entities carry `look`, broadcast on change.
+- **Client**: `game/gear-art.js` (original canvas vector art: item icons per weapon class / armor style and an anime paper
+  doll that wears your outfit, skin, accessory and weapon), `game/gear-ui.js` + `game/gear.css` (⚔️ Armory button in the HUD
+  and in Bram's shop: tabs Gear / Shop / Wardrobe / Forge / Talents / Familiars, rarity frames with epic glow + legendary
+  shimmer, compare drawer with ▲/▼, restock countdown, enhance pips, talent tree, pop/burst animations, reduced-motion
+  support). In the world: equipped weapon drawn on your sprite (epic/legendary glow), outfit tint, familiar following you.
+  The attack button shows your weapon. client.js gets 6 one-line hooks.
+- **Tests**: `game/tests/gear.test.js` (10: catalog, enhance, stats, sets, rotation, economy, migration, DB persistence, live
+  server ops + broadcast, save on disconnect), `game/tests/game.test.js` +1 (pre-update save migrates), `game/tests/uigear.test.js`
+  (phone 390×844, `UIGEAR_PART=a` then `b`, 10 checks, screenshots `/workspace/work/pgt-game/ui-isekai-shop-*.png`).
+  Ports 4501 / 4510 / 4511.
+
 ## Update 2 (branch `isekai2`, from main c1965ad) — not merged, not deployed
 Owner's ask: player shops + trading, a random event system (bandit/monster attacks), stealing, land, and a world that reacts
 to what you do (reputation, crime, law). In-game gold only for shops/land/trades; real reward tokens only through the

@@ -259,6 +259,7 @@
     const ent = makeEnt(e); ents.set(e.id, ent);
     if (e.id === myId) { pred = { x: e.x, y: e.y }; }
     if (e.boss) { ent.aura.tint = 0xff3b3b; ent.aura.alpha = 0.5; ent.aura.width = ent.aura.height = 90; }
+    if (e.k === 'p' && e.look) window.IsekaiGear?.decorate(ent); // equipped weapon, outfit tint, familiar
   }
   function delEnt(id, quiet) {
     const e = ents.get(id); if (!e) return;
@@ -509,6 +510,7 @@
       e.bike.visible = !!e.bike_;
       if (e.aura.alpha > 0 && e.k === 'p') { e.aura.alpha = (0.32 + 0.1 * 'FEDC'.indexOf(e.rank)) * (0.8 + 0.2 * Math.sin(t / 300)); if (e.rank === 'C' && Math.random() < dt * 6) emit(x, y - 0.5, 1, { tex: tex.spark, color: 0xe0b0ff, speed: 8, vy: -20, size: 7, life: 0.9, grow: 0 }); }
       if (e.guard) { if (!e.guardG) { e.guardG = new PIXI.Sprite(tex.glow); e.guardG.anchor.set(0.5); e.guardG.tint = 0x7ec8ff; e.guardG.blendMode = PIXI.BLEND_MODES.ADD; e.guardG.y = -7; e.c.addChild(e.guardG); } e.guardG.visible = true; e.guardG.width = e.guardG.height = 30 + Math.sin(t / 120) * 2; e.guardG.alpha = 0.55; } else if (e.guardG) e.guardG.visible = false;
+      if (e.gearC) window.IsekaiGear.tickEnt(e, t);
       if (e.petOn) { e.petA = (e.petA || 0) + dt * 3; if (Math.random() < dt * 30) emit(x + Math.cos(e.petA) * 0.9, y - 0.6 + Math.sin(e.petA) * 0.4, 1, { color: e.petColor || 0x5ce1ff, speed: 4, size: 8, life: 0.5 }); }
       // labels in screen space (crisp text)
       const s = toScreen(x, y - (e.scale || 1) - 0.15);
@@ -684,14 +686,14 @@
       case 'login-required': kicked = true; location.href = '/?auth=login&next=/game'; break;
       case 'need-character': kicked = true; location.reload(); break;
       case 'kicked': kicked = true; sysPop('Session', m.text, '', 'OK', 0); break;
-      case 'me': me = m; myId = m.id; townDamagedUntil = m.townDamagedUntil || 0; if (m.standing) { const e = myEnt(); if (e && (e.title !== m.standing.title || e.wanted !== m.standing.wanted)) { e.title = m.standing.title; e.wanted = m.standing.wanted; setLabel(e); } } lands = lands.map((l) => ({ ...l, mineFlag: l.ownerName === m.name })); renderHud(); if (sheetOpen && !['trade', 'trade-invite'].includes(sheetOpen)) refreshSheet(); break;
+      case 'me': me = m; myId = m.id; townDamagedUntil = m.townDamagedUntil || 0; if (m.standing) { const e = myEnt(); if (e && (e.title !== m.standing.title || e.wanted !== m.standing.wanted)) { e.title = m.standing.title; e.wanted = m.standing.wanted; setLabel(e); } } lands = lands.map((l) => ({ ...l, mineFlag: l.ownerName === m.name })); renderHud(); if (sheetOpen && !['trade', 'trade-invite'].includes(sheetOpen)) refreshSheet(); window.IsekaiGear?.onMe(m); break;
       case 'zone': enterZone(m); break;
       case 'plots': plots = m.plots; plotDefs = m.plotDefs || plotDefs; syncPlotLabels(); if (sheetOpen === 'property') refreshSheet(); break;
       case 'add': for (const e of m.ents) addEnt(e); break;
       case 'del': for (const id of m.ids) delEnt(id, true); break;
       case 'die': delEnt(m.id, m.quiet); break;
       case 's': snapshot(m); break;
-      case 'upd': { const e = ents.get(m.id); if (!e) break; if (m.title !== undefined) e.title = m.title; if (m.wanted !== undefined) e.wanted = m.wanted; if (m.jailed !== undefined) e.jailed = m.jailed; if (m.lvl) e.lvl = m.lvl; if (m.rank) e.rank = m.rank; if (m.maxhp) e.maxhp = m.maxhp; if (m.bike !== undefined) e.bike_ = m.bike; setLabel(e); break; }
+      case 'upd': { const e = ents.get(m.id); if (!e) break; if (m.title !== undefined) e.title = m.title; if (m.wanted !== undefined) e.wanted = m.wanted; if (m.jailed !== undefined) e.jailed = m.jailed; if (m.lvl) e.lvl = m.lvl; if (m.rank) e.rank = m.rank; if (m.maxhp) e.maxhp = m.maxhp; if (m.bike !== undefined) e.bike_ = m.bike; if (m.look !== undefined) { e.look = m.look; window.IsekaiGear?.decorate(e); } setLabel(e); break; }
       case 'hit': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, m.crit ? 0xffe27a : 0xffffff); dmgText(e.rx, e.ry - (e.scale || 1) * 0.4, (m.crit ? '✦' : '') + m.dmg, m.crit ? '#ffd36b' : '#ffffff', 15, m.crit); emit(e.rx, e.ry - 0.4, m.crit ? 10 : 5, { color: m.crit ? 0xffd36b : 0xffffff, speed: 50, size: 5, life: 0.35 }); if (m.by === myId) addShake(m.crit ? 4 : 1.2); } break; }
       case 'hurt': { const e = ents.get(m.id); if (e) { e.hp = m.hp; hitFlash(e, 0xff4a4a); dmgText(e.rx, e.ry - 0.6, '-' + m.dmg, '#ff6b81', 14); } if (m.id === myId) { me.hp = m.hp; renderHud(); addShake(3); redFlash(); } break; }
       case 'heal': { const e = ents.get(m.id); if (e) { e.hp = m.hp; if (m.n) dmgText(e.rx, e.ry - 0.6, '+' + m.n, '#6dffb0', 14); emit(e.rx, e.ry - 0.3, 12, { color: [0x6dffb0, 0xffffff], speed: 16, vy: -30, size: 7, life: 0.9 }); } if (m.id === myId) { me.hp = m.hp; renderHud(); } break; }
@@ -720,6 +722,8 @@
       case 'town': townDamagedUntil = m.damagedUntil; toast('🔥 Lumina Town was damaged: player shops closed, prices up.'); break;
       case 'trade': trade = m.trade; if (trade) { tradeInvite = null; if (sheetOpen !== 'trade') openSheet('trade'); else refreshSheet(); } else { if (sheetOpen === 'trade') closeSheet(); if (m.text) toast((m.done ? '🤝 ' : '') + m.text); } break;
       case 'trade-invite': tradeInvite = { from: m.from, name: m.name }; openSheet('trade-invite'); break;
+      case 'gear-fx': window.IsekaiGear?.fx(m); break;
+      case 'gear-welcome': window.IsekaiGear?.welcome(m); break;
     }
   }
   function enterZone(m) {
@@ -885,7 +889,7 @@
     renderHudBars();
     me.skills.forEach((s, i) => { const b = $('sk-' + (i + 1)); const S = G.SKILLS[s.id]; b.querySelector('.ic').textContent = S.icon; b.querySelector('.tier').textContent = ['I', 'II', 'III'][s.tier - 1]; b.setAttribute('aria-label', `${S.tiers[s.tier - 1]} (${s.uses} uses)`); b.title = `${S.tiers[s.tier - 1]} · ${S.desc}`; });
     const u = $('sk-4'); u.classList.toggle('locked', !!me.unique.hidden); u.querySelector('.ic').textContent = me.unique.hidden ? '？' : me.unique.icon; u.title = me.unique.hidden ? 'Hidden Unique Skill' : me.unique.name;
-    $('sk-0').querySelector('.ic').textContent = me.bag?.crossbow ? '🎯' : '👊';
+    if (!$('sk-0').dataset.w) $('sk-0').querySelector('.ic').textContent = me.bag?.crossbow ? '🎯' : '👊'; // gear-ui.js shows the equipped weapon
     $('q-dot').classList.toggle('hidden', !me.quests.some((q) => !q.done && q.have >= q.n));
     const e = myEnt(); if (e && e.rank !== me.rank) { e.rank = me.rank; e.lvl = me.level; setLabel(e); }
   }
@@ -951,10 +955,11 @@
     } else if (k === 'shop') {
       const m = sheetArg || lastPanel || {}; title.textContent = m.caravan ? '🐫 Merchant Caravan' : '🪙 Merchant Bram';
       const sellList = Object.entries(me.bag).filter(([it]) => !G.ITEMS[it].key && G.ITEMS[it].sell).map(([it, n]) => ({ id: it, n, price: Math.round(G.ITEMS[it].sell * (me.origin === 'merchant' ? 1.1 : 1)) }));
-      body.innerHTML = (m.greet ? `<p class="npc-greet">“${esc(m.greet)}” — Bram</p>` : '') + (me.standing && me.standing.priceMult !== 1 ? `<p class="note">${me.standing.priceMult > 1 ? '⬆' : '⬇'} Prices ×${me.standing.priceMult} (${townDamagedUntil > Date.now() + clockSkew ? 'town damaged / ' : ''}your standing with merchants)</p>` : '') + `<div class="tabs"><button class="on" data-tab="buy">Buy</button><button data-tab="sell">Sell</button></div><div data-pane="buy">${(m.items || []).map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b><small>${x.price} gold each</small></div><button class="btn ghost sm" data-buy="${x.id}" data-n="1">Buy 1</button><button class="btn primary sm" data-buy="${x.id}" data-n="5">×5</button></div>`).join('')}</div>
+      body.innerHTML = (m.greet ? `<p class="npc-greet">“${esc(m.greet)}” — Bram</p>` : '') + (m.caravan ? '' : '<button class="btn primary arm-open" data-armory>⚔️ Browse the Armory — weapons, outfits &amp; familiars</button>') + (me.standing && me.standing.priceMult !== 1 ? `<p class="note">${me.standing.priceMult > 1 ? '⬆' : '⬇'} Prices ×${me.standing.priceMult} (${townDamagedUntil > Date.now() + clockSkew ? 'town damaged / ' : ''}your standing with merchants)</p>` : '') + `<div class="tabs"><button class="on" data-tab="buy">Buy</button><button data-tab="sell">Sell</button></div><div data-pane="buy">${(m.items || []).map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b><small>${x.price} gold each</small></div><button class="btn ghost sm" data-buy="${x.id}" data-n="1">Buy 1</button><button class="btn primary sm" data-buy="${x.id}" data-n="5">×5</button></div>`).join('')}</div>
         <div data-pane="sell" class="hidden">${sellList.map((x) => `<div class="it"><span class="ic">${icon(x.id)}</span><div class="tx"><b>${esc(G.ITEMS[x.id].name)}</b> ×${x.n}<small>${x.price} gold each</small></div><button class="btn ghost sm" data-sell="${x.id}" data-n="1">Sell 1</button><button class="btn primary sm" data-sell="${x.id}" data-n="${x.n}">All</button></div>`).join('') || '<p class="note">Nothing to sell.</p>'}</div><p class="note">🪙 ${me.gold} gold${me.origin === 'merchant' ? ' · Haggler: 15% off' : ''}</p>`;
       body.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { body.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b)); body.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab)); }));
       body.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => net({ t: 'buy', item: b.dataset.buy, n: +b.dataset.n, caravan: !!m.caravan })));
+      body.querySelector('[data-armory]')?.addEventListener('click', () => { closeSheet(); window.IsekaiGear?.show(true, 'shop'); });
       body.querySelectorAll('[data-sell]').forEach((b) => b.addEventListener('click', () => net({ t: 'sell', item: b.dataset.sell, n: +b.dataset.n })));
     } else if (k === 'property') {
       title.textContent = '🏠 Lumina Town Property';
@@ -1140,6 +1145,6 @@
   }
 
   // expose a little for tests
-  window.__isekai = { dayPhase: undefined, get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; }, playerMenu, npcMenu };
+  window.__isekai = { dayPhase: undefined, get me() { return me; }, get ents() { return ents; }, get pred() { return pred; }, net, openSheet, fx, get map() { return map; }, playerMenu, npcMenu, emit, toast };
   boot();
 })();

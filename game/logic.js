@@ -1,5 +1,6 @@
 // Isekai mini-MMO: pure game rules (no I/O). Used by the game server and the tests.
 const G = require('./data');
+const GEAR = require('./gear'); // gear, talents, familiars (adds Enhance Stone + Arcane Essence to G.ITEMS)
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -49,12 +50,14 @@ function statsFor(ch) {
   const rb = G.RANK_BONUS[rank.id];
   const ab = ch.absorb || {};
   const L = ch.level - 1;
-  const hp = Math.round((G.BASE.hp + o.mods.hp + G.PER_LEVEL.hp * L + (ab.hp || 0) * 3) * rb.mult);
-  const atk = Math.round((G.BASE.atk + o.mods.atk + G.PER_LEVEL.atk * L + (ab.atk || 0)) * rb.mult + (has(ch, 'crossbow') ? 4 : 0));
-  const def = Math.round((G.BASE.def + o.mods.def + G.PER_LEVEL.def * L + (ab.def || 0)) * rb.mult * 10) / 10;
-  const luck = G.BASE.luck + o.mods.luck + (ab.luck || 0);
-  const spd = Math.round((G.BASE.spd + rb.spd) * (has(ch, 'bicycle') ? 1.45 : 1) * 100) / 100;
-  return { hp, atk, def, luck, spd, rank: rank.id, regen: has(ch, 'filter') ? 1.5 : 1, dmgTaken: ch.origin === 'knight' ? 0.9 : 1, skillPower: ch.origin === 'sage' ? 1.15 : 1 };
+  const gb = GEAR.bonus(ch); // equipped gear + set bonuses + familiar + talents (all zero for a character with no gear)
+  const hp = Math.round(((G.BASE.hp + o.mods.hp + G.PER_LEVEL.hp * L + (ab.hp || 0) * 3) * rb.mult + gb.hp) * (1 + gb.hpPct / 100));
+  const atk = Math.round(((G.BASE.atk + o.mods.atk + G.PER_LEVEL.atk * L + (ab.atk || 0)) * rb.mult + (has(ch, 'crossbow') ? 4 : 0) + gb.atk) * (1 + gb.atkPct / 100));
+  const def = Math.round(((G.BASE.def + o.mods.def + G.PER_LEVEL.def * L + (ab.def || 0)) * rb.mult + gb.def) * 10) / 10;
+  const luck = Math.round(G.BASE.luck + o.mods.luck + (ab.luck || 0) + gb.luck);
+  const spd = Math.round((G.BASE.spd + rb.spd) * (has(ch, 'bicycle') ? 1.45 : 1) * (1 + gb.spd / 100) * 100) / 100;
+  return { hp, atk, def, luck, spd, rank: rank.id, regen: (has(ch, 'filter') ? 1.5 : 1) * (1 + gb.regen / 100), dmgTaken: ch.origin === 'knight' ? 0.9 : 1,
+    skillPower: Math.round((ch.origin === 'sage' ? 1.15 : 1) * (1 + gb.sp / 100) * 1000) / 1000, crit: gb.crit / 100, goldMult: 1 + gb.gold / 100, xpMult: 1 + gb.xp / 100 };
 }
 function has(ch, item) { return (ch.bag && ch.bag[item] > 0) || false; }
 

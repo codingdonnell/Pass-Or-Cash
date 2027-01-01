@@ -8,6 +8,7 @@ const L = require('./game/logic');
 const store = require('./game/store');
 const W = require('./game/law');
 const E = require('./game/economy');
+const GEAR = require('./game/gear');
 
 const TICK_MS = 100;
 const SAVE_MS = 20000;
@@ -116,7 +117,7 @@ function spriteOf(ch) { return G.ORIGINS[ch.origin]?.sprite ?? 1085; }
 function fullEnt(p) {
   const rank = G.rankOf(p.ch.level);
   return { id: p.id, k: 'p', name: p.ch.name, sprite: spriteOf(p.ch), lvl: p.ch.level, rank: rank.id, origin: p.ch.origin, x: r2(p.x), y: r2(p.y), hp: p.hp, maxhp: p.stats.hp,
-    bike: L.has(p.ch, 'bicycle'), party: p.party ? p.party.id : null, title: W.titleFor(st(p).karma).id, wanted: W.wantedLevel(st(p).bounty), jailed: jailed(p) };
+    bike: L.has(p.ch, 'bicycle'), look: GEAR.look(p.ch), party: p.party ? p.party.id : null, title: W.titleFor(st(p).karma).id, wanted: W.wantedLevel(st(p).bounty), jailed: jailed(p) };
 }
 const st = (p) => p.ch.standing || (p.ch.standing = W.defaultStanding());
 const jailed = (p) => (st(p).jailUntil || 0) > Date.now();
@@ -138,7 +139,7 @@ function meMsg(p) {
     skills: ch.skills.map((k) => ({ id: k, uses: ch.skillUses[k] || 0, tier: L.skillTier(ch.skillUses[k], ch.origin) })),
     unique: uniq ? { id: uniq.id, name: uniq.name, icon: uniq.icon } : { hidden: true, exists: !!combo }, bag: ch.bag, home: ch.home, blueprints: L.knownBlueprints(ch),
     quests: questView(p), tokensToday: p.tokensToday || 0, homePlot: p.homePlot || null, zone: p.inst?.zone, party: p.party ? p.party.members.map((m) => ({ id: m.id, name: m.ch.name, lvl: m.ch.level })) : [],
-    buffs: { xpUntil: ch.buffs?.xpUntil || 0 }, festivalUntil, standing: standingView(p), townDamagedUntil, land: myLand(p), trade: p.trade ? tradeView(p.trade, p) : null };
+    buffs: { xpUntil: ch.buffs?.xpUntil || 0 }, festivalUntil, standing: standingView(p), townDamagedUntil, land: myLand(p), trade: p.trade ? tradeView(p.trade, p) : null, gear: GEAR.view(ch) };
 }
 function dirty(p) { p.dirty = true; }
 async function saveNow(p) { if (p.busy) { p.dirty = true; return; } p.dirty = false; try { p.ch.x = p.x; p.ch.y = p.y; p.ch.hp = p.hp; p.ch.zone = p.inst ? p.inst.zone : p.ch.zone; await store.save(p.ch); } catch (e) { console.error('game save failed:', e.message); p.dirty = true; } }
@@ -180,6 +181,7 @@ function gainXp(p, amount, silent) {
   let mult = 1;
   if (festivalUntil > Date.now()) mult *= 1.5;
   if ((p.ch.buffs?.xpUntil || 0) > Date.now()) mult *= 1.1;
+  mult *= p.stats?.xpMult || 1; // gear set bonus / familiar / talents
   const amt = Math.round(amount * mult);
   const r = L.addXp(p.ch, amt);
   send(p, { t: 'xp', n: amt });
@@ -216,7 +218,7 @@ function nearestEnemy(inst, p, r, prefer) {
 }
 function hit(p, m, power, opts = {}) {
   if (!m || m.hp <= 0) return 0;
-  const crit = opts.crit || Math.random() < L.critChance(p.stats.luck);
+  const crit = opts.crit || Math.random() < L.critChance(p.stats.luck) + (p.stats.crit || 0);
   const dmg = L.damage(p.stats.atk * p.stats.skillPower, m.def.def, power, { crit });
   m.hp = Math.max(0, m.hp - dmg);
   m.dmgBy.set(p.id, (m.dmgBy.get(p.id) || 0) + dmg);
@@ -247,7 +249,7 @@ function killed(inst, m, killer) {
   for (const p of contributors) {
     if (!p || !inst.players.has(p.ch.userId)) continue;
     let xp = m.ev === 'duel' ? 0 : G.monsterXp(def) * (m.ev === 'stampede' ? 2 : 1);
-    const gold = G.monsterGold(def) + (m.boss ? 100 : 0) + (def.gold ? Math.floor(rnd(def.gold[0], def.gold[1] + 1)) : 0) + (def.elite ? 150 : 0);
+    const gold = Math.round((G.monsterGold(def) + (m.boss ? 100 : 0) + (def.gold ? Math.floor(rnd(def.gold[0], def.gold[1] + 1)) : 0) + (def.elite ? 150 : 0)) * (p.stats.goldMult || 1));
     if (def.faction === 'bandits') deed(p, 'kill_bandit');
     if (m.raid) deed(p, 'defend_kill');
     if (def.elite && m.evId) { eventParticipation(p, 'elite', m.evId); eventTokens(p, 'elite', m.evId, 2, `${def.name} slain!`); }
@@ -284,7 +286,7 @@ function useSkill(p, slot, targetId) {
   if (p.hp <= 0) return;
   const now = Date.now();
   let key, def, tier = 1, uniq = null;
-  if (slot === 0) { key = 'basic'; def = L.has(p.ch, 'crossbow') ? { ...G.BASIC, kind: 'bolt', range: 5 } : G.BASIC; }
+  if (slot === 0) { key = 'basic'; def = GEAR.basicFor(p.ch, G.BASIC, L.has(p.ch, 'crossbow')); }
   else if (slot >= 1 && slot <= 3) { key = p.ch.skills[slot - 1]; def = G.SKILLS[key]; tier = L.skillTier(p.ch.skillUses[key], p.ch.origin); }
   else if (slot === 4) { uniq = L.uniqueUnlocked(p.ch); if (!uniq) return send(p, { t: 'toast', text: 'A hidden condition has not been met yet…' }); key = 'unique'; def = { ...uniq, range: uniq.radius, cd: G.UNIQUE_CD }; }
   else return;
@@ -292,7 +294,7 @@ function useSkill(p, slot, targetId) {
   if ((p.cd[key] || 0) > now) return send(p, { t: 'cd', slot, until: p.cd[key] });
   const power = def.power * (G.TIER_POWER[tier - 1] || 1);
   const inst = p.inst;
-  let kind = def.kind, used = false, fx = { t: 'fx', fx: 'skill', id: p.id, skill: key === 'basic' ? 'basic' : key, kind, tier, x: r2(p.x), y: r2(p.y) };
+  let kind = def.kind, used = false, fx = { t: 'fx', fx: 'skill', id: p.id, skill: key === 'basic' ? 'basic' : key, kind, tier, x: r2(p.x), y: r2(p.y), w: key === 'basic' ? def.w || null : undefined };
   if (kind === 'copy') {
     // Copy: repeat the last major skill another player used within 8 tiles in the last 10 s; else mimic the target's attack.
     const src = inst.lastCast && inst.lastCast.at > now - 10000 && inst.lastCast.by !== p.id && Math.hypot(inst.lastCast.x - p.x, inst.lastCast.y - p.y) < 8 ? inst.lastCast.skill : null;
@@ -1267,6 +1269,7 @@ function onMessage(p, raw) {
     case 'shop': if (!jailed(p) || msg.op === 'list') shopOp(p, msg).catch((e) => send(p, { t: 'toast', text: e.message })); break;
     case 'land': if (!jailed(p) || msg.op === 'list') landOp(p, msg).catch((e) => send(p, { t: 'toast', text: e.message })); break;
     case 'trade': if (!jailed(p)) tradeOp(p, msg); break;
+    case 'gear': gearSrv.op(p, msg); break;
     case 'steal': steal(p, String(msg.id || '')); break;
     case 'bank': if (!jailed(p)) bankOp(p, msg); break;
     case 'fine': payFine(p); break;
@@ -1300,10 +1303,14 @@ function onMessage(p, raw) {
     case 'party-invite': partyInvite(p, String(msg.id)); break;
     case 'party-accept': partyAccept(p, String(msg.from)); break;
     case 'party-leave': partyLeave(p); break;
-    case 'intro-done': p.ch.introDone = true; dirty(p); break;
+    case 'intro-done': p.ch.introDone = true; dirty(p); gearSrv.welcome(p); break;
     case 'ping': send(p, { t: 'pong', c: msg.c, s: now }); break;
   }
 }
+
+// ---------- armory (gear, talents, familiars; in-game gold only) ----------
+const gearSrv = require('./game/gear-server').make({ send, meMsg: (p) => meMsg(p), dirty, saveNow, recalc, bcast, nearNpc, nearHome, nearOwnBuilding, jailed, st,
+  priceMult: (p) => L.buyPrice(p.ch, 1000) / 1000 * W.priceMult(st(p), townDamagedUntil > Date.now()) });
 
 // ---------- connection ----------
 async function onConnection(ws, req, user) {
@@ -1325,6 +1332,7 @@ async function onConnection(ws, req, user) {
   send(p, meMsg(p));
   await enterZone(p, m, x, y);
   if (!ch.introDone) send(p, { t: 'intro', origin: ch.origin });
+  else gearSrv.welcome(p);
   ws.on('message', (raw) => { try { onMessage(p, String(raw)); } catch (e) { console.error('game msg failed:', e.message); } });
   ws.on('close', () => disconnect(p));
 }

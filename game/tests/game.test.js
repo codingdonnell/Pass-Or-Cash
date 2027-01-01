@@ -234,6 +234,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const saved = await store.getChar(D.userId);
   assert.ok(saved.questDay, 'saved on disconnect');
   ok('state saved to Postgres on disconnect');
+  // gear update: a save from before gear existed (no game_gear row) loads with the starter kit, and the kit persists
+  assert.strictEqual(saved.gear.v, require('../gear').VERSION);
+  assert.ok(saved.gear.eq.weapon && saved.gear.items.some((x) => x.id === 'w_sword_1'), 'starter sword equipped');
+  assert.ok((await db.pool.query('SELECT 1 FROM game_gear WHERE user_id = $1', [D.userId])).rows.length, 'gear row written on save');
+  assert.ok(L.statsFor(saved).atk > L.statsFor({ ...saved, gear: null }).atk, 'equipped weapon raises ATK');
+  ok('gear: pre-update save migrates to the starter kit (sword + tunic + boots), saved with the character, weapon adds ATK');
   console.log(`\nAll ${passed} game tests passed.`);
   process.exit(0);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

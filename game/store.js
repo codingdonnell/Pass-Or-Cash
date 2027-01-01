@@ -4,6 +4,7 @@ const db = require('../db');
 const G = require('./data');
 const L = require('./logic');
 const W = require('./law');
+const GEAR = require('./gear');
 const pool = () => db.pool;
 
 async function tx(fn) {
@@ -139,6 +140,13 @@ function init() {
       b_offer TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    -- gear update: armory items, equipment, familiars, talents and the armory restock log, one JSON document per character
+    -- (versioned; gear.migrate upgrades older or missing documents on load)
+    CREATE TABLE IF NOT EXISTS game_gear (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      data TEXT NOT NULL DEFAULT '{}',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS game_bounty_log (
       hunter_id INTEGER NOT NULL,
       target_id INTEGER NOT NULL,
@@ -177,6 +185,8 @@ async function getChar(userId) {
   const ch = rowToChar(r, inv, bps);
   const st = (await pool().query('SELECT * FROM game_standing WHERE user_id = $1', [userId])).rows[0];
   ch.standing = W.normStanding(st ? { karma: st.karma, rep: J(st.rep, {}), bounty: st.bounty, jailUntil: Number(st.jail_until), bank: st.bank } : null);
+  const gr = (await pool().query('SELECT data FROM game_gear WHERE user_id = $1', [userId])).rows[0];
+  ch.gear = GEAR.migrate(gr ? gr.data : null, ch.level); // a save from before gear existed gets the starter kit
   return ch;
 }
 
@@ -247,6 +257,11 @@ async function saveWith(c, ch) {
       const args = [ch.userId, st.karma, JSON.stringify(st.rep), st.bounty, Math.floor(st.jailUntil || 0), st.bank];
       const u = await c.query('UPDATE game_standing SET karma = $2, rep = $3, bounty = $4, jail_until = $5, bank = $6, updated_at = now() WHERE user_id = $1', args);
       if (!u.rowCount) await c.query('INSERT INTO game_standing (user_id, karma, rep, bounty, jail_until, bank) VALUES ($1, $2, $3, $4, $5, $6)', args);
+    }
+    if (ch.gear) {
+      const data = JSON.stringify(ch.gear);
+      const g = await c.query('UPDATE game_gear SET data = $2, updated_at = now() WHERE user_id = $1', [ch.userId, data]);
+      if (!g.rowCount) await c.query('INSERT INTO game_gear (user_id, data) VALUES ($1, $2)', [ch.userId, data]);
     }
   }
 }
