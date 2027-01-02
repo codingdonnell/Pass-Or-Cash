@@ -6,8 +6,11 @@ import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
 
 const M = '/aethelgard/assets/models/';
 export const MODEL_FILES = {
-  // characters (KayKit, CC0) + shared humanoid animation set
-  knight: 'knight.glb', barbarian: 'barbarian.glb', mage: 'mage.glb', rogue: 'rogue.glb', 'rogue-hooded': 'rogue-hooded.glb',
+  // anime heroes: CC0 Quaternius Universal Base Characters heads + Modular Character Outfits (Fantasy) + hairstyles, baked
+  // one outfit per file (tools/build-heroes.mjs); CC0 Universal Animation Library 1+2 clips; KayKit CC0 weapons
+  hero_knight_m: 'hero_knight_m.glb', hero_wild_m: 'hero_wild_m.glb', hero_wizard_m: 'hero_wizard_m.glb', hero_ranger_m: 'hero_ranger_m.glb', hero_ranger_f: 'hero_ranger_f.glb', hero_peasant_f: 'hero_peasant_f.glb',
+  animsHero: 'anims-hero.glb', weapons: 'weapons.glb',
+  // skeletons (KayKit, CC0) + the shared KayKit humanoid animation set they use
   'skeleton-warrior': 'skeleton-warrior.glb', 'skeleton-mage': 'skeleton-mage.glb', 'skeleton-minion': 'skeleton-minion.glb',
   animsHumanoid: 'anims-humanoid.glb', animsSkeleton: 'anims-skeleton.glb',
   // animals / monsters (Quaternius, CC0)
@@ -61,7 +64,7 @@ export class Assets {
         // unlit (KHR_materials_unlit) monsters get a PBR material so they sit in the lit, tone-mapped world
         if (o.isSkinnedMesh && o.material && o.material.isMeshBasicMaterial) { const b = o.material; if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = new THREE.MeshStandardMaterial({ map: b.map, color: b.color, roughness: 0.6, metalness: 0.05, side: b.side }); }
         const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of ms) { if (m.isMeshStandardMaterial) { m.roughness = Math.max(m.roughness, 0.55); m.metalness = Math.min(m.metalness, 0.4); m.envMapIntensity = 0.9; } }
+        for (const m of ms) { if (m.isMeshStandardMaterial) { m.roughness = Math.max(m.roughness, 0.6); m.metalness = Math.min(m.metalness, 0.3); m.envMapIntensity = 0.6; if (o.isSkinnedMesh) m.defines = { ...(m.defines || {}), TOON_RIM: '' }; } }
       }
     });
   }

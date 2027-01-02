@@ -157,7 +157,7 @@ export class World {
     this.addFireLight(6, y + 1.2, -10, 0xffa050);
     // lanterns for the festival / night ambience
     this.lanterns = [];
-    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const m = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffc070, emissive: 0xffa040, emissiveIntensity: 2 })); m.position.set(Math.cos(a) * 14, y + 3.2, Math.sin(a) * 14); m.userData.keep = true; this.group.add(m); this.lanterns.push(m); }
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const m = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffc070, emissive: 0xff9a40, emissiveIntensity: 2.2 })); m.position.set(Math.cos(a) * 14, y + 3.2, Math.sin(a) * 14); m.userData.keep = true; this.group.add(m); this.lanterns.push(m); }
     // interactables
     this.addInteract({ id: 'rosewood', label: 'Rosewood Cottage', x: -27, z: 27, r: 3.5, kind: 'house', prop: 'house_rosewood' });
     this.addInteract({ id: 'trial_chest', label: 'Locked chest', x: 20, z: 48, r: 2.2, kind: 'chest', lock: 'lockpick', loot: ['ledger'], owner: 'crown', crime: 30 });

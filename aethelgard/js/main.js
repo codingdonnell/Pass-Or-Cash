@@ -37,6 +37,8 @@ class Game {
         save: () => this.save(true),
         // Demon Lord arc
         demon: () => this.demon, spawn: (type, x, z, o = {}) => { const e = this.demon.spawn(type, x, z, o); return !!e; },
+        // art-pass helper: the five starting looks side by side in front of the player (screenshots)
+        lineup: () => { const P = this.player.actor; (this._lineup || []).forEach((a) => this.scene.remove(a.root)); this._lineup = PRESETS.map((p, i) => { const a = makeHumanoid(this, p.model, { height: 1.8 }); const f = this.rig.forward(), r = new THREE.Vector3(-f.z, 0, f.x); a.pos.copy(P.pos).addScaledVector(f, 4).addScaledVector(r, (i - 2) * 1.3); a.pos.y = this.world.ground(a.pos.x, a.pos.z); a.yaw = this.rig.yaw; a.play('Idle'); a.mixer.update(0.3 + i * 0.4); this.scene.add(a.root); a.root.rotation.y = a.yaw; return a; }); P.model.visible = false; return this._lineup.length; },
       } };
   }
   async boot() {
@@ -153,7 +155,7 @@ class Game {
     P.maxHp = Math.round(st.maxHp + armor * 2); P.maxMp = Math.max(20, st.maxMp - SY.soulManaCost(S)); if (P.ctrl) P.ctrl.stMax = st.maxSt;
     P.hp = Math.min(P.hp, P.maxHp); P.mp = Math.min(P.mp, P.maxMp);
   }
-  applyEquipment() { this.recalcStats(); }
+  applyEquipment() { this.recalcStats(); const a = this.player?.actor; if (a && a.setWeapon && a.curWeapon !== (this.S.equip.weapon || null)) { a.curWeapon = this.S.equip.weapon || null; a.setWeapon(a.curWeapon); } }
   pause() { this.paused = true; this.input.enabled = false; this.input.releaseAll(); }
   resume() { if (this.mode !== 'play') return; if (!$('#menu').hidden || !$('#dialog').hidden || !$('#panel').hidden || !$('#fade').hidden || !$('#death').hidden || !$('#awaken').hidden) return; this.paused = false; this.input.enabled = true; }
   banner(text, kind) { this.ui.banner(text, kind); }
@@ -163,7 +165,7 @@ class Game {
     for (const n of this.npcs) this.scene.remove(n.actor.root); this.npcs = [];
     for (const [id, d] of Object.entries(C.NPCS)) {
       if (!d.spot) continue;
-      const a = makeHumanoid(this, d.model, { tint: d.tint, height: 1.8 * (d.scale || 1) }); if (!a) continue;
+      const a = makeHumanoid(this, d.model, { tint: d.tint, height: 1.8 * (d.scale || 1), look: d.look }); if (!a) continue;
       a.pos.set(d.spot[0], this.world.ground(d.spot[0], d.spot[1]), d.spot[1]); a.yaw = Math.atan2(-d.spot[0], -d.spot[1]); this.scene.add(a.root); a.play('Idle');
       a.mixer.update(Math.random() * 3);
       const col = this.col.circle(d.spot[0], d.spot[1], 0.5, 'npc');

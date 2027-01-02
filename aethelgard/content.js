@@ -48,23 +48,23 @@
     starless: { name: 'The Starless Host', desc: 'Vaelgrim\'s Heralds, their demons and the beasts they corrupt.' },
   };
 
-  // Named NPCs. model: KayKit preset; tint: outfit colour; spot: where they stand; romance: can be courted (all-ages).
+  // Named NPCs. model: hero preset (see js/actors.js HERO_LOOKS); look: optional outfit/hair/weapon override; tint: outfit colour; spot: where they stand; romance: can be courted (all-ages).
   const NPCS = {
-    mira: { name: 'Mira Vale', role: 'Guild receptionist', model: 'mage', tint: '#7fd0ff', spot: [-14, -12], faction: 'guild', romance: true, likes: ['p_mana', 'm_core'], dialog: 'mira' },
-    borin: { name: 'Borin Ashfoot', role: 'Smith & Smiths\' Guild master', model: 'barbarian', tint: '#b06b3a', spot: [24, 14], faction: 'crown', romance: false, likes: ['m_ore'], dialog: 'borin', shop: 'smithy' },
-    elsa: { name: 'Elsa Brightwater', role: 'Innkeeper of the Gilded Lantern', model: 'rogue', tint: '#ffcf70', spot: [18, -16], faction: 'crown', romance: true, likes: ['p_ration', 'm_pelt'], dialog: 'elsa' },
-    tobin: { name: 'Tobin Reed', role: 'Market trader', model: 'rogue', tint: '#6dffb0', spot: [-4, 18], faction: 'crown', romance: false, likes: ['r_relic'], dialog: 'tobin', shop: 'market' },
-    dain: { name: 'Captain Dain Harrow', role: 'Captain of the Lumina Guard', model: 'knight', tint: '#c8d4ff', spot: [46, 4], faction: 'crown', romance: true, likes: ['m_insignia'], dialog: 'dain' },
-    rhea: { name: 'Rhea Thorn', role: 'A hooded stranger', model: 'rogue-hooded', tint: '#ff7a4d', spot: [14, -26], faction: 'accord', romance: true, likes: ['m_insignia', 'w_fang'], dialog: 'rhea' },
-    lysander: { name: 'Envoy Lysander', role: 'Envoy of Regent Ashmark', model: 'mage', tint: '#d9b3ff', spot: [-2, -30], faction: 'crown', romance: false, likes: [], dialog: 'lysander' },
-    sable: { name: 'Sable', role: 'Fence of the Quiet Coin', model: 'rogue-hooded', tint: '#3d3550', spot: [-38, 24], faction: 'thieves', romance: true, likes: ['r_relic', 'lockpick'], dialog: 'sable' },
-    kael: { name: 'Kael Ardent', role: 'Guard & duelist', model: 'knight', tint: '#ff7ad9', spot: [8, 30], faction: 'crown', romance: false, likes: ['w_iron'], dialog: 'kael', duelist: true },
-    iris: { name: 'Iris Fen', role: 'Herbalist', model: 'mage', tint: '#9dff8a', spot: [-26, -6], faction: 'crown', romance: true, likes: ['p_health', 'm_pelt'], dialog: 'iris' },
-    wren: { name: 'Wren Hollis', role: 'Farmer', model: 'barbarian', tint: '#e6c27a', spot: [-8, 98], faction: 'crown', romance: true, likes: ['p_ration'], dialog: 'wren' },
-    nell: { name: 'Nell', role: 'Orphan of the market square', model: 'rogue', tint: '#ffb3d9', spot: [4, 22], scale: 0.62, faction: 'crown', romance: false, likes: ['p_ration'], dialog: 'nell', child: true },
-    hostler: { name: 'Osric', role: 'Stablemaster', model: 'barbarian', tint: '#8a6a4a', spot: [-72, 12], faction: 'crown', romance: false, likes: [], dialog: 'osric' },
-    vask: { name: 'Vask the Red', role: 'Bandit chief', model: 'rogue-hooded', tint: '#ff4d4d', spot: null, faction: 'bandits', romance: false, likes: [], dialog: 'vask' },
-    envoy: { name: 'Murmur', role: 'Envoy of the Starless King', model: 'mage', tint: '#2a0f3a', glow: 0x7a2aff, spot: [343, 112], faction: 'starless', romance: false, likes: [], dialog: 'envoy' },
+    mira: { name: 'Mira Vale', role: 'Guild receptionist', model: 'mage', tint: '#7fd0ff', spot: [-14, -12], faction: 'guild', romance: true, likes: ['p_mana', 'm_core'], dialog: 'mira' , look: { body: 'peasant_f', hair: 'Long', hairColor: '#8fd8ff', weapon: '1H_Wand' } },
+    borin: { name: 'Borin Ashfoot', role: 'Smith & Smiths\' Guild master', model: 'barbarian', tint: '#b06b3a', spot: [24, 14], faction: 'crown', romance: false, likes: ['m_ore'], dialog: 'borin', shop: 'smithy' , look: { body: 'wild_m', hair: 'Mohawk', hairColor: '#9a5a32', weapon: '1H_Axe' } },
+    elsa: { name: 'Elsa Brightwater', role: 'Innkeeper of the Gilded Lantern', model: 'rogue', tint: '#ffcf70', spot: [18, -16], faction: 'crown', romance: true, likes: ['p_ration', 'm_pelt'], dialog: 'elsa' , look: { body: 'peasant_f', hair: 'Ponytail', hairColor: '#ffd27a', weapon: '' } },
+    tobin: { name: 'Tobin Reed', role: 'Market trader', model: 'rogue', tint: '#6dffb0', spot: [-4, 18], faction: 'crown', romance: false, likes: ['r_relic'], dialog: 'tobin', shop: 'market' , look: { body: 'ranger_m', hair: 'SimpleParted', hairColor: '#4f9a62', parts: [], weapon: '' } },
+    dain: { name: 'Captain Dain Harrow', role: 'Captain of the Lumina Guard', model: 'knight', tint: '#c8d4ff', spot: [46, 4], faction: 'crown', romance: true, likes: ['m_insignia'], dialog: 'dain' , look: { hair: 'SlickBack', hairColor: '#39405e' } },
+    rhea: { name: 'Rhea Thorn', role: 'A hooded stranger', model: 'rogue-hooded', tint: '#ff7a4d', spot: [14, -26], faction: 'accord', romance: true, likes: ['m_insignia', 'w_fang'], dialog: 'rhea' , look: { body: 'ranger_f', hair: 'Long', hairColor: '#ff7a4d', parts: ['hood', 'pauldron'], weapon: 'Knife', offhand: '' } },
+    lysander: { name: 'Envoy Lysander', role: 'Envoy of Regent Ashmark', model: 'mage', tint: '#d9b3ff', spot: [-2, -30], faction: 'crown', romance: false, likes: [], dialog: 'lysander' , look: { body: 'wizard_m', hair: 'SlickBack', hairColor: '#d9b3ff', weapon: '1H_Wand' } },
+    sable: { name: 'Sable', role: 'Fence of the Quiet Coin', model: 'rogue-hooded', tint: '#3d3550', spot: [-38, 24], faction: 'thieves', romance: true, likes: ['r_relic', 'lockpick'], dialog: 'sable' , look: { body: 'ranger_f', hair: 'Long', hairColor: '#3a2f5a', parts: ['pauldron'], weapon: 'Knife', offhand: 'Knife' } },
+    kael: { name: 'Kael Ardent', role: 'Guard & duelist', model: 'knight', tint: '#ff7ad9', spot: [8, 30], faction: 'crown', romance: false, likes: ['w_iron'], dialog: 'kael', duelist: true , look: { hair: 'Mohawk', hairColor: '#ff7ad9', parts: ['scarf'] } },
+    iris: { name: 'Iris Fen', role: 'Herbalist', model: 'mage', tint: '#9dff8a', spot: [-26, -6], faction: 'crown', romance: true, likes: ['p_health', 'm_pelt'], dialog: 'iris' , look: { body: 'peasant_f', hair: 'Buns', hairColor: '#8cf07a', weapon: '' } },
+    wren: { name: 'Wren Hollis', role: 'Farmer', model: 'barbarian', tint: '#e6c27a', spot: [-8, 98], faction: 'crown', romance: true, likes: ['p_ration'], dialog: 'wren' , look: { body: 'peasant_f', hair: 'Ponytail', hairColor: '#e6b860', weapon: '' } },
+    nell: { name: 'Nell', role: 'Orphan of the market square', model: 'rogue', tint: '#ffb3d9', spot: [4, 22], scale: 0.62, faction: 'crown', romance: false, likes: ['p_ration'], dialog: 'nell', child: true , look: { body: 'peasant_f', hair: 'Buns', hairColor: '#ffb3d9', weapon: '', offhand: '' } },
+    hostler: { name: 'Osric', role: 'Stablemaster', model: 'barbarian', tint: '#8a6a4a', spot: [-72, 12], faction: 'crown', romance: false, likes: [], dialog: 'osric' , look: { body: 'wild_m', hair: 'SimpleParted', hairColor: '#7a5a3a', weapon: '' } },
+    vask: { name: 'Vask the Red', role: 'Bandit chief', model: 'rogue-hooded', tint: '#ff4d4d', spot: null, faction: 'bandits', romance: false, likes: [], dialog: 'vask' , look: { hair: 'Mohawk', hairColor: '#ff3a2a', parts: ['pauldron'], weapon: '2H_Axe' } },
+    envoy: { name: 'Murmur', role: 'Envoy of the Starless King', model: 'mage', tint: '#2a0f3a', glow: 0x7a2aff, spot: [343, 112], faction: 'starless', romance: false, likes: [], dialog: 'envoy' , look: { body: 'wizard_m', hair: 'Long', hairColor: '#3a1550', weapon: '2H_Staff' } },
   };
 
   // Quests: objectives are data. type talk(npc) | kill(kind, n) | reach(poi) | item(id) | flag(name) | boss(id).

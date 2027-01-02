@@ -9,7 +9,7 @@ html, body.aeth { margin: 0; height: 100%; overflow: hidden; background: #05060f
 .title-sub { font-family: var(--uik-display); font-weight: 800; letter-spacing: .6em; color: #ffd0f4; margin: 6px 0 26px; text-shadow: 0 0 18px rgba(255, 122, 217, .7); }
 .title-btns { display: grid; gap: 12px; justify-items: center; }
 .title-btns .uik-btn { min-width: 220px; }
-.fine { margin-top: 22px; font-size: 12px; color: var(--uik-muted); line-height: 1.5; }
+.fine { margin-top: 22px; font-size: 12px; color: #e4e0f4; line-height: 1.5; text-shadow: 0 1px 3px rgba(8, 4, 24, .95), 0 0 10px rgba(8, 4, 24, .7); }
 .fine a { color: #9fdcff; }
 /* create */
 .create-panel { width: min(94vw, 560px); border-radius: 24px; padding: 20px; box-sizing: border-box; }

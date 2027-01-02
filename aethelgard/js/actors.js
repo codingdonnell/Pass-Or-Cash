@@ -1,7 +1,11 @@
-// Animated actors (CC0 KayKit humanoids sharing one rig + animation set; CC0 Quaternius animals), the player controller
-// (walk / run / sprint / jump / swim / mount, stamina), and the orbit + first-person camera.
+// Animated actors: anime-proportion heroes (CC0 Quaternius Universal Base Characters + Modular Outfits, baked by
+// tools/build-heroes.mjs into one skinned mesh + atlas per outfit, animated by the CC0 Universal Animation Library),
+// CC0 KayKit skeletons and CC0 Quaternius animals; the player controller (walk / run / sprint / jump / swim / mount,
+// stamina), and the orbit + first-person camera.
 import * as THREE from 'three';
+import * as SkeletonUtils from '../vendor/addons/utils/SkeletonUtils.js';
 import { WATER } from './terrain.js';
+import { OUTLINE_U } from './engine.js';
 
 const V = new THREE.Vector3();
 const HUMAN_SHOW = {
@@ -12,19 +16,21 @@ const HUMAN_SHOW = {
 const ACCESSORY = /(Sword|Shield|Axe|Mug|Spellbook|Wand|Staff|Crossbow|Knife|Throwable|Helmet|Hat|Cape|Cloak)/;
 
 export class Actor {
-  constructor(game, obj, clips, { height = 1.8, radius = 0.45, kind = 'humanoid' } = {}) {
+  constructor(game, obj, clips, { height = 1.8, radius = 0.45, kind = 'humanoid', alias = null, fixedScale = 0 } = {}) {
     this.game = game; this.kind = kind; this.radius = radius; this.height = height;
     this.root = new THREE.Group(); this.root.add(obj); this.model = obj;
     // normalise size: measure in bind pose
     obj.updateMatrixWorld(true);
-    const b = new THREE.Box3().setFromObject(obj, true); const h = Math.max(0.01, b.max.y - b.min.y);
-    const s = height / h; obj.scale.multiplyScalar(s); obj.position.y = -b.min.y * s;
+    const b = fixedScale ? null : new THREE.Box3().setFromObject(obj, true); const h = b ? Math.max(0.01, b.max.y - b.min.y) : 1;
+    const s = fixedScale || height / h; obj.scale.multiplyScalar(s); obj.position.y = b ? -b.min.y * s : 0;
     this.mixer = new THREE.AnimationMixer(obj); this.actions = {}; this.cur = null; this.once = null;
     for (const c of clips || []) { const name = c.name.replace(/^.*\|/, ''); this.actions[name] = this.mixer.clipAction(c); }
+    if (alias) for (const [k, v] of Object.entries(alias)) if (!this.actions[k] && this.actions[v]) this.actions[k] = this.actions[v];
     this.mixer.addEventListener('finished', (e) => { if (this.once && e.action === this.once.action) { const cb = this.once.cb; this.once = null; cb && cb(); } });
     this.pos = this.root.position; this.yaw = 0; this.vel = new THREE.Vector3(); this.onGround = true;
-    this.meshes = []; obj.traverse((o) => { if (o.isMesh) { this.meshes.push(o); o.castShadow = true; } });
+    this.meshes = []; obj.traverse((o) => { if (o.isMesh && !o.userData.outline) { this.meshes.push(o); o.castShadow = true; } });
     this.flashT = 0;
+    this.outlines = game.engine && game.engine.q.outline ? addOutlines(obj) : []; this.olD2 = game.engine && game.engine.qKey === 'med' ? 324 : 1600;
   }
   has(n) { return !!this.actions[n]; }
   play(name, { fade = 0.18, speed = 1, force = false } = {}) {
@@ -50,12 +56,18 @@ export class Actor {
   }
   update(dt) {
     this.mixer.update(dt);
+    if (this.geoLo || this.outlines.length) { // distance LOD: simplified hero mesh past lodD2 (8 m Low, 11 m Medium, 24 m High), no ink hull past olD2 (18 m Medium, 40 m High)
+      const d2 = this.root.position.distanceToSquared(this.game.camera.position);
+      if (this.geoLo) { const g = d2 > this.lodD2 ? this.geoLo : this.geoHi; if (this.heroMesh.geometry !== g) { this.heroMesh.geometry = g; for (const o of this.outlines) o.geometry = g; } }
+      const ov = d2 < (this.olD2 || 1600); if (this.outlines[0] && this.outlines[0].visible !== ov) for (const o of this.outlines) o.visible = ov;
+    }
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) for (const m of this.meshes) { const mt = m.material; if (mt.emissive && mt.userData.e0) { mt.emissive.copy(mt.userData.e0); mt.emissiveIntensity = mt.userData.ei ?? 1; } } }
     this.root.rotation.y = this.yaw;
   }
 }
 
-export function makeHumanoid(game, key, { tint = null, height = 1.8, show = null, glow = null } = {}) {
+export function makeHumanoid(game, key, { tint = null, height = 1.8, show = null, glow = null, look = null } = {}) {
+  if ((HERO_LOOKS[key] || look) && game.assets.has('hero_' + ((look && look.body) || HERO_LOOKS[key]?.body))) return makeHero(game, key, { tint, height, glow, look });
   const obj = game.assets.character(key); if (!obj) return null;
   const keep = new Set(show || HUMAN_SHOW[key] || []);
   obj.traverse((o) => {
@@ -72,6 +84,153 @@ export function makeAnimal(game, key, { height = 1.1, tint = null, glow = null }
   const obj = game.assets.character(key); if (!obj) return null;
   if (tint || glow) obj.traverse((o) => { if (o.isMesh) { if (tint) o.material.color.lerp(new THREE.Color(tint), 0.45); if (glow) { o.material.emissive = new THREE.Color(glow); o.material.emissiveIntensity = 0.4; o.material.userData.ei = 0.4; } } });
   return new Actor(game, obj, game.assets.clips[key] || [], { height, radius: height * 0.55, kind: 'animal' });
+}
+
+// ---------------- anime heroes ----------------
+// One baked GLB per outfit (hero_<body>.glb): a single skinned mesh + one 2048x1024 atlas (outfit | skin | hair | eyes), a
+// per-vertex _part id (0 body, 1 hood, 2 pauldron, 3 scarf, 10+ hairstyles) and a second, simplified primitive for the Low
+// tier. A look picks the outfit, which optional parts and which hairstyle are drawn (the index buffer is filtered once per
+// variant and shared), hair/outfit/skin colours (atlas-region tints in the shader) and the weapons in hand.
+export const HERO_BODIES = ['knight_m', 'wild_m', 'wizard_m', 'ranger_m', 'ranger_f', 'peasant_f'];
+const HAIRS = { m: ['SimpleParted', 'Ponytail', 'SlickBack', 'Long', 'Mohawk'], f: ['Buns', 'Long', 'Ponytail', 'SimpleParted'] };
+const PARTS = { hood: 1, pauldron: 2, scarf: 3 };
+export const HERO_LOOKS = {
+  knight: { body: 'knight_m', hair: 'SimpleParted', hairColor: '#f0cf78', parts: ['pauldron', 'scarf'], weapon: '1H_Sword', shield: 'Round_Shield' },
+  barbarian: { body: 'wild_m', hair: 'Ponytail', hairColor: '#d8452e', weapon: '1H_Axe' },
+  mage: { body: 'wizard_m', hair: 'Long', hairColor: '#e4eaff', weapon: '2H_Staff' },
+  rogue: { body: 'ranger_f', hair: 'Buns', hairColor: '#6a44a8', parts: ['pauldron'], weapon: 'Knife', offhand: 'Knife' },
+  'rogue-hooded': { body: 'ranger_m', hair: 'SlickBack', hairColor: '#2e3140', parts: ['hood', 'pauldron'], weapon: '1H_Crossbow' },
+};
+// equipped item → model in hand (KayKit CC0 weapon meshes, see weapons.glb)
+export const WEAPON_MODELS = { w_rusty: { m: '1H_Sword', tint: '#d9c2ae' }, w_iron: { m: '1H_Sword' }, w_fang: { m: '1H_Sword', tint: '#cfe8ff', scale: 1.1 }, w_staff: { m: '2H_Staff' },
+  w_vask: { m: '2H_Axe', tint: '#ff5a48' }, w_rift: { m: '2H_Sword', tint: '#b89bff', glow: 0x7a4dff } };
+// KayKit clip names the game plays → Universal Animation Library clips
+const UAL_ALIAS = { Idle: 'Idle_Loop', Walking_A: 'Walk_Loop', Running_A: 'Jog_Fwd_Loop', Jump_Idle: 'Jump_Loop', Blocking: 'Idle_Shield_Loop', Block: 'Sword_Block', Block_Hit: 'Idle_Shield_Break',
+  Dodge_Forward: 'Roll', Dodge_Backward: 'Roll', Sit_Floor_Idle: 'Sitting_Idle_Loop', '1H_Melee_Attack_Chop': 'Sword_Regular_A', '1H_Melee_Attack_Stab': 'Sword_Regular_B',
+  '2H_Melee_Attack_Chop': 'Sword_Regular_C', '2H_Melee_Attack_Spin': 'Sword_Dash', Spellcast_Shoot: 'Spell_Simple_Shoot', Spellcast_Long: 'Spell_Simple_Idle_Loop', Spellcasting: 'Spell_Simple_Idle_Loop',
+  Use_Item: 'Consume', PickUp: 'PickUp_Table', Cheer: 'Yes', Hit_A: 'Hit_Chest', Death_A: 'Death01', '1H_Ranged_Shoot': 'Pistol_Shoot' };
+// grips in the hero rig's bone space (fingers along +Y, index toward +Z, palm toward -X on the right hand)
+// the blade is tilted 40° from the thumb toward the fingers, so a relaxed (idle) hand points it forward-down instead of at
+// whoever stands in front of the hero; swings still read as a straight fist grip
+const GRIP_TILT = 0.7, GT_C = Math.cos(GRIP_TILT), GT_S = Math.sin(GRIP_TILT);
+const GRIP_R = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, GT_C, -GT_S), new THREE.Vector3(0, GT_S, GT_C), new THREE.Vector3(1, 0, 0)).setPosition(-0.025, 0.075, 0.005);
+const GRIP_L = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)).setPosition(0.025, 0.075, 0.005);
+const SHIELD_L = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)).setPosition(-0.075, 0.15, 0);
+const geoCache = new Map(), wMatCache = new Map(), clipCache = new Map();
+// the Universal Animation Library mannequin stands a little shorter than the Regular bodies: scale its pelvis height
+const UAL_PELVIS = 0.917;
+function heroClips(game, pelvisZ) {
+  const r = Math.round(pelvisZ / UAL_PELVIS * 1000) / 1000; if (clipCache.has(r)) return clipCache.get(r);
+  const out = (game.assets.clips.animsHero || []).map((c) => { const c2 = c.clone(); for (const t of c2.tracks) if (t.name === 'pelvis.position') { t.values = t.values.slice(); for (let i = 0; i < t.values.length; i++) t.values[i] *= r; } return c2; });
+  clipCache.set(r, out); return out;
+}
+function heroGeometry(body, baseGeo, index, show) {
+  const key = body + '|' + (index === baseGeo.index ? 'hi' : 'lo') + '|' + [...show].sort().join(',');
+  if (geoCache.has(key)) return geoCache.get(key);
+  const part = baseGeo.attributes._part, src = index.array, out = [];
+  for (let i = 0; i < src.length; i += 3) if (show.has(Math.round(part.getX(src[i])))) out.push(src[i], src[i + 1], src[i + 2]);
+  const g = new THREE.BufferGeometry();
+  for (const [n, a] of Object.entries(baseGeo.attributes)) if (n !== '_part') g.setAttribute(n, a);
+  g.setIndex(out); g.boundingSphere = baseGeo.boundingSphere; g.boundingBox = baseGeo.boundingBox;
+  geoCache.set(key, g); return g;
+}
+// atlas region → toon palette (hair / outfit / skin / eyes), shared by the per-pixel and per-vertex paths
+const HERO_COL = `
+  uniform vec3 hairCol, tintCol, skinCol, eyeCol; uniform float tintAmt;
+  vec3 heroCol(vec3 c, vec2 auv) { float l = dot(c, vec3(0.3, 0.59, 0.11));
+    if (auv.x > 0.748) return hairCol * (0.5 + 1.25 * l);                                                     // hair + brows
+    if (auv.x < 0.5) { vec3 o = clamp(mix(vec3(l), c, 1.45) * 1.18, 0.0, 1.0); return mix(o, tintCol * (0.3 + 1.5 * l), tintAmt); } // outfit: punchier
+    if (auv.y < 0.5) return mix(c, vec3(1.0, 0.84, 0.74) * (0.7 + 0.5 * l), 0.35) * skinCol;                    // skin: flatter, brighter
+    return mix(c, eyeCol * (0.4 + 1.6 * l), step(0.08, abs(c.r - c.b)) * 0.6); }
+`;
+// The simplified (Low / far) index set collapses across UV seams, so a triangle can span unrelated atlas islands and the
+// interpolated UV sweeps the whole texture (a mottled, noisy look). Each vertex also carries its own colour sampled from a
+// blurred mip; wherever the UV changes faster than the texture's own detail (seam-spanning triangles, far away) the
+// fragment uses that smooth per-vertex colour instead of the atlas.
+const HERO_FRAG = `
+  { vec3 hc = heroCol(diffuseColor.rgb, vMapUv); vec2 fw = fwidth(vMapUv) * vec2(2048.0, 1024.0);
+    diffuseColor.rgb = mix(hc, vHeroC, smoothstep(6.0, 18.0, max(fw.x, fw.y))); }
+`;
+function heroMaterial(src, L, tint, glow) {
+  const m = new THREE.MeshStandardMaterial({ map: src.map, roughness: 0.78, metalness: 0, envMapIntensity: 0.45 });
+  m.defines = { TOON_RIM: '' };
+  const u = { hairCol: { value: new THREE.Color(L.hairColor || '#4a3a2a') }, tintCol: { value: new THREE.Color(tint || L.outfit || '#ffffff') }, tintAmt: { value: tint || L.outfit ? 0.5 : 0 },
+    skinCol: { value: new THREE.Color(L.skin || '#ffffff') }, eyeCol: { value: new THREE.Color(L.eyes || '#4f8fd8') } };
+  m.userData.heroU = u;
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D map; varying vec3 vHeroC;' + HERO_COL)
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvHeroC = heroCol(textureLod(map, vMapUv, 4.5).rgb, vMapUv);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHeroC;' + HERO_COL).replace('#include <map_fragment>', '#include <map_fragment>' + HERO_FRAG); };
+  m.customProgramCacheKey = () => 'aeth-hero2';
+  if (glow) { m.emissive = new THREE.Color(glow); m.emissiveIntensity = 0.35; m.userData.ei = 0.35; }
+  return m;
+}
+function weaponMesh(game, name, { tint = null, glow = null, scale = 1 } = {}) {
+  const w = game.assets.gltf.weapons; const src = w && w.scene.getObjectByName(name); if (!src || !src.isMesh) return null;
+  const mk = name + '|' + tint + '|' + glow;
+  let mat = wMatCache.get(mk);
+  if (!mat) { mat = src.material.clone(); mat.defines = { ...(mat.defines || {}), TOON_RIM: '' }; mat.roughness = 0.45; mat.metalness = 0.25; if (tint) mat.color = new THREE.Color(tint); if (glow) { mat.emissive = new THREE.Color(glow); mat.emissiveIntensity = 1.4; } wMatCache.set(mk, mat); }
+  const m = new THREE.Mesh(src.geometry, mat); m.castShadow = true; m.userData.weapon = true; m.userData.wscale = 0.55 * scale; return m;
+}
+function attach(bone, mesh, grip) { if (!bone || !mesh) return; mesh.matrixAutoUpdate = true; const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); grip.decompose(p, q, sc); mesh.position.copy(p); mesh.quaternion.copy(q); mesh.scale.setScalar(mesh.userData.wscale); bone.add(mesh); }
+function makeHero(game, key, { tint, height, glow, look }) {
+  const L = Object.assign({}, HERO_LOOKS[key] || HERO_LOOKS.knight, look || {});
+  const g = game.assets.gltf['hero_' + L.body]; if (!g) return null;
+  const obj = SkeletonUtils.clone(g.scene);
+  const sk = []; obj.traverse((o) => { if (o.isSkinnedMesh) sk.push(o); });
+  const main = sk[0], lo = sk[1]; const low = game.engine.qKey === 'low';
+  const fem = L.body.endsWith('_f'); const show = new Set([0]);
+  for (const p of L.parts || []) if (PARTS[p]) show.add(PARTS[p]);
+  const hi = HAIRS[fem ? 'f' : 'm'].indexOf(L.hair); if (hi >= 0 && !(L.parts || []).includes('hood')) show.add(10 + hi);
+  const base = main.geometry;
+  // full mesh up close on every tier (the simplified one collapses across texture seams and looks mottled near the
+  // camera); the simplified mesh takes over past 8 m on Low, 11 m on Medium and 24 m on High
+  main.geometry = heroGeometry(L.body, base, base.index, show);
+  const geoLo = lo ? heroGeometry(L.body, base, lo.geometry.index, show) : null;
+  if (lo) lo.removeFromParent();
+  main.material = heroMaterial(main.material, L, tint, glow); main.frustumCulled = false;
+  obj.updateMatrixWorld(true);
+  const head = obj.getObjectByName('Head'); const hy = head ? head.getWorldPosition(new THREE.Vector3()).y : 1.6;
+  const pelvis = obj.getObjectByName('pelvis');
+  const a = new Actor(game, obj, heroClips(game, pelvis ? pelvis.position.z : UAL_PELVIS), { height, radius: 0.42 * height / 1.8, kind: 'hero', alias: UAL_ALIAS, fixedScale: height / (hy + 0.17) * (fem ? 0.97 : 1) });
+  a.key = key; a.look = L; a.hero = true; a.weaponNodes = {}; a.heroMesh = main; a.geoHi = main.geometry; a.geoLo = geoLo; a.lodD2 = low ? 64 : game.engine.qKey === 'med' ? 121 : 576; a.olD2 = game.engine.qKey === 'med' ? 324 : 1600;
+  const handR = obj.getObjectByName('hand_r'), handL = obj.getObjectByName('hand_l'), armL = obj.getObjectByName('lowerarm_l');
+  a.setWeapon = (itemId) => {
+    for (const k of Object.keys(a.weaponNodes)) { a.weaponNodes[k].removeFromParent(); delete a.weaponNodes[k]; }
+    const wm = itemId && WEAPON_MODELS[itemId];
+    const main = wm ? weaponMesh(game, wm.m, wm) : L.weapon ? weaponMesh(game, L.weapon) : null;
+    if (main) { attach(handR, main, GRIP_R); a.weaponNodes.main = main; }
+    const twoHanded = wm ? /^2H/.test(wm.m) : /^2H/.test(L.weapon || '');
+    if (!twoHanded && L.shield) { const sh = weaponMesh(game, L.shield); if (sh) { attach(armL, sh, SHIELD_L); a.weaponNodes.shield = sh; } }
+    if (!twoHanded && L.offhand) { const o = weaponMesh(game, L.offhand); if (o) { attach(handL, o, GRIP_L); a.weaponNodes.off = o; } }
+  };
+  a.setWeapon(null);
+  return a;
+}
+// inverted-hull ink outlines for skinned characters (Medium/High): share the mesh's geometry and skeleton, extrude in
+// clip space by a fixed pixel width that thins with distance.
+let outlineMat = null;
+function getOutlineMaterial() {
+  if (outlineMat) return outlineMat;
+  const m = new THREE.MeshBasicMaterial({ color: 0x20162a, side: THREE.BackSide });
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, OUTLINE_U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float olPx; uniform vec2 olRes;').replace('#include <project_vertex>', `#include <project_vertex>
+      vec3 onv = normalize(normalMatrix * objectNormal); vec4 nc = projectionMatrix * vec4(onv, 0.0);
+      float olk = clamp(9.0 / gl_Position.w, 0.25, 1.0);
+      gl_Position.xy += normalize(nc.xy + vec2(1e-5)) * olPx * olk * gl_Position.w * 2.0 / olRes;
+      // push the hull a few cm away from the camera so it never pokes through the body in folds (mottled ink specks)
+      { vec4 back = projectionMatrix * vec4(mvPosition.xyz + normalize(mvPosition.xyz) * 0.05, 1.0); gl_Position.z = back.z / back.w * gl_Position.w; }`); };
+  m.customProgramCacheKey = () => 'aeth-outline';
+  return (outlineMat = m);
+}
+export function addOutlines(obj) {
+  const list = [], out = []; obj.traverse((o) => { if (o.isSkinnedMesh && o.visible && !o.userData.outline) list.push(o); });
+  for (const mesh of list) {
+    const o = new THREE.SkinnedMesh(mesh.geometry, getOutlineMaterial()); o.bind(mesh.skeleton, mesh.bindMatrix); o.bindMode = mesh.bindMode;
+    o.position.copy(mesh.position); o.quaternion.copy(mesh.quaternion); o.scale.copy(mesh.scale);
+    o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; o.userData.outline = true; o.renderOrder = 1; mesh.parent.add(o); out.push(o);
+  }
+  return out;
 }
 
 // ---------------- camera ----------------
@@ -156,9 +315,9 @@ export class PlayerController {
     if (a.once) return;
     if (this.dodgeT > 0) return;
     if (blocking) a.play('Blocking');
-    else if (this.swimming) a.play(hv > 0.4 ? 'Walking_A' : 'Idle', { speed: 0.6 });
+    else if (this.swimming) { if (a.has('Swim_Fwd_Loop')) a.play(hv > 0.4 ? 'Swim_Fwd_Loop' : 'Swim_Idle_Loop', { speed: 0.9 }); else a.play(hv > 0.4 ? 'Walking_A' : 'Idle', { speed: 0.6 }); }
     else if (!a.onGround && a.vel.y < -3) a.play('Jump_Idle');
-    else if (hv > 6.5) a.play('Running_A', { speed: 1.25 });
+    else if (hv > 6.5) { if (a.has('Sprint_Loop')) a.play('Sprint_Loop', { speed: 1.0 }); else a.play('Running_A', { speed: 1.25 }); }
     else if (hv > 3.2) a.play('Running_A', { speed: 0.95 });
     else if (hv > 0.35) a.play('Walking_A', { speed: Math.max(0.7, hv / 2.2) });
     else a.play('Idle');

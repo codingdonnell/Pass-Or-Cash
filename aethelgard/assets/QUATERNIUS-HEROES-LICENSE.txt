@@ -1,0 +1,24 @@
+Aethelgard: Reborn — hero characters and animations
+
+Universal Base Characters (Regular male/female heads, eyes, brows, hairstyles) — by Quaternius
+  https://quaternius.com/packs/universalbasecharacters.html
+Modular Character Outfits - Fantasy (Peasant, Ranger, Knight, Wizard outfits) — by Quaternius
+  https://quaternius.com/packs/modularcharacteroutfitsfantasy.html
+Universal Animation Library and Universal Animation Library 2 (Standard) — by Quaternius
+  https://quaternius.com/packs/universalanimationlibrary.html
+  https://quaternius.com/packs/universalanimationlibrary2.html
+
+Every pack's own license file reads:
+-------------------------------------------------------
+License:
+CC0 1.0 Universal (CC0 1.0)
+Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+------------------------------------------------------
+Models by @Quaternius
+Consider supporting me on Patreon! https://www.patreon.com/quaternius
+
+The hero_*.glb files were baked from these (pieces merged into one skinned mesh per outfit, textures resized into one
+atlas, meshes simplified for a Low-quality LOD) by tools/build-heroes.mjs; anims-hero.glb keeps 33 of the library's
+clips (rotation channels + pelvis height) via tools/build-anims.mjs. weapons.glb holds KayKit Adventurers weapon meshes
+(CC0, see KAYKIT-ADVENTURERS-LICENSE.txt) via tools/build-weapons.mjs.

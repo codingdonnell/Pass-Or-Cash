@@ -97,6 +97,28 @@ post, no grass, fewer tree species and 45% density, 32-segment chunks, no HDRI. 
 is instanced per chunk and hidden past the view distance; terrain chunks swap LOD at 90 m; fog hides the far plane.
 Time and weather change lighting, env-map intensity, fog and exposure instead of adding lights (max 6 point lights).
 
+## 3b. Art direction: anime / cel look (art pass, 2027-01-01)
+
+Target: a bright, painterly anime open world (original art, no borrowed characters or names).
+
+- **Toon lighting** (`engine.js` `patchToon`): every standard material's direct light goes through a 3-band ramp with a soft
+  terminator and a lavender shadow band; specular only on the lit side. Characters, creatures and weapons opt into a rim
+  light (`#define TOON_RIM`). Shared uniforms (`TOONU`) shift shade/rim colours with dusk, night and the blood moon.
+- **Outlines**: inverted-hull ink lines on every skinned actor (heroes, skeletons, animals; pixel width, thinning with
+  distance) + a depth-edge post pass for props and the world. Medium/High only; Low draws neither.
+- **Heroes** (`actors.js` HERO_LOOKS, `tools/build-heroes.mjs`): Quaternius Universal Base Characters heads + Modular
+  Outfits (Knight, Peasant, Ranger, Wizard) baked to one skinned mesh + one atlas per outfit, with a Low-tier LOD. Looks
+  choose outfit, optional hood/pauldron/scarf, hairstyle and hair colour (anime palette), outfit tint; NPCs can override via
+  `look` in content.js. Animations: Universal Animation Library 1+2 (aliased to the KayKit clip names the game uses). The
+  equipped weapon is drawn in the right hand (KayKit weapon meshes); Vanguard carries a shield, Nightblade a second knife.
+- **Sky**: 3-stop painted gradient with a luminous horizon band, sun glow, cel-shaded cumulus with silver linings, cirrus,
+  twinkling stars and a faint star band; blood moon still turns sky, clouds, fog and grade red.
+- **World**: painted terrain palette (texture luminance only, noisy hand-painted layer borders, meadow flowers), up-normal
+  toon grass with per-clump colour variation and gusting wind, vivid foliage with crown-spherized normals and (Medium/High)
+  alpha-cut leaf cards, stylized water (banded colour, caustic lines, glints, crisp animated foam), soft blue-lavender haze.
+- **Post** (Medium/High): bloom tuned for emissives, grade toward a vibrant palette (soft S-curve, lavender shadows, warm
+  highlights, teal foliage); High adds screen-space god rays from the sun.
+
 ## 4. Story
 
 ### Setting

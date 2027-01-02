@@ -101,7 +101,7 @@ export class Terrain {
   }
   makeGroundMaterial() {
     const A = this.assets.tex, q = this.engine.q;
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, envMapIntensity: 0.5 }); // half the sky light: full HDRI irradiance washed slopes in shade to a pale lavender
     const u = { tG: { value: A.grass }, tF: { value: A.forest }, tR: { value: A.rock }, tS: { value: A.snow }, tC: { value: A.cobble }, tD: { value: A.sand },
       nG: { value: A.grass_n || null }, nR: { value: A.rock_n || null }, nC: { value: A.cobble_n || null } };
     const useN = !!(q.normals && A.grass_n && A.rock_n && A.cobble_n);
@@ -116,25 +116,36 @@ export class Terrain {
         float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th(i),th(i+vec2(1,0)),f.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),f.x), f.y); }
         vec3 triRock(vec3 p, vec3 n){ vec3 b = pow(abs(n), vec3(4.0)); b /= (b.x+b.y+b.z); return texture2D(tR, p.zy/9.0).rgb*b.x + texture2D(tR, p.xz/9.0).rgb*b.y + texture2D(tR, p.xy/9.0).rgb*b.z; }`)
         .replace('#include <map_fragment>', `
+        // painted ground: each layer is a flat anime palette colour modulated by its photo texture's luminance, with
+        // macro hue patches, noisy hand-painted borders between layers and tiny flowers in the meadows near the camera
         vec2 uv = vWP.xz / 7.0;
         float macro = tn(vWP.xz / 38.0) * 0.5 + tn(vWP.xz / 9.0) * 0.25;
-        vec3 cg = texture2D(tG, uv).rgb * mix(vec3(0.82,0.95,0.72), vec3(1.05,1.02,0.86), macro);
-        vec3 cf = texture2D(tF, uv * 0.8).rgb;
-        vec3 cr = triRock(vWP, normalize(vWN));
-        vec3 cs = texture2D(tS, uv * 0.6).rgb * 1.08;
-        vec3 cc = texture2D(tC, vWP.xz / 3.2).rgb;
-        vec3 cd = texture2D(tD, uv).rgb;
-        vec4 sa = vSA; vec2 sb = vSB;
+        float lg = dot(texture2D(tG, uv).rgb, vec3(0.333)), lf = dot(texture2D(tF, uv * 0.8).rgb, vec3(0.333));
+        vec3 cg = mix(vec3(0.19, 0.44, 0.09), vec3(0.40, 0.60, 0.12), smoothstep(0.25, 0.75, macro)) * (0.74 + 0.62 * lg);
+        vec3 cf = mix(vec3(0.15, 0.30, 0.09), vec3(0.27, 0.36, 0.11), macro) * (0.7 + 0.7 * lf);
+        float lr = dot(triRock(vWP, normalize(vWN)), vec3(0.333));
+        vec3 cr = mix(vec3(0.22, 0.24, 0.22), vec3(0.47, 0.45, 0.34), smoothstep(0.18, 0.55, lr)); // mossy slate-to-ochre cliffs (paler ones read as haze in sunlight)
+        vec3 cs = vec3(0.90, 0.94, 1.02) * (0.9 + 0.2 * dot(texture2D(tS, uv * 0.6).rgb, vec3(0.333)));
+        vec3 cc = texture2D(tC, vWP.xz / 3.2).rgb; cc = mix(vec3(dot(cc, vec3(0.333))), cc, 0.7) * vec3(1.02, 0.96, 0.88);
+        vec3 cd = vec3(0.86, 0.74, 0.52) * (0.82 + 0.35 * dot(texture2D(tD, uv).rgb, vec3(0.333)));
+        float pn = tn(vWP.xz / 3.5) * 0.6 + tn(vWP.xz / 1.3) * 0.4;
+        vec4 sa = vSA * (0.55 + 0.9 * vec4(pn, 1.0 - pn, pn, 1.0 - pn)); sa = pow(max(sa, 0.0), vec4(1.6)); vec2 sb = vSB;
+        sb = smoothstep(0.35 - 0.2 * pn, 0.65 - 0.2 * pn, sb);
         vec3 col = cg * sa.x + cf * sa.y + cr * sa.z + cs * sa.w;
         col /= max(sa.x + sa.y + sa.z + sa.w, 0.001);
         col = mix(col, cd, sb.y);
         col = mix(col, cc, sb.x);
+        float gw = sa.x / max(sa.x + sa.y + sa.z + sa.w, 0.001) * (1.0 - sb.x) * (1.0 - sb.y);
+        vec2 fc = floor(vWP.xz * 1.6); float fh = th(fc); vec2 fp = fract(vWP.xz * 1.6) - 0.5;
+        float fl = step(0.965, fh) * smoothstep(0.16, 0.08, length(fp)) * gw * (1.0 - smoothstep(25.0, 45.0, length(vWP - cameraPosition)));
+        vec3 flowerC = fh > 0.988 ? vec3(1.0, 0.55, 0.75) : fh > 0.977 ? vec3(1.0, 0.92, 0.45) : vec3(0.98, 0.98, 1.0);
+        col = mix(col, flowerC, fl);
         diffuseColor.rgb *= col;`)
-        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = roughness * mix(1.0, 0.72, sa.w) * mix(1.0, 0.8, sb.y);`);
+        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = 0.95;`);
       if (useN) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `
         vec3 dn = (texture2D(nG, uv).xyz * 2.0 - 1.0) * (sa.x + sa.y) + (texture2D(nR, vWP.xz/9.0).xyz * 2.0 - 1.0) * sa.z * 1.4;
         dn = mix(dn, texture2D(nC, vWP.xz / 3.2).xyz * 2.0 - 1.0, sb.x);
-        vec3 wn = normalize(normalize(vWN) + vec3(dn.x, 0.0, -dn.y) * 0.55);
+        vec3 wn = normalize(normalize(vWN) + vec3(dn.x, 0.0, -dn.y) * 0.22);
         normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);`);
     };
     return mat;
@@ -178,7 +189,7 @@ export class Terrain {
   }
   updateVeg(cam, dt) {
     this.vegT -= dt; if (this.vegT > 0) return; this.vegT = 0.25;
-    const q = this.engine.q, far = q.view * 0.75, lod = this.engine.qKey === 'high' ? 110 : this.engine.qKey === 'med' ? 70 : 45, smallFar = Math.min(far, 90);
+    const q = this.engine.q, far = q.view * 0.75, lod = this.engine.qKey === 'high' ? 110 : this.engine.qKey === 'med' ? 70 : 38, smallFar = Math.min(far, 90);
     const bm = this.veg;
     for (const v of this.vegInst) {
       const d = Math.hypot(v.x - cam.x, v.z - cam.z); const show = d < (v.small ? smallFar : far);
@@ -209,16 +220,26 @@ export class Terrain {
           vec3 V = normalize(cameraPosition - vWP); float fres = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
           vec3 R = reflect(-V, N); vec3 sky = mix(hor, top, pow(max(R.y, 0.0), 0.5));
           float depth = texture2D(hTex, (vWP.xz + 512.0) / 1024.0).r * 8.0;
-          vec3 deep = mix(vec3(0.02, 0.16, 0.22), vec3(0.01,0.03,0.07), night); vec3 shallow = mix(vec3(0.12, 0.45, 0.42), vec3(0.03,0.08,0.12), night);
-          vec3 body = mix(shallow, deep, smoothstep(0.2, 3.5, depth));
-          vec3 col = mix(body, sky, clamp(fres, 0.0, 1.0));
-          float spec = pow(max(dot(R, sunDir), 0.0), 220.0) * (1.0 - night) * 4.0; col += vec3(1.0, 0.92, 0.75) * spec;
-          float foam = (1.0 - smoothstep(0.0, 0.6, depth)) * (0.5 + 0.5 * sin(t * 1.6 + depth * 14.0 + n(p * 1.5) * 6.0));
-          col = mix(col, vec3(0.9, 0.95, 1.0) * (1.0 - night * 0.7), foam * 0.55);
-          float alpha = clamp(0.55 + smoothstep(0.0, 2.0, depth) * 0.35 + fres * 0.2, 0.0, 0.96);
+          // stylized anime water: banded turquoise→sapphire body, cel fresnel, drifting caustic lines in the shallows,
+          // star glints toward the sun, crisp animated foam bands at the shore
+          vec3 deep = mix(vec3(0.03, 0.24, 0.52), vec3(0.01,0.04,0.12), night); vec3 shallow = mix(vec3(0.16, 0.72, 0.70), vec3(0.04,0.12,0.16), night);
+          float dz = smoothstep(0.2, 3.5, depth); dz = floor(dz * 3.0 + 0.5) / 3.0 * 0.6 + dz * 0.4;
+          vec3 body = mix(shallow, deep, dz);
+          float cau = smoothstep(0.72, 0.95, 1.0 - abs(n(p * 0.9 + vec2(t * 0.22, t * 0.1)) - n(p * 1.3 - vec2(t * 0.15, -t * 0.12))) * 3.2);
+          body += vec3(0.55, 0.9, 0.85) * cau * (1.0 - smoothstep(0.4, 3.0, depth)) * 0.35 * (1.0 - night);
+          float fb = smoothstep(0.25, 0.55, fres) * 0.55 + fres * 0.3;
+          vec3 col = mix(body, mix(top, sky, 0.35) * vec3(0.85, 0.97, 1.05), clamp(fb, 0.0, 0.45)); // reflection mostly the zenith blue and capped, so grazing water stays blue instead of a pale sheet
+          float spec = pow(max(dot(R, sunDir), 0.0), 180.0); col += vec3(1.0, 0.94, 0.8) * smoothstep(0.35, 0.6, spec) * (1.0 - night) * 1.6;
+          vec2 gc = floor(p * 3.0); float gh = h(gc + floor(t * 2.5 + h(gc) * 7.0));
+          float glint = step(0.975, gh) * smoothstep(0.35, 0.0, length(fract(p * 3.0) - 0.5)) * pow(max(dot(R, sunDir), 0.0), 8.0);
+          col += vec3(1.0, 0.97, 0.9) * glint * 2.5 * (1.0 - night * 0.6);
+          float wob = n(p * 1.5 + t * 0.4) * 0.25;
+          float foam = step(depth, 0.18 + wob * 0.5) + step(abs(depth - (0.55 + 0.12 * sin(t * 1.3 + wob * 8.0))), 0.05) * 0.8;
+          col = mix(col, vec3(0.96, 0.99, 1.0) * (1.0 - night * 0.7), clamp(foam, 0.0, 1.0) * 0.85);
+          float alpha = clamp(0.62 + smoothstep(0.0, 2.0, depth) * 0.3 + fres * 0.2, 0.0, 0.97);
           float fd = length(vWP - cameraPosition); float ff = 1.0 - exp(-fogD * fogD * fd * fd);
           col = mix(col, fogC, ff);
-          gl_FragColor = vec4(col, alpha * smoothstep(0.0, 0.12, depth));
+          gl_FragColor = vec4(col, max(alpha * smoothstep(0.0, 0.12, depth), clamp(foam, 0.0, 1.0) * 0.9 * smoothstep(0.0, 0.03, depth)));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -271,13 +292,15 @@ export class Terrain {
     const all = []; for (const ci of Object.keys(per)) for (const [key, mats] of Object.entries(per[ci])) for (const m of mats) all.push([key, m]);
     const keys = [...new Set(all.map(([k]) => k))];
     const geos = {}; let vCount = 0, iCount = 0;
-    for (const k of keys) { const hi = vegGeometry(A.parts(k)); if (!hi) continue; const lo = treeLike(k) ? vegImpostor(k, hi) : hi; geos[k] = { hi, lo }; for (const g of new Set([hi, lo])) { vCount += g.attributes.position.count; iCount += g.index ? g.index.count : g.attributes.position.count; } }
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+    const leafy = !!q.leaves;
+    for (const k of keys) { const hi = vegGeometry(A.parts(k), { cards: leafy && /CommonTree|Birch|Willow|Bush/.test(k), seed: k.length * 7 + 3 }); if (!hi) continue; const lo = treeLike(k) ? vegImpostor(k, hi) : hi; geos[k] = { hi, lo }; for (const g of new Set([hi, lo])) { vCount += g.attributes.position.count; iCount += g.index ? g.index.count : g.attributes.position.count; } }
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, map: leafTexture() });
+    if (leafy) { mat.alphaTest = 0.5; mat.side = THREE.DoubleSide; }
     const bm = new THREE.BatchedMesh(all.length + 8, vCount + 16, iCount + 16, mat);
     bm.sortObjects = false; bm.perObjectFrustumCulled = true; bm.castShadow = this.engine.q.shadow > 0; bm.receiveShadow = true;
     const gid = {}; for (const k of Object.keys(geos)) { gid[k] = { hi: bm.addGeometry(geos[k].hi) }; gid[k].lo = geos[k].lo === geos[k].hi ? gid[k].hi : bm.addGeometry(geos[k].lo); }
     this.vegInst = [];
-    for (const [k, m] of all) { if (!gid[k]) continue; const id = bm.addInstance(gid[k].lo); bm.setMatrixAt(id, m); const p = new THREE.Vector3().setFromMatrixPosition(m); this.vegInst.push({ id, x: p.x, z: p.z, hi: gid[k].hi, lo: gid[k].lo, cur: gid[k].lo, vis: true, small: !treeLike(k) }); }
+    for (const [k, m] of all) { if (!gid[k]) continue; const id = bm.addInstance(gid[k].lo); bm.setMatrixAt(id, m); const p = new THREE.Vector3().setFromMatrixPosition(m); this.vegInst.push({ id, k, x: p.x, z: p.z, hi: gid[k].hi, lo: gid[k].lo, cur: gid[k].lo, vis: true, small: !treeLike(k) }); }
     bm.computeBoundingSphere(); bm.frustumCulled = false;
     this.veg = bm; this.group.add(bm); this.vegT = 0;
     this.treeCount = trees;
@@ -286,20 +309,26 @@ export class Terrain {
   buildGrass() {
     const n = this.engine.q.grass; if (!n) return;
     const g = new THREE.BufferGeometry();
-    const w = 0.09, hgt = 0.55; // a tapered 3-segment blade
+    const w = 0.1, hgt = 0.6; // a tapered 3-segment blade
     const p = [-w, 0, 0, w, 0, 0, -w * 0.7, hgt * 0.4, 0.02, w * 0.7, hgt * 0.4, 0.02, -w * 0.35, hgt * 0.75, 0.06, w * 0.35, hgt * 0.75, 0.06, 0, hgt, 0.12];
     g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6]); g.computeVertexNormals();
-    const col = []; for (let i = 0; i < 7; i++) { const t = p[i * 3 + 1] / hgt; col.push(0.16 + t * 0.28, 0.32 + t * 0.38, 0.08 + t * 0.1); }
+    const col = []; for (let i = 0; i < 7; i++) { const t = p[i * 3 + 1] / hgt; col.push(0.2 + t * 0.2, 0.42 + t * 0.24, 0.09 + t * 0.06); }
+    // toon grass: every blade shades like the ground it grows from (normals straight up)
+    const nrm = new Float32Array(21); for (let i = 0; i < 7; i++) nrm[i * 3 + 1] = 1; g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     const gu = this.grassU = { gt: { value: 0 }, gCenter: { value: new THREE.Vector3() }, gRadius: { value: 30 } };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, gu);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float gt; uniform vec3 gCenter; uniform float gRadius;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGTint;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGTint;');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float gt; uniform vec3 gCenter; uniform float gRadius; varying vec3 vGTint;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-          float k = position.y / 0.55; float ph = ip.x * 0.37 + ip.z * 0.23;
-          float sw = sin(gt * 1.9 + ph) * 0.18 + sin(gt * 3.7 + ph * 2.1) * 0.06;
+          float k = position.y / 0.6; float ph = ip.x * 0.37 + ip.z * 0.23;
+          float hv = fract(sin(dot(floor(ip.xz * 0.35), vec2(12.9898, 78.233))) * 43758.5453), hv2 = fract(sin(dot(ip.xz, vec2(39.3468, 11.135))) * 24634.6345);
+          vGTint = mix(mix(vec3(0.92, 1.0, 0.85), vec3(1.12, 1.04, 0.62), hv), vec3(0.8, 0.95, 0.95), hv2 * 0.35);
+          float gust = sin(gt * 0.9 + ip.x * 0.05 + ip.z * 0.03) * 0.5 + 0.5;
+          float sw = (sin(gt * 1.9 + ph) * 0.16 + sin(gt * 3.7 + ph * 2.1) * 0.05) * (0.6 + gust * 0.9);
           transformed.x += sw * k * k; transformed.z += sw * 0.6 * k * k;
           float fade = 1.0 - smoothstep(gRadius * 0.7, gRadius, distance(ip.xz, gCenter.xz));
           transformed *= fade;`);
@@ -341,20 +370,64 @@ export class Terrain {
 
 // ---------- vegetation helpers ----------
 const treeLike = (k) => /Tree|Willow/.test(k);
-// merge a model's parts into one geometry with the material colours baked into vertex colours (position, normal, color)
-function vegGeometry(parts) {
+// merge a model's parts into one geometry with the material colours baked into vertex colours (position, normal, color, uv).
+// Toon foliage: leafy parts get vivid colours and normals bent outward from the crown centre (soft, round anime shading);
+// with cards on (Medium/High) broadleaf crowns also get alpha-cut leaf-cluster cards around their surface.
+const WHITE_UV = [0.12, 0.5];
+function vegGeometry(parts, { cards = false, seed = 1 } = {}) {
   if (!parts.length) return null;
-  const pos = [], nor = [], col = [], idx = []; let base = 0;
+  const pos = [], nor = [], col = [], uvs = [], idx = []; let base = 0;
+  let rs = seed; const rnd = () => ((rs = (rs * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const hsl = {};
   for (const { geo, mat } of parts) {
     const c = (mat && mat.color ? mat.color : new THREE.Color(0x88aa66)).clone();
+    const leaf = c.g > c.r * 1.2 && c.g > c.b * 1.1;
+    if (leaf) { c.getHSL(hsl); c.setHSL(hsl.h - 0.015, Math.min(1, hsl.s * 1.3), Math.min(0.62, hsl.l * 1.12)); }
     const p = geo.attributes.position, n = geo.attributes.normal;
-    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); if (n) nor.push(n.getX(i), n.getY(i), n.getZ(i)); else nor.push(0, 1, 0); col.push(c.r, c.g, c.b); }
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const ctr = geo.boundingBox.getCenter(new THREE.Vector3()), half = geo.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const v = new THREE.Vector3(), nn = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.set(p.getX(i), p.getY(i), p.getZ(i)); pos.push(v.x, v.y, v.z);
+      if (n) nn.set(n.getX(i), n.getY(i), n.getZ(i)); else nn.set(0, 1, 0);
+      if (leaf) { const o = v.clone().sub(ctr).divide(half.clone().addScalar(0.001)).normalize(); nn.lerp(o, 0.9).normalize(); }
+      nor.push(nn.x, nn.y, nn.z); col.push(c.r, c.g, c.b); uvs.push(WHITE_UV[0], WHITE_UV[1]);
+    }
     if (geo.index) for (let i = 0; i < geo.index.count; i++) idx.push(geo.index.getX(i) + base); else for (let i = 0; i < p.count; i++) idx.push(i + base);
     base += p.count;
+    if (cards && leaf && half.x > 0.05) {
+      const count = Math.max(10, Math.min(30, Math.round(half.x * half.y * half.z * 40)));
+      const sz = Math.max(0.12, Math.min(half.x, half.y, half.z) * 0.6);
+      for (let k = 0; k < count; k++) {
+        const d = new THREE.Vector3(rnd() * 2 - 1, rnd() * 1.6 - 0.45, rnd() * 2 - 1).normalize();
+        const at = ctr.clone().add(d.clone().multiply(half).multiplyScalar(0.92 + rnd() * 0.12));
+        const t1 = new THREE.Vector3().crossVectors(d, Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize(); const t2 = new THREE.Vector3().crossVectors(d, t1);
+        const a = rnd() * Math.PI; const u1 = t1.clone().multiplyScalar(Math.cos(a)).addScaledVector(t2, Math.sin(a)).multiplyScalar(sz * (0.8 + rnd() * 0.5)), u2 = t1.clone().multiplyScalar(-Math.sin(a)).addScaledVector(t2, Math.cos(a)).multiplyScalar(sz * (0.8 + rnd() * 0.5));
+        const cc = c.clone().multiplyScalar(0.92 + rnd() * 0.22); const cn = d.clone().lerp(new THREE.Vector3(0, 1, 0), 0.25).normalize();
+        const q = [[-1, -1, 0.5, 1], [1, -1, 1, 1], [1, 1, 1, 0], [-1, 1, 0.5, 0]];
+        for (const [x, y, uu, vv] of q) { const pp = at.clone().addScaledVector(u1, x).addScaledVector(u2, y); pos.push(pp.x, pp.y, pp.z); nor.push(cn.x, cn.y, cn.z); col.push(cc.r, cc.g, cc.b); uvs.push(uu, vv); }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3); base += 4;
+      }
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(idx); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
+}
+// 256x128 canvas: left half opaque white (trunks, rocks, stand-ins), right half an alpha-cut cluster of painted leaves
+let leafTex = null;
+function leafTexture() {
+  if (leafTex) return leafTex;
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const x = cv.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128);
+  let s = 11; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 26; i++) {
+    const cx = 140 + r() * 104, cy = 12 + r() * 104, a = r() * Math.PI * 2, L = 16 + r() * 14;
+    const gr = x.createLinearGradient(cx - L, cy, cx + L, cy); gr.addColorStop(0, '#c9d8c0'); gr.addColorStop(1, '#ffffff');
+    x.save(); x.translate(cx, cy); x.rotate(a); x.fillStyle = gr; x.beginPath(); x.ellipse(0, 0, L, L * 0.42, 0, 0, Math.PI * 2); x.fill(); x.restore();
+  }
+  leafTex = new THREE.CanvasTexture(cv); leafTex.colorSpace = THREE.SRGBColorSpace; leafTex.generateMipmaps = true; return leafTex;
 }
 // far stand-in (~60 triangles): trunk + cone stack (conifers) or a lumpy crown (broadleaf), coloured like the real tree
 function vegImpostor(key, hi) {
