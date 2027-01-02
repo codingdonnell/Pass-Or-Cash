@@ -294,7 +294,7 @@
       ctx.shadowColor = '#57d8ff'; ctx.shadowBlur = 22;
       const g = ctx.createRadialGradient(x - s * 0.15, y - s * 0.15, 2, x, y, s * 0.55); g.addColorStop(0, '#fff'); g.addColorStop(1, '#57d8ff');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, s * 0.5, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
-      ctx.font = `${s * 0.55}px "Noto Color Emoji", "Apple Color Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚡', x, y + 1);
+      ctx.font = `${s * 0.55}px "Noto Color Emoji", "Apple Color Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!(window.MiniIcons && MiniIcons.text(ctx, '⚡', x, y, s * 0.6))) ctx.fillText('⚡', x, y + 1);
     } else if (e.kind === 'coupon') {
       ctx.translate(x, y); ctx.rotate(-0.12);
       ctx.shadowColor = '#ff6fb5'; ctx.shadowBlur = 20;
@@ -307,7 +307,7 @@
       const g = ctx.createLinearGradient(x, y - s / 2, x, y + s / 2); g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#ece2ff');
       ctx.fillStyle = g; rr(x - s / 2, y - s / 2, s, s, 14 * sc); ctx.fill(); ctx.shadowBlur = 0;
       if (e.listed) { ctx.strokeStyle = '#ffcf64'; ctx.lineWidth = 3; rr(x - s / 2, y - s / 2, s, s, 14 * sc); ctx.stroke(); }
-      ctx.font = `${s * 0.62}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e.emoji, x, y + 2);
+      ctx.font = `${s * 0.62}px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if (!(window.MiniIcons && MiniIcons.text(ctx, e.emoji, x, y, s * 0.7))) ctx.fillText(e.emoji, x, y + 2);
       if (e.listed) { ctx.fillStyle = '#ffcf64'; ctx.beginPath(); ctx.arc(x + s / 2 - 2, y - s / 2 + 2, 8 * sc, 0, 6.283); ctx.fill(); ctx.fillStyle = '#241438'; ctx.font = `900 ${10 * sc}px Inter, sans-serif`; ctx.fillText('★', x + s / 2 - 2, y - s / 2 + 3); }
     }
     ctx.restore();
@@ -335,7 +335,7 @@
         ctx.restore();
       }
       ctx.font = `${16 * sc}px "Noto Color Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('🥫', x + w * 0.42, y + e.h * 0.3); ctx.fillText('🍝', x - w * 0.45, y - e.h * 0.25);
+      [['🥫', x + w * 0.42, y + e.h * 0.3], ['🍝', x - w * 0.45, y - e.h * 0.25]].forEach(([t, tx, ty]) => { if (!(window.MiniIcons && MiniIcons.text(ctx, t, tx, ty, 18 * sc))) ctx.fillText(t, tx, ty); });
     } else if (e.kind === 'cart') {
       const dx = reduced() ? 0 : Math.sin(e.wob) * 4;
       ctx.translate(x + dx, y); ctx.rotate(reduced() ? 0 : Math.sin(e.wob * 0.7) * 0.06);
@@ -379,7 +379,7 @@
     // goods peeking out
     ctx.font = `${18 * sc}px "Noto Color Emoji", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const got = R.list.filter((x) => x.got).slice(0, 3);
-    got.forEach((x, i) => ctx.fillText(x.emoji, -w * 0.25 + i * w * 0.25, -h * 0.2));
+    got.forEach((x, i) => { const tx = -w * 0.25 + i * w * 0.25, ty = -h * 0.2; if (!(window.MiniIcons && MiniIcons.text(ctx, x.emoji, tx, ty, 20 * sc))) ctx.fillText(x.emoji, tx, ty); });
     // handle (you push from the bottom)
     ctx.strokeStyle = g; ctx.lineWidth = 5 * sc; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(-w * 0.45, h * 0.36); ctx.lineTo(w * 0.45, h * 0.36); ctx.stroke();

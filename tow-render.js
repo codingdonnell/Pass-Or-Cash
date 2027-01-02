@@ -344,7 +344,7 @@
     g.font = '800 11px Inter, system-ui, sans-serif'; const tw = g.measureText(text).width + 16;
     g.fillStyle = 'rgba(24,14,44,.82)'; rrect(g, x - tw / 2, y - 18, tw, 20, 10); g.fill();
     g.strokeStyle = color; g.globalAlpha = 0.6; g.lineWidth = 1; g.stroke(); g.globalAlpha = 1;
-    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y - 8); g.textBaseline = 'alphabetic';
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; if (window.MiniIcons) MiniIcons.fillText(g, text, x, y - 8); else g.fillText(text, x, y - 8); g.textBaseline = 'alphabetic';
   }
   function drawRoads(g, V, x0, x1, y0, y1) {
     // asphalt
@@ -386,7 +386,7 @@
     }
     if (DISTRICTS.interstate.lvl > V.level) { g.strokeStyle = 'rgba(10,6,22,.55)'; g.lineWidth = HW + 6; g.strokeRect(0, 0, WORLD, WORLD); }
     g.font = '900 12px Inter, system-ui, sans-serif'; g.textAlign = 'center';
-    for (const [k, D] of Object.entries(DISTRICTS)) if (D.lvl > V.level) { const c = DCENTER[k]; g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText('🔒 ' + D.name + ' · Lv ' + D.lvl, c[0], c[1] + 18); }
+    for (const [k, D] of Object.entries(DISTRICTS)) if (D.lvl > V.level) { const c = DCENTER[k]; g.fillStyle = 'rgba(255,255,255,.55)'; (window.MiniIcons ? MiniIcons.fillText(g, '🔒 ' + D.name + ' · Lv ' + D.lvl, c[0], c[1] + 18) : g.fillText('🔒 ' + D.name + ' · Lv ' + D.lvl, c[0], c[1] + 18)); }
   }
   function drawItem(g, it, V) {
     switch (it.k) {
@@ -473,7 +473,7 @@
     g.fillStyle = c.dim ? 'rgba(40,30,60,.85)' : 'rgba(30,18,52,.92)'; g.strokeStyle = c.dim ? 'rgba(255,255,255,.25)' : col; g.lineWidth = 2;
     g.beginPath(); g.arc(0, -26, 15, 0, 6.283); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(-6, -13); g.lineTo(0, -3); g.lineTo(6, -13); g.closePath(); g.fillStyle = c.dim ? 'rgba(255,255,255,.25)' : col; g.fill();
-    g.font = '15px "Apple Color Emoji","Segoe UI Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.globalAlpha = c.dim ? 0.5 : 1; g.fillText(c.icon, 0, -25.5); g.globalAlpha = 1;
+    g.font = '15px "Apple Color Emoji","Segoe UI Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.globalAlpha = c.dim ? 0.5 : 1; if (!(window.MiniIcons && MiniIcons.text(g, c.icon, 0, -26, 18))) g.fillText(c.icon, 0, -25.5); g.globalAlpha = 1;
     g.restore();
   }
   // Screen-space weather.

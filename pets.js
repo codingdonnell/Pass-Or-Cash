@@ -240,7 +240,7 @@
     for (const p of parts) {
       p.x += p.vx; p.y += p.vy; p.vy += p.g; p.life -= p.d;
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.6)); ctx.font = `${p.s}px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot * (1 - p.life)); ctx.fillText(p.t, -p.s / 2, p.s / 2); ctx.restore();
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot * (1 - p.life)); if (!(window.MiniIcons && MiniIcons.text(ctx, p.t, 0, p.s * 0.1, p.s * 1.05))) ctx.fillText(p.t, -p.s / 2, p.s / 2); ctx.restore();
     }
     ctx.globalAlpha = 1;
     fxRaf = parts.length ? requestAnimationFrame(fxLoop) : 0;

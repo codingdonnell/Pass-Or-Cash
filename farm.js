@@ -593,6 +593,7 @@
     return c;
   }
   function emoji(e, x, y, size, flip) {
+    if (window.MiniIcons && MiniIcons.draw(g, e, x, y, size * 1.12, flip)) return;
     const c = emojiSprite(e, Math.round(size)), w = c.width / 3;
     if (flip) { g.save(); g.translate(x, y); g.scale(-1, 1); g.drawImage(c, -w / 2, -w / 2, w, w); g.restore(); }
     else g.drawImage(c, x - w / 2, y - w / 2, w, w);
@@ -805,7 +806,7 @@
     g.font = '800 12px Inter, system-ui, sans-serif'; const tw = Math.max(g.measureText(text).width, sub ? g.measureText(sub).width : 0) + 22, th = sub ? 38 : 24;
     g.save(); g.shadowColor = 'rgba(255,111,181,.6)'; g.shadowBlur = 12; g.fillStyle = 'rgba(30,16,56,.82)'; rr(cx - tw / 2, cy - th / 2, tw, th, 12); g.fill(); g.restore();
     g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; rr(cx - tw / 2, cy - th / 2, tw, th, 12); g.stroke();
-    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, cx, sub ? cy - 7 : cy + 0.5);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; if (window.MiniIcons) MiniIcons.fillText(g, text, cx, sub ? cy - 7 : cy + 0.5); else g.fillText(text, cx, sub ? cy - 7 : cy + 0.5);
     if (sub) { g.fillStyle = '#ffcf64'; g.font = '800 11px Inter, system-ui, sans-serif'; g.fillText(sub, cx, cy + 9); }
   }
   function drawProcessing(id, time) {
@@ -976,7 +977,7 @@
       floats = floats.filter((f) => (f.t += dt) < f.life);
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${Math.round(clamp(15 * cam.z, 13, 20))}px Inter, system-ui, sans-serif`;
       for (const f of floats) { const s = toScreen(f.x, f.y), k = f.t / f.life, y = s.y - (reduced() ? 0 : k * 34); g.globalAlpha = k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25;
-        g.lineWidth = 4; g.strokeStyle = 'rgba(25,10,45,.85)'; g.strokeText(f.text, s.x, y); g.fillStyle = f.color; g.fillText(f.text, s.x, y); }
+        g.lineWidth = 4; g.strokeStyle = 'rgba(25,10,45,.85)'; g.fillStyle = f.color; if (window.MiniIcons) MiniIcons.fillText(g, f.text, s.x, y, true); else { g.strokeText(f.text, s.x, y); g.fillText(f.text, s.x, y); } }
       g.globalAlpha = 1;
     }
   }

@@ -420,7 +420,7 @@
     const wedgeX = W * (0.18 + 0.64 * (A.wedge ? 0.5 : (A.wedgeAim ?? 0.5))); const open = A.wedge ? 10 * k : 0;
     g.fillStyle = '#3b82f6'; rr(g, wedgeX - 18 * k, Hh * 0.08 - 6 * k, 36 * k, 14 * k + open, 6); g.fill();
     if (A.wedge) { const rx = W * (0.18 + 0.64 * (A.rod ? 0.34 : (A.rodAim ?? 0.5))); g.strokeStyle = '#ffcf64'; g.lineWidth = 3 * k; g.beginPath(); g.moveTo(wedgeX, Hh * 0.06); g.lineTo(rx, btnY - 4 * k); g.stroke(); }
-    if (A.rod) { g.fillStyle = '#5cf2b0'; g.font = `900 ${12 * k + 5}px Inter`; g.textAlign = 'center'; g.fillText('🔓 UNLOCKED', W * 0.5, Hh * 0.8); }
+    if (A.rod) { g.fillStyle = '#5cf2b0'; g.font = `900 ${12 * k + 5}px Inter`; g.textAlign = 'center'; (window.MiniIcons ? MiniIcons.fillText(g, '🔓 UNLOCKED', W * 0.5, Hh * 0.8) : g.fillText('🔓 UNLOCKED', W * 0.5, Hh * 0.8)); }
   }
   function scenePhotos(g, W, Hh, k) {
     g.fillStyle = '#231d36'; g.fillRect(0, 0, W, Hh);
