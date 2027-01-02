@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#130b24">
+<meta name="description" content="Crown &amp; Curl: Beauty Supply Shop Tycoon. Stock shelves, order from suppliers, set prices and grow a beauty supply store. A free Pass or Cash game with pretend money.">
+<title>Crown &amp; Curl: Beauty Supply Tycoon · Pass or Cash</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/tycoon-kit.css">
+<style>
+  .prow { padding: 8px 9px; border-radius: 16px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); }
+  .prow + .prow { margin-top: 6px; }
+  .prow.out { border-color: rgba(255,90,122,.5); box-shadow: 0 0 14px rgba(255,90,122,.15); }
+  .p-top { display: flex; gap: 9px; align-items: center; }
+  .p-top .ic { flex: none; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: radial-gradient(circle at 30% 25%, rgba(255,255,255,.18), transparent 60%), linear-gradient(135deg, rgba(255,111,181,.35), rgba(87,216,255,.28)); }
+  .p-top .ic .ti { width: 26px; height: 26px; }
+  .p-top .tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .p-top .tx b { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p-top .tx small { font-size: 11px; color: var(--muted); } .p-top .tx small.bad { color: var(--bad); } .p-top .tx small.warn { color: var(--gold); }
+  .p-act { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; margin-top: 7px; }
+  .p-act .price { display: inline-flex; align-items: center; gap: 5px; }
+  .p-act .price b { min-width: 42px; text-align: center; font-size: 14px; font-weight: 1000; font-variant-numeric: tabular-nums; color: var(--gold); }
+  .p-act .price small { font-size: 10.5px; font-weight: 800; } .p-act .price small.ok { color: var(--good); } .p-act .price small.bad { color: var(--bad); } .p-act .price small.warn { color: var(--gold); }
+  .p-act .btn.sm { height: 30px; min-width: 30px; }
+  .p-btns { display: inline-flex; gap: 5px; margin-left: auto; }
+</style>
+<script src="/game-touch.js" data-controls="#floor"></script>
+</head>
+<body class="tycoon beauty">
+<div id="app" class="app"></div>
+<script src="/tycoon-icons.js"></script>
+<script src="/tycoon-kit.js"></script>
+<script src="/beauty-supply.js"></script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#130b24">
+<meta name="description" content="Glossy Tips: Nail Tech Tycoon. Run a nail salon, design nail art, hire techs and collect polish lines. A free Pass or Cash game with pretend money.">
+<title>Glossy Tips: Nail Tech Tycoon · Pass or Cash</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/tycoon-kit.css">
+<style>
+  .swatches { display: flex; gap: 4px; margin-top: 3px; flex-wrap: wrap; }
+  .swatches i { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 -2px 3px rgba(0,0,0,.25), inset 0 2px 2px rgba(255,255,255,.45), 0 0 0 1px rgba(255,255,255,.2); }
+  .art-card { width: min(540px, 100%); padding: 14px 14px 12px; }
+  .art-card h2 { font-size: 19px; margin-bottom: 8px; }
+  .art-wrap { display: grid; grid-template-columns: minmax(92px, 30%) 1fr; gap: 10px; align-items: center; }
+  .art-ref { padding: 8px 6px; border-radius: 18px; background: rgba(255,255,255,.06); border: 1px dashed rgba(255,207,100,.5); }
+  .art-ref small { font-size: 10px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); }
+  .art-ref p { margin: 4px 0 0; font-size: 11px; line-height: 1.3; color: #eadfff; }
+  .hand-ref { width: 100%; height: auto; max-height: 130px; display: block; margin: 0 auto; }
+  .art-main { border-radius: 22px; background: radial-gradient(circle at 50% 35%, rgba(255,111,181,.3), transparent 65%), rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); }
+  .hand-main { width: 100%; height: auto; max-height: min(30vh, 230px); display: block; margin: 0 auto; filter: drop-shadow(0 10px 22px rgba(8,3,22,.5)); }
+  .art-opts { display: grid; gap: 7px; margin-top: 10px; text-align: left; }
+  .art-row { display: grid; grid-template-columns: 58px 1fr; gap: 6px; align-items: center; }
+  .art-lbl { font-size: 10.5px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .art-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .achip { height: 30px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 800; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); }
+  .achip.on { color: #241438; background: linear-gradient(100deg, var(--gold), var(--accent)); border-color: transparent; box-shadow: 0 0 12px rgba(255,111,181,.45); }
+  .aswatch { width: 30px; height: 30px; border-radius: 50%; background: var(--c); box-shadow: inset 0 -3px 5px rgba(0,0,0,.25), inset 0 3px 4px rgba(255,255,255,.45), 0 0 0 2px rgba(255,255,255,.18); transition: transform .15s var(--spring); }
+  .aswatch.on { transform: scale(1.15); box-shadow: inset 0 -3px 5px rgba(0,0,0,.25), inset 0 3px 4px rgba(255,255,255,.45), 0 0 0 3px #fff, 0 0 14px var(--c); }
+  .art-match { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 10px; font-size: 12px; font-weight: 900; }
+  .art-match .pbar { height: 8px; margin: 0; }
+  .art-match b { font-size: 15px; color: var(--gold); min-width: 42px; text-align: right; }
+  .art-card .big-btn { height: 46px; }
+  .art-card .ghost-btn { height: 38px; font-size: 13px; }
+  @media (min-aspect-ratio: 5/4) and (max-height: 520px) {
+    .art-card { width: min(820px, 100%); display: grid; grid-template-columns: 38% 1fr; column-gap: 12px; text-align: left; }
+    .art-card > .kicker, .art-card > h2 { grid-column: 1 / -1; }
+    .art-card h2 { font-size: 16px; margin-bottom: 4px; }
+    .art-wrap { grid-row: 3 / span 4; grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .art-ref { display: grid; grid-template-columns: 70px 1fr; gap: 6px; align-items: center; padding: 4px; }
+    .art-ref small { grid-column: 1 / -1; }
+    .hand-ref { max-height: 70px; }
+    .hand-main { max-height: 170px; }
+    .art-opts { margin-top: 0; gap: 4px; }
+    .achip, .aswatch { height: 26px; } .aswatch { width: 26px; }
+    .art-card .big-btn { height: 40px; margin-top: 6px; } .art-card .ghost-btn { height: 34px; margin-top: 5px; }
+    .art-match { margin-top: 6px; }
+  }
+  @media (max-width: 380px) { .art-row { grid-template-columns: 50px 1fr; } .achip { padding: 0 8px; font-size: 11.5px; } .aswatch { width: 27px; height: 27px; } }
+</style>
+<script src="/game-touch.js" data-controls="#floor"></script>
+</head>
+<body class="tycoon nails">
+<div id="app" class="app"></div>
+<script src="/tycoon-icons.js"></script>
+<script src="/tycoon-kit.js"></script>
+<script src="/nails.js"></script>
+</body>
+</html>

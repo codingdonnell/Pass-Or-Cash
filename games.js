@@ -50,6 +50,18 @@
       id: 'fatespark', name: 'Fatespark', emoji: '🌟', path: '/fatespark', badge: 'New',
       tagline: 'Wake up in a random new life, grow up and build it in 3D',
     },
+    {
+      id: 'courthouse', name: 'Civic Hall', emoji: '⚖️', path: '/courthouse', badge: 'New',
+      tagline: 'Run a county courthouse: dockets, judges, clerks',
+    },
+    {
+      id: 'nails', name: 'Glossy Tips', emoji: '💅', path: '/nails', badge: 'New',
+      tagline: 'Run a nail salon and design custom nail art',
+    },
+    {
+      id: 'beauty-supply', name: 'Crown & Curl', emoji: '🛍️', path: '/beauty-supply', badge: 'New',
+      tagline: 'Stock, price and grow a beauty supply store',
+    },
   ];
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = { GAMES }; return; } // node tests read the list
