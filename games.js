@@ -42,6 +42,10 @@
       id: 'tow', name: 'Tow Tycoon', emoji: '🚛', path: '/tow', badge: 'New',
       tagline: 'Run a 24/7 towing company: hook, haul, grow the fleet',
     },
+    {
+      id: 'ledger', name: 'Midnight Ledger', emoji: '🕵️', path: '/ledger', badge: 'New',
+      tagline: 'Crack cases as a detective or run the city as a boss',
+    },
   ];
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = { GAMES }; return; } // node tests read the list

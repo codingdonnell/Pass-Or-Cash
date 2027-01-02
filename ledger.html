@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120a24">
+<meta name="description" content="Midnight Ledger: one neon city, two sides. Crack procedurally generated cases as a detective, or build an underworld empire as a crime boss. A free Pass or Cash game with pretend city cash.">
+<title>Midnight Ledger · Pass or Cash</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/ledger.css">
+<script src="/game-touch.js" data-controls="#map"></script>
+</head>
+<body>
+<div id="app" class="app" data-side="">
+  <header class="hud glass" id="hud">
+    <a href="/" class="icon-btn" id="btn-home" aria-label="Back to Pass or Cash"></a>
+    <button class="h-side" id="hud-side" aria-label="Switch side"><span class="h-side-ico" id="hud-side-ico"></span><span class="h-side-txt"><span class="lbl" id="hud-side-name">Detective</span><b id="hud-rank">Rookie</b></span></button>
+    <div class="h-cash"><span class="lbl">City cash</span><b id="hud-cash">0</b></div>
+    <div class="h-meter" id="hud-meter"><span class="lbl" id="hud-meter-lbl">Rep</span><div class="bar"><i id="hud-meter-fill"></i></div></div>
+    <div class="h-time"><span class="lbl" id="hud-night">Night 1</span><b id="hud-left">8h</b></div>
+    <button class="icon-btn" id="btn-menu" aria-label="Pause and menu"></button>
+  </header>
+
+  <main class="stage" id="stage">
+    <section class="map-wrap" id="map-wrap" aria-label="The city">
+      <canvas id="map" class="map" aria-label="City map. Tap a district or a place."></canvas>
+      <div class="pins" id="pins"></div>
+      <div class="goal glass" id="goal" aria-live="polite"></div>
+    </section>
+    <nav class="sheet glass" id="sheet" aria-label="Game panel">
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="panel" id="panel" role="tabpanel"></div>
+      <div class="sheet-foot"><span class="foot-note" id="foot-note"></span><button class="big-btn slim" id="btn-end"></button></div>
+    </nav>
+  </main>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <!-- Start: pick a side -->
+  <section class="overlay start-ov" id="ov-start" aria-label="Midnight Ledger">
+    <div class="start">
+      <p class="kicker">Pass or Cash Arcade</p>
+      <h1 class="logo"><span>Midnight</span> Ledger</h1>
+      <p class="tag">One neon city. Two sides of the story. Which one is yours tonight?</p>
+      <div class="sides">
+        <button class="side-card det" id="pick-det" data-side="det">
+          <span class="side-art" id="art-det"></span>
+          <span class="side-name">Detective</span>
+          <span class="side-desc">Search scenes, question suspects, pin evidence and name the culprit.</span>
+          <span class="side-save" id="save-det"></span>
+        </button>
+        <button class="side-card boss" id="pick-boss" data-side="boss">
+          <span class="side-art" id="art-boss"></span>
+          <span class="side-name">Crime Boss</span>
+          <span class="side-desc">Recruit a crew, plan clever heists, run fronts and outplay rival crews.</span>
+          <span class="side-save" id="save-boss"></span>
+        </button>
+      </div>
+      <div class="start-btns"><button class="ghost-btn" id="btn-how">How to play</button></div>
+      <p class="fine">Just for fun: city cash is pretend money with no real value. No real money, nothing to buy, no betting. Conflicts fade to black and play out in words. Your city saves on this device.</p>
+    </div>
+  </section>
+
+  <section class="overlay hidden" id="ov-how" aria-label="How to play">
+    <div class="card">
+      <p class="kicker">How to play</p>
+      <h2>Two lives, one city</h2>
+      <ul class="how" id="how-list"></ul>
+      <button class="big-btn" id="how-ok">Got it</button>
+    </div>
+  </section>
+
+  <!-- Place / district card -->
+  <section class="overlay hidden" id="ov-loc" aria-label="Place">
+    <div class="card loc-card" id="loc-card"></div>
+  </section>
+
+  <!-- Crime scene -->
+  <section class="overlay hidden" id="ov-scene" aria-label="Crime scene">
+    <div class="card scene-card">
+      <header class="c-head"><div><p class="kicker" id="sc-kicker">Crime scene</p><h2 id="sc-title">Scene</h2></div><button class="icon-btn" id="sc-close" aria-label="Leave the scene"></button></header>
+      <div class="scene" id="scene"><div class="scene-art" id="scene-art"></div><div class="hot" id="hot"></div></div>
+      <p class="scene-msg" id="scene-msg" aria-live="polite">Tap the glowing spots to search.</p>
+    </div>
+  </section>
+
+  <!-- Interview -->
+  <section class="overlay hidden" id="ov-talk" aria-label="Interview">
+    <div class="card talk-card">
+      <header class="talk-head"><span class="talk-face" id="tk-face"></span><div class="talk-who"><p class="kicker">Interview</p><h2 id="tk-name">Name</h2><small id="tk-job"></small></div><span class="q-dots" id="tk-q" aria-label="Questions left"></span></header>
+      <div class="talk-log" id="tk-log" aria-live="polite"></div>
+      <div class="choices" id="tk-choices"></div>
+    </div>
+  </section>
+
+  <!-- Case board -->
+  <section class="overlay hidden" id="ov-board" aria-label="Case board">
+    <div class="card board-card">
+      <header class="c-head"><div><p class="kicker">Case board</p><h2 id="bd-title">Case</h2></div><button class="icon-btn" id="bd-close" aria-label="Close the board"></button></header>
+      <p class="bd-help" id="bd-help">Tap an evidence card, then tap the suspect it points to.</p>
+      <div class="board" id="board"><svg class="strings" id="strings" aria-hidden="true"></svg><div class="bd-sus" id="bd-sus"></div><div class="bd-ev" id="bd-ev"></div></div>
+      <div class="bd-foot"><button class="big-btn" id="bd-accuse"></button></div>
+    </div>
+  </section>
+
+  <!-- Accuse -->
+  <section class="overlay hidden" id="ov-accuse" aria-label="Make an accusation">
+    <div class="card">
+      <p class="kicker">Make the call</p>
+      <h2>Who did it?</h2>
+      <p class="cf-text" id="ac-text"></p>
+      <div class="ac-grid" id="ac-grid"></div>
+      <button class="ghost-btn" id="ac-cancel">Not yet</button>
+    </div>
+  </section>
+
+  <!-- Heist planner -->
+  <section class="overlay hidden" id="ov-heist" aria-label="Plan a job">
+    <div class="card heist-card">
+      <header class="c-head"><div><p class="kicker" id="hp-kicker">Plan the job</p><h2 id="hp-title">Job</h2></div><button class="icon-btn" id="hp-close" aria-label="Close the planner"></button></header>
+      <div class="hp-facts" id="hp-facts"></div>
+      <p class="sub">Crew <small>(up to 3)</small></p>
+      <div class="hp-crew" id="hp-crew"></div>
+      <p class="sub">Approach</p>
+      <div class="seg" id="hp-appr" role="group" aria-label="Approach"></div>
+      <div class="odds" id="hp-odds"></div>
+      <button class="big-btn" id="hp-go">Run the job</button>
+    </div>
+  </section>
+
+  <!-- Fade-to-black playback (heists, turf, accusations) -->
+  <section class="overlay hidden dark" id="ov-play" aria-label="Tonight's story">
+    <div class="play">
+      <p class="kicker" id="pl-kicker">Tonight</p>
+      <h2 id="pl-title">The job</h2>
+      <ol class="beats" id="pl-beats" aria-live="polite"></ol>
+      <div class="pl-out hidden" id="pl-out"></div>
+      <button class="big-btn hidden" id="pl-ok">Continue</button>
+      <button class="ghost-btn slim" id="pl-skip">Skip</button>
+    </div>
+  </section>
+
+  <!-- Turf -->
+  <section class="overlay hidden" id="ov-turf" aria-label="Turf">
+    <div class="card" id="turf-card"></div>
+  </section>
+
+  <!-- Night report -->
+  <section class="overlay hidden" id="ov-report" aria-label="Night report">
+    <div class="card">
+      <p class="kicker" id="rp-kicker">Sunrise</p>
+      <h2 id="rp-title">Night report</h2>
+      <ul class="lines" id="rp-lines"></ul>
+      <button class="big-btn" id="rp-ok">Next night</button>
+    </div>
+  </section>
+
+  <!-- Menu -->
+  <section class="overlay hidden" id="ov-menu" aria-label="Paused">
+    <div class="card">
+      <p class="kicker">Paused</p>
+      <h2 id="mn-title">Midnight Ledger</h2>
+      <div class="stats" id="mn-stats"></div>
+      <button class="big-btn" id="mn-resume">Resume</button>
+      <button class="ghost-btn" id="mn-switch">Switch side</button>
+      <button class="ghost-btn" id="mn-how">How to play</button>
+      <button class="ghost-btn danger" id="mn-reset">Start this side over</button>
+      <a class="ghost-btn" href="/ledger/credits">Credits</a>
+      <a class="ghost-btn" href="/">Back to Pass or Cash</a>
+      <p class="fine">City cash is pretend money only. No real money, nothing to buy, no betting.</p>
+    </div>
+  </section>
+
+  <section class="overlay hidden" id="ov-confirm" aria-label="Confirm">
+    <div class="card">
+      <h2 id="cf-title">Sure?</h2>
+      <p id="cf-text" class="cf-text"></p>
+      <button class="big-btn danger" id="cf-yes">Yes</button>
+      <button class="ghost-btn" id="cf-no">Cancel</button>
+    </div>
+  </section>
+</div>
+<script src="/ledger-gen.js"></script>
+<script src="/ledger-art.js"></script>
+<script src="/ledger.js"></script>
+</body>
+</html>
