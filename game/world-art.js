@@ -9,6 +9,8 @@
 // }
 (() => {
   const R = 8;           // atlas resolution (px per world px)
+  // CPU-backed canvases: painted once, then uploaded as textures (no GPU read-back, no GPU-process raster work)
+  const CTX = { willReadFrequently: true };
   const CELL = 24;       // atlas cell in world px: a 16x16 tile sits at (4, 8) so art can overflow up and sideways
   const OX = 4, OY = 8;
 
@@ -324,7 +326,7 @@
   function atlas() {
     if (ATLAS) return ATLAS;
     const cols = 8, rows = Math.ceil(IDS.length / cols), px = CELL * R;
-    const c = document.createElement('canvas'); c.width = cols * px; c.height = rows * px; const g = c.getContext('2d');
+    const c = document.createElement('canvas'); c.width = cols * px; c.height = rows * px; const g = c.getContext('2d', CTX);
     const cells = {};
     IDS.forEach((id, i) => {
       const cx = i % cols, cy = Math.floor(i / cols); cells[id] = [cx, cy];
@@ -391,7 +393,7 @@
   }
   function building(kind, wt = 3) {
     const w = wt * 16, H = 48, pad = 10, s = R;
-    const c = document.createElement('canvas'); c.width = (w + pad * 2) * s; c.height = (H + pad * 2) * s; const g = c.getContext('2d');
+    const c = document.createElement('canvas'); c.width = (w + pad * 2) * s; c.height = (H + pad * 2) * s; const g = c.getContext('2d', CTX);
     g.scale(s, s); g.translate(pad, pad);
     house(g, 0, 0, w, kind === 'cabin', { door: 1, windows: kind === 'cabin' ? [0, 2] : [2], chimney: kind === 'cabin' ? 0 : 2 });
     if (kind === 'workshop') { g.save(); g.translate(w - 14, H - 16); anvil(g); g.restore(); }
@@ -403,7 +405,7 @@
   const ROOF1 = { 48: 0, 49: 0, 50: 0, 51: 0, 52: 1, 53: 1, 54: 1, 55: 1 };
   // soft mask of a set of tiles: drawn small, blurred with a shadow, scaled up (works without canvas filters)
   function tileMask(map, test, color, blur, grow = 0.5) {
-    const k = 4, c = document.createElement('canvas'); c.width = map.w * k + 40; c.height = map.h * k + 40; const g = c.getContext('2d');
+    const k = 4, c = document.createElement('canvas'); c.width = map.w * k + 40; c.height = map.h * k + 40; const g = c.getContext('2d', CTX);
     const off = 10000; g.shadowColor = color; g.shadowBlur = blur * k; g.shadowOffsetX = off; g.fillStyle = color;
     g.beginPath();
     for (let i = 0; i < map.w * map.h; i++) if (test(i)) { const x = i % map.w, y = Math.floor(i / map.w); g.rect(20 + (x - grow / 2) * k - off, 20 + (y - grow / 2) * k, (1 + grow) * k, (1 + grow) * k); }
@@ -417,7 +419,7 @@
     const cache = new Map();
     return (key, w, h, ax, ay, draw) => {
       let c = cache.get(key);
-      if (!c) { c = document.createElement('canvas'); c.width = Math.ceil(w * S); c.height = Math.ceil(h * S); const g = c.getContext('2d'); g.scale(S, S); g.translate(ax, ay); draw(g); cache.set(key, c); }
+      if (!c) { c = document.createElement('canvas'); c.width = Math.ceil(w * S); c.height = Math.ceil(h * S); const g = c.getContext('2d', CTX); g.scale(S, S); g.translate(ax, ay); draw(g); cache.set(key, c); }
       return { c, w, h, ax, ay };
     };
   }
@@ -426,7 +428,7 @@
     const W = map.w * 16, H = map.h * 16;
     const c = document.createElement('canvas'); c.width = Math.round(W * scale); c.height = Math.round(H * scale);
     const S = c.width / W;
-    const g = c.getContext('2d'); g.scale(S, S); g.imageSmoothingQuality = 'high';
+    const g = c.getContext('2d', CTX); g.scale(S, S); g.imageSmoothingQuality = 'high';
     const r = rng(map.id === 'forest' ? 99 : 7);
     const forest = map.id === 'forest';
     const lights = [], trees = [], houses = [];
@@ -435,12 +437,12 @@
     const G0 = forest ? ['#4f9c58', '#3d8650', '#2f6e48'] : ['#7cc760', '#67b556', '#58a452'];
     g.fillStyle = lin(g, 0, 0, W, H, G0); g.fillRect(0, 0, W, H);
     for (const [cell, a] of [[48, forest ? 0.22 : 0.18], [14, 0.1]]) {
-      const nw = Math.ceil(W / cell) + 2, nh = Math.ceil(H / cell) + 2, n = document.createElement('canvas'); n.width = nw; n.height = nh; const ng = n.getContext('2d');
+      const nw = Math.ceil(W / cell) + 2, nh = Math.ceil(H / cell) + 2, n = document.createElement('canvas'); n.width = nw; n.height = nh; const ng = n.getContext('2d', CTX);
       for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) { const v = r(); ng.fillStyle = v < 0.5 ? (forest ? `rgba(8,40,40,${(0.5 - v) * 2 * a * 2})` : `rgba(30,90,50,${(0.5 - v) * 2 * a * 2})`) : (forest ? `rgba(150,225,120,${(v - 0.5) * 2 * a * 1.6})` : `rgba(215,255,150,${(v - 0.5) * 2 * a * 2})`); ng.fillRect(x, y, 1, 1); }
       g.save(); g.imageSmoothingEnabled = true; g.drawImage(n, 0, 0, nw, nh, -cell, -cell, nw * cell, nh * cell); g.restore();
     }
     {
-      const T = 96, pc = document.createElement('canvas'); pc.width = pc.height = Math.round(T * S); const pg = pc.getContext('2d'); pg.scale(S, S); pg.lineCap = 'round';
+      const T = 96, pc = document.createElement('canvas'); pc.width = pc.height = Math.round(T * S); const pg = pc.getContext('2d', CTX); pg.scale(S, S); pg.lineCap = 'round';
       const rb = rng(5);
       for (let i = 0; i < (T * T) / 55; i++) {
         const x = rb() * T, y = rb() * T, h = 1.6 + rb() * 2.2, lean = (rb() - 0.5) * 1.6;
@@ -559,7 +561,7 @@
   let TREES = null;
   function treeAtlas() {
     if (TREES) return TREES;
-    const c = document.createElement('canvas'); c.width = 4 * TW * TR; c.height = TREE_KINDS.length * TH * TR; const g = c.getContext('2d');
+    const c = document.createElement('canvas'); c.width = 4 * TW * TR; c.height = TREE_KINDS.length * TH * TR; const g = c.getContext('2d', CTX);
     const cells = {};
     TREE_KINDS.forEach((k, j) => { for (let v = 0; v < 4; v++) { g.save(); g.translate(v * TW * TR, j * TH * TR); g.scale(TR, TR); g.beginPath(); g.rect(0, 0, TW, TH); g.clip(); g.translate(TAX, TAY); tree(g, 0, 0, k, 1, rng(v * 13 + k.length)); g.restore(); cells[k + v] = [v * TW, j * TH]; } });
     TREES = { canvas: c, cells, R: TR, W: TW, H: TH, AX: TAX, AY: TAY };
@@ -568,7 +570,7 @@
   // one painted cottage as its own canvas (crisp sprite): returns { canvas, x0, y0, res } in world px
   function houseCanvas(h, res = 5) {
     const pad = 12, W = h.w + pad * 2, H = 48 + pad * 2;
-    const c = document.createElement('canvas'); c.width = Math.ceil(W * res); c.height = Math.ceil(H * res); const g = c.getContext('2d');
+    const c = document.createElement('canvas'); c.width = Math.ceil(W * res); c.height = Math.ceil(H * res); const g = c.getContext('2d', CTX);
     g.scale(res, res); g.translate(pad - h.x, pad - h.y); house(g, h.x, h.y, h.w, h.red, h.o);
     return { canvas: c, x0: h.x - pad, y0: h.y - pad, res };
   }
