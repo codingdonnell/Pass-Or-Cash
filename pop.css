@@ -546,3 +546,8 @@ header .brand-mark + span { white-space: nowrap; }
 @media (min-width: 1280px) { html.pop-app header nav.md\:flex { font-size: 13.5px; } html.pop-app header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 14px !important; } }
 @media (min-width: 1536px) { html.pop-app header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 12px !important; } html.pop-app #account-area { gap: 8px !important; } html.pop-app #account-area > a, html.pop-app #account-area > button:not(.soc-bell) { padding-left: 10px !important; padding-right: 10px !important; } }
 @media (min-width: 1024px) and (max-width: 1279.98px) { html.pop-app header nav.md\:flex { font-size: 13px; } html.pop-app header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 13px !important; } }
+
+/* modals taller than the screen (sign up on a landscape phone) scroll instead of being cut off at the top */
+html.pop-app .fixed.inset-0.flex.items-center.justify-center.p-6 { overflow-y: auto; align-items: flex-start; overscroll-behavior: contain; }
+html.pop-app .fixed.inset-0.flex.items-center.justify-center.p-6 > * { margin-top: auto; margin-bottom: auto; flex-shrink: 0; }
+@media (max-height: 500px) { html.pop-app .fixed.inset-0.flex.items-center.justify-center.p-6 { padding-top: 12px; padding-bottom: 12px; } }

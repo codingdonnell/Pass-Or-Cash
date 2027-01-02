@@ -63,7 +63,7 @@ window.POC = window.POC || {};
     try { data = await api('GET', '/api/live'); } catch (e) { msg(esc(e.message), 'warn'); return; }
     if (!data.enabled) {
       $('golive-form').classList.add('hidden');
-      $('live-list').innerHTML = '';
+      $('live-list').innerHTML = POC.pop ? `<div class="sm:col-span-2">${POC.pop.empty('📡', 'No live streams yet', 'Streams show up here as soon as live streaming opens.')}</div>` : '';
       msg("<b>Live streaming isn't set up yet.</b> Check back soon.", 'warn');
       return;
     }

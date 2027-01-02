@@ -169,7 +169,7 @@ window.POC = window.POC || {};
   // Emoji that are used as UI icons (headings, buttons, nav) → the matching SVG icon.
   const EMOJI_ICON = { '🏠': 'home', '🎬': 'reels', '🔔': 'bell', '🔍': 'search', '🔎': 'search', '⚙': 'settings', '🏆': 'trophy', '🔥': 'flame', '✨': 'sparkles',
     '📈': 'trend', '🔒': 'lock', '🔐': 'lock', '💬': 'message', '⏰': 'clock', '🕒': 'clock', '🖼': 'image', '📷': 'camera', '📸': 'camera', '📊': 'chart', '👥': 'users', '📅': 'calendar', '🗓': 'calendar',
-    '🛍': 'bag', '🛒': 'bag', '🎮': 'gamepad', '🛡': 'shield', '#️⃣': 'hashtag', '🎥': 'video', '📹': 'video', '📭': 'inbox', '📬': 'inbox', '📥': 'inbox', '⭐': 'star', '🎁': 'gift', '👁': 'eye', '👋': 'wave', '🔗': 'link', '🏷': 'tag', '🎙': 'mic', '🌐': 'globe' };
+    '🛍': 'bag', '🛒': 'bag', '🎮': 'gamepad', '🛡': 'shield', '#️⃣': 'hashtag', '🎥': 'video', '📹': 'video', '📭': 'inbox', '📬': 'inbox', '📥': 'inbox', '⭐': 'star', '🎁': 'gift', '👁': 'eye', '👋': 'wave', '🔗': 'link', '🏷': 'tag', '🎙': 'mic', '🌐': 'globe', '📡': 'live' };
   const EMO_RE = new RegExp('^\\s*(' + Object.keys(EMOJI_ICON).join('|') + ')\\uFE0F?(\\s+|$)', 'u');
   POC.pop.emojiIcon = (e) => EMOJI_ICON[String(e || '').replace(/\uFE0F/g, '').trim()] || null;
   // Upgrades a leading UI emoji in headings, buttons, links and tabs to an SVG. Never touches user content (posts, comments,
