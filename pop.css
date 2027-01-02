@@ -504,43 +504,35 @@ html.pop-app .overflow-x-auto.flex::-webkit-scrollbar { display: none; }
 
 /* ---------- Header from 768px up: Messages / My page fold to icons and the wallet to its balance,
    so the nav, bell and account buttons stay on one line (fixes the old 768px overflow). ---------- */
-header .brand-mark + span { white-space: nowrap; }
-#messages-btn, #mypage-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-#messages-btn.hidden, #mypage-btn.hidden { display: none; }
-.hdr-ico { display: none; line-height: 0; }
-#wallet-btn { white-space: nowrap; }
+html.pop-app header .brand-mark + span { white-space: nowrap; }
+html.pop-app #messages-btn, html.pop-app #mypage-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+html.pop-app #messages-btn.hidden, html.pop-app #mypage-btn.hidden { display: none; }
+html.pop-app .hdr-ico { display: none; line-height: 0; }
+html.pop-app #wallet-btn { white-space: nowrap; }
 @media (min-width: 768px) {
-  .hdr-ico { display: inline-grid; place-items: center; }
-  .hdr-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  #account-area > #messages-btn, #account-area > #mypage-btn { position: relative; padding-left: 9px !important; padding-right: 9px !important; }
-  #messages-btn > span.rounded-full, #mypage-btn > span.rounded-full { position: absolute; top: -6px; right: -7px; margin: 0; padding: 0 5px; font-size: 10px; line-height: 16px; }
-  #wallet-btn { font-size: 0 !important; display: inline-flex; align-items: center; gap: 5px; }
-  #wallet-btn #hdr-user { display: none; }
-  #wallet-btn #hdr-tokens { font-size: 13px; }
-  #wallet-btn::before { content: ""; width: 15px; height: 15px; border-radius: 9999px; flex-shrink: 0;
+  html.pop-app .hdr-ico { display: inline-grid; place-items: center; }
+  html.pop-app .hdr-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  html.pop-app #account-area > #messages-btn, html.pop-app #account-area > #mypage-btn { position: relative; padding-left: 9px !important; padding-right: 9px !important; }
+  html.pop-app #messages-btn > span.rounded-full, html.pop-app #mypage-btn > span.rounded-full { position: absolute; top: -6px; right: -7px; margin: 0; padding: 0 5px; font-size: 10px; line-height: 16px; }
+  html.pop-app #wallet-btn { font-size: 0 !important; display: inline-flex; align-items: center; gap: 5px; }
+  html.pop-app #wallet-btn #hdr-user { display: none; }
+  html.pop-app #wallet-btn #hdr-tokens { font-size: 13px; }
+  html.pop-app #wallet-btn::before { content: ""; width: 15px; height: 15px; border-radius: 9999px; flex-shrink: 0;
     background: radial-gradient(circle at 35% 30%, #fff3c4, #ffcf64 45%, #d99a1e); box-shadow: 0 0 8px rgba(255, 207, 100, .7); }
-  header nav.md\:flex { column-gap: 0; }
+  html.pop-app header nav.md\:flex { column-gap: 0; }
 }
-@media (min-width: 768px) and (max-width: 1279.98px) { header .brand-mark + span { display: none; } }
+@media (min-width: 768px) and (max-width: 1279.98px) { html.pop-app header .brand-mark + span { display: none; } }
 @media (min-width: 768px) and (max-width: 1023.98px) {
-  header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 10px !important; }
+  html.pop-app header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 10px !important; }
 }
-.pi-wrap { display: inline; }
+html.pop-app .pi-wrap { display: inline; }
 
 /* pricing / feature lists: SVG check bullets instead of a typed ✓ */
-.pop-check, .pop-lock { position: relative; padding-left: 28px; list-style: none; }
-.pop-check::before, .pop-lock::before { content: ""; position: absolute; left: 0; top: .12em; width: 19px; height: 19px; border-radius: 9999px; }
-.pop-check::before { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2372e6a5'/%3E%3Cstop offset='1' stop-color='%2357d8ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='12' cy='12' r='11' fill='url(%23g)'/%3E%3Cpath d='m7 12.4 3.4 3.4L17 9.2' fill='none' stroke='%23241438' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  box-shadow: 0 0 10px rgba(114, 230, 165, .35); }
-.pop-lock::before { content: ""; position: absolute; left: 0; top: .12em; width: 19px; height: 19px; border-radius: 9999px; }
-.pop-check::before { background: linear-gradient(135deg, rgba(114, 230, 165, .9), rgba(87, 216, 255, .9));
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23000'/%3E%3Cpath d='m6.5 12.5 3.8 3.8L17.5 9' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23000'/%3E%3Cpath d='m6.5 12.5 3.8 3.8L17.5 9' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  box-shadow: 0 0 10px rgba(114, 230, 165, .35); }
-.pop-lock::before { background: rgba(255, 255, 255, .35);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='5' y='10.5' width='14' height='10' rx='2.5'/%3E%3Cpath d='M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='5' y='10.5' width='14' height='10' rx='2.5'/%3E%3Cpath d='M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3'/%3E%3C/svg%3E") center / contain no-repeat; }
-.pop-ctl .pi-svg { width: 22px; height: 22px; }
+html.pop-app .pop-check, html.pop-app .pop-lock { position: relative; padding-left: 28px; list-style: none; }
+html.pop-app .pop-check::before, html.pop-app .pop-lock::before { content: ""; position: absolute; left: 0; top: .12em; width: 19px; height: 19px; border-radius: 9999px; }
+html.pop-app .pop-check::before { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2372e6a5'/%3E%3Cstop offset='1' stop-color='%2357d8ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='12' cy='12' r='11' fill='url(%23g)'/%3E%3Cpath d='m7 12.4 3.4 3.4L17 9.2' fill='none' stroke='%23241438' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; box-shadow: 0 0 10px rgba(114, 230, 165, .35); }
+html.pop-app .pop-lock::before { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c7b9b2' stroke-width='2' stroke-linecap='round'%3E%3Crect x='5' y='10.5' width='14' height='10' rx='2.5'/%3E%3Cpath d='M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3'/%3E%3C/svg%3E") center / contain no-repeat; opacity: .8; }
+html.pop-app .pop-ctl .pi-svg { width: 22px; height: 22px; }
 /* breathing room between the brand, the nav and the account buttons */
 @media (min-width: 768px) { html.pop-app header nav.md\:flex { margin-left: 14px; margin-right: 10px; } }
 @media (min-width: 1280px) { html.pop-app header nav.md\:flex { font-size: 13.5px; } html.pop-app header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 14px !important; } }
