@@ -157,13 +157,13 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <p class="text-4xl font-extrabold mt-2">$0</p>
 <p class="text-sm text-slate-400 mt-1">Starts with 0 tokens. Upgrade anytime.</p>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
-<li>✓ Pass or Cash 1:1 video matches</li>
-<li>✓ Post photos, videos and music; feed, friends and private messages</li>
-<li>✓ Join group rooms and watch live streams</li>
-<li>✓ Buy token packs to unlock features and games</li>
-<li>✓ Daily challenges: earn tokens to unlock features and games, plus a daily 10-token bonus (reward tokens)</li>
-<li>✓ Shop as a buyer</li>
-<li class="text-slate-500">🔒 Creating rooms, Go Live, selling in the Shop, promotions, premium filters and likes are for members</li></ul>
+<li class="pop-check">Pass or Cash 1:1 video matches</li>
+<li class="pop-check">Post photos, videos and music; feed, friends and private messages</li>
+<li class="pop-check">Join group rooms and watch live streams</li>
+<li class="pop-check">Buy token packs to unlock features and games</li>
+<li class="pop-check">Daily challenges: earn tokens to unlock features and games, plus a daily 10-token bonus (reward tokens)</li>
+<li class="pop-check">Shop as a buyer</li>
+<li class="text-slate-500 pop-lock">Creating rooms, Go Live, selling in the Shop, promotions, premium filters and likes are for members</li></ul>
 <button id="join-free-btn" class="mt-6 w-full bg-dark-700 hover:bg-dark-600 text-white font-medium px-6 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Coming soon</button>
 </div>
 <div class="bg-dark-800 border border-indigo-500/60 rounded-2xl p-6">
@@ -172,14 +172,14 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <p class="text-lg font-bold text-slate-200">then $1.99/month <span class="text-sm font-medium text-slate-400">Renews automatically</span></p>
 <p class="text-sm text-slate-400 mt-1">$10 for your first month (includes 50 tokens), then $1.99/month. Renews automatically until you cancel. Cancel anytime in Settings → Cancel membership; you keep access until the end of the month you paid for.</p>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
-<li>✓ Everything in Free, plus:</li>
-<li>✓ 50 tokens to start</li>
-<li>✓ 10 free bonus tokens every day</li>
-<li>✓ Create group rooms (friends-only and public) and Go Live</li>
-<li>✓ List items in the Shop (Shop checkout coming soon)</li>
-<li>✓ Premium camera filters and likes on posts</li>
-<li>✓ Invite friends: you both get 50 tokens when they get Membership</li>
-<li>✓ Report and block tools</li></ul>
+<li class="pop-check">Everything in Free, plus:</li>
+<li class="pop-check">50 tokens to start</li>
+<li class="pop-check">10 free bonus tokens every day</li>
+<li class="pop-check">Create group rooms (friends-only and public) and Go Live</li>
+<li class="pop-check">List items in the Shop (Shop checkout coming soon)</li>
+<li class="pop-check">Premium camera filters and likes on posts</li>
+<li class="pop-check">Invite friends: you both get 50 tokens when they get Membership</li>
+<li class="pop-check">Report and block tools</li></ul>
 <button id="join-btn" class="mt-6 w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Sign up (coming soon)</button>
 </div>
 <div class="bg-dark-800 border border-dark-700 rounded-2xl p-6">
@@ -188,10 +188,10 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <p class="text-base text-slate-200 mt-1 font-semibold">15 tokens $3 (limit 2 per day) · 100 tokens $10</p>
 <p class="text-sm text-slate-400 mt-1">One-time purchases, not a subscription.</p>
 <ul class="mt-4 space-y-2 text-slate-300 text-sm">
-<li>✓ Spend tokens on site purchases: unlocking features, filters and games</li>
-<li>✓ Tokens never expire</li>
-<li>✓ Tokens are used for items and features in Pass or Cash and have no cash value. They can't be transferred between accounts.</li>
-<li>✓ Send a gift: buy a 15- or 100-token pack for a friend</li></ul>
+<li class="pop-check">Spend tokens on site purchases: unlocking features, filters and games</li>
+<li class="pop-check">Tokens never expire</li>
+<li class="pop-check">Tokens are used for items and features in Pass or Cash and have no cash value. They can't be transferred between accounts.</li>
+<li class="pop-check">Send a gift: buy a 15- or 100-token pack for a friend</li></ul>
 <div class="mt-6 grid grid-cols-2 gap-2">
 <div><button id="pack15-btn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-3 py-3 rounded-xl cursor-not-allowed opacity-60" disabled>Coming soon</button>
 <p id="pack15-limit" class="text-xs text-slate-400 text-center mt-1">Limit 2 per day</p></div>
@@ -221,9 +221,9 @@ rounded-xl shadow-lg transition duration-200">Start Instant Room</button>
 <div id="partner-name" class="absolute top-4 left-4 bg-dark-900/80 text-white text-sm font-semibold px-3 py-1 rounded-full hidden"></div>
 <div id="tip-toast" class="absolute bottom-4 left-1/2 -translate-x-1/2 bg-emerald-600 text-white text-sm font-semibold px-4 py-2 rounded-full hidden"></div>
 <div class="absolute bottom-4 left-4 z-10 flex gap-2" aria-label="Your camera and mic">
-<button id="mic-btn" type="button" class="pop-ctl" aria-label="Mute microphone" title="Mute microphone">🎙️</button>
-<button id="camoff-btn" type="button" class="pop-ctl" aria-label="Turn camera off" title="Turn camera off">📷</button>
-<button id="flip-btn" type="button" class="pop-ctl hidden" aria-label="Switch camera" title="Switch camera">🔄</button>
+<button id="mic-btn" type="button" class="pop-ctl" aria-label="Mute microphone" title="Mute microphone"><svg class="pi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+<button id="camoff-btn" type="button" class="pop-ctl" aria-label="Turn camera off" title="Turn camera off"><svg class="pi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3.2L9 4.5h6l1.8 3H20a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.3" r="3.8"/></svg></button>
+<button id="flip-btn" type="button" class="pop-ctl hidden" aria-label="Switch camera" title="Switch camera"><svg class="pi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20v-4.5h4.5"/></svg></button>
 </div>
 <div id="partner-cash" class="absolute top-4 right-4 bg-emerald-600/90 text-white text-xs font-semibold px-3 py-1 rounded-full hidden">They tapped Cash</div>
 </div>

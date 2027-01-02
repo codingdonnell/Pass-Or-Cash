@@ -205,9 +205,9 @@ window.POC.iceServers = window.POC.iceServers || (async () => {
 
   // ---------- Mic mute, camera on/off, switch camera (front/back on phones, next camera on computers) ----------
   function setCtl() {
-    micBtn.textContent = micOn ? '🎙️' : '🔇'; micBtn.classList.toggle('off', !micOn);
+    if (POC.icon) micBtn.innerHTML = POC.icon(micOn ? 'mic' : 'micoff', 22); else micBtn.textContent = micOn ? '🎙️' : '🔇'; micBtn.classList.toggle('off', !micOn);
     micBtn.title = micBtn.ariaLabel = micOn ? 'Mute microphone' : 'Unmute microphone'; micBtn.setAttribute('aria-pressed', String(!micOn));
-    camOffBtn.textContent = camOn ? '📷' : '🚫'; camOffBtn.classList.toggle('off', !camOn);
+    if (POC.icon) camOffBtn.innerHTML = POC.icon(camOn ? 'camera' : 'camoff', 22); else camOffBtn.textContent = camOn ? '📷' : '🚫'; camOffBtn.classList.toggle('off', !camOn);
     camOffBtn.title = camOffBtn.ariaLabel = camOn ? 'Turn camera off' : 'Turn camera on'; camOffBtn.setAttribute('aria-pressed', String(!camOn));
   }
   micBtn.addEventListener('click', () => {
