@@ -855,7 +855,7 @@
   function drawAnimal(a, time) {
     const A = ANIMALS[a.k], moving = a.wait <= 0 && !reduced();
     const bob = moving ? -Math.abs(Math.sin(time * 9 + a.id)) * 2.5 : Math.sin(time * 1.5 + a.id) * 0.6;
-    const size = a.k === 'chicken' ? 30 : a.k === 'cow' ? 40 : 36;
+    const size = a.k === 'chicken' ? 34 : a.k === 'cow' ? 46 : 42;
     shadow(a.x, a.y + size * 0.36, size * 0.4, size * 0.13, 0.25);
     emoji(A.e, a.x, a.y + bob, size, a.face > 0);
     if (a.st === 'ready') { const b = reduced() ? 0 : Math.sin(time * 4 + a.id) * 2.5; bubble(a.x, a.y - size * 0.75 + b, 13, GOODS[A.prod].e, 'rgba(92,242,176,1)'); }

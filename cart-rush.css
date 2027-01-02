@@ -102,11 +102,11 @@ a { color: inherit; }
   font-size: 13px; font-weight: 900; letter-spacing: -.01em; color: #241438; background: var(--gold); white-space: nowrap; font-variant-numeric: tabular-nums;
   box-shadow: 0 3px 8px rgba(10, 5, 25, .4); }
 .item .tag::before { content: ""; position: absolute; left: 4px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: rgba(36, 20, 56, .6); }
-.item.c-fresh .card { background: linear-gradient(160deg, #fff, #d9fff0); }
-.item.c-snack .card { background: linear-gradient(160deg, #fff, #ffe4f1); }
-.item.c-home .card { background: linear-gradient(160deg, #fff, #e7e0ff); }
-.item.c-toy .card { background: linear-gradient(160deg, #fff, #ffefd3); }
-.item.c-tech .card { background: linear-gradient(160deg, #fff, #d8f4ff); }
+.item.c-fresh .card { background: linear-gradient(160deg, #f4fffb, #b9f5dc); }
+.item.c-snack .card { background: linear-gradient(160deg, #fff6fb, #ffc9e3); }
+.item.c-home .card { background: linear-gradient(160deg, #f8f6ff, #d2c6ff); }
+.item.c-toy .card { background: linear-gradient(160deg, #fffaf0, #ffdca6); }
+.item.c-tech .card { background: linear-gradient(160deg, #f4fbff, #b6e6ff); }
 .item:hover .card { transform: scale(1.06) rotate(-2deg); }
 .item:active .card { transform: scale(.94); }
 .item:focus-visible .card { outline: 3px solid var(--cyan); outline-offset: 3px; }
