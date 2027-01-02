@@ -422,14 +422,14 @@
     };
   }
   function put(g, st, x, y) { g.drawImage(st.c, x - st.ax, y - st.ay, st.w, st.h); }
-  function bake(map, scale) {
+  function bake(map, scale, opt = {}) {
     const W = map.w * 16, H = map.h * 16;
     const c = document.createElement('canvas'); c.width = Math.round(W * scale); c.height = Math.round(H * scale);
     const S = c.width / W;
     const g = c.getContext('2d'); g.scale(S, S); g.imageSmoothingQuality = 'high';
     const r = rng(map.id === 'forest' ? 99 : 7);
     const forest = map.id === 'forest';
-    const lights = [];
+    const lights = [], trees = [], houses = [];
     const stamp = stamper(S);
     // ---- grass: base gradient, two octaves of soft colour variation, a tiled layer of painted blades ----
     const G0 = forest ? ['#4f9c58', '#3d8650', '#2f6e48'] : ['#7cc760', '#67b556', '#58a452'];
@@ -490,17 +490,17 @@
         const o = { windows: [], door: null, chimney: null };
         for (let k = 0; k < w; k++) { for (let j = 0; j < 3; j++) used[(y + j) * map.w + x + k] = 1; const a = at(x + k, y), b = at(x + k, y + 2); if (a === 51 || a === 55) o.chimney = k; if (b === 85 || b === 89) o.door = k; if (b === 84 || b === 88) o.windows.push(k); }
         if (!o.windows.length && w >= 3) o.windows.push(0);
-        items.push({ z: (y + 3) * 16, f: () => house(g, x * 16, y * 16, w * 16, red, o) });
+        if (opt.sprites) houses.push({ x: x * 16, y: y * 16, w: w * 16, red, o, z: (y + 3) * 16 }); else items.push({ z: (y + 3) * 16, f: () => house(g, x * 16, y * 16, w * 16, red, o) });
         if (o.door != null) lights.push({ x: x + o.door + 0.9, y: y + 2.3, r: 3.4, color: 0xffc27a });
         for (const wx of o.windows) lights.push({ x: x + wx + 0.5, y: y + 2.4, r: 2.6, color: 0xffb85a });
         continue;
       }
       const px = x * 16, py = y * 16;
       if (TREE_IDS[t]) {
-        const kind = TREE_IDS[t] === 'berry' ? 'bush' : TREE_IDS[t]; const s = (kind === 'bush' ? 1.05 : 1.22) + r() * 0.22; const jx = (r() - 0.5) * 3, jy = (r() - 0.5) * 2; const st = treeSt(kind, Math.floor(r() * 4));
-        items.push({ z: py + 15, f: () => g.drawImage(st.c, px + 8 + jx - st.ax * s, py + 15 + jy - st.ay * s, st.w * s, st.h * s) }); continue;
-      }
-      if (t === 29) { const st = propSt(29, mushrooms); items.push({ z: py + 15, f: () => put(g, st, px, py) }); continue; }
+        const kind = TREE_IDS[t] === 'berry' ? 'bush' : TREE_IDS[t]; const sc = (kind === 'bush' ? 1.05 : 1.22) + r() * 0.22; const jx = (r() - 0.5) * 3, jy = (r() - 0.5) * 2; const v = Math.floor(r() * 4);
+        if (opt.sprites) { trees.push({ kind, v, x: px + 8 + jx, y: py + 15 + jy, s: sc }); continue; }
+        const st = treeSt(kind, v);
+        items.push({ z: py + 15, f: () => g.drawImage(st.c, px + 8 + jx - st.ax * sc, py + 15 + jy - st.ay * sc, st.w * sc, st.h * sc) }); continue; }
       if (t === 44 || t === 45 || t === 46) { items.push({ z: py + 12, f: () => fence(g, px, py, t === 44 ? 'L' : t === 46 ? 'R' : 'M') }); continue; }
       if (t === 59) { items.push({ z: py + 12, f: () => fence(g, px, py, 'V', at(x, y - 1) === 59 || at(x, y - 1) === 44 || at(x, y - 1) === 46, at(x, y + 1) === 59 || at(x, y + 1) === 44 || at(x, y + 1) === 46) }); continue; }
       if (t === 92) { items.push({ z: py + 15, f: () => fountain(g, px, py) }); lights.push({ x: x + 0.5, y: y + 0.5, r: 4, color: 0x7fe3ff }); continue; }
@@ -509,7 +509,7 @@
     }
     items.sort((a, b) => a.z - b.z).forEach((it) => it.f());
     g.fillStyle = lin(g, 0, 0, 0, 24, ['rgba(8,10,30,.45)', 'rgba(8,10,30,0)']); g.fillRect(0, 0, W, 24);
-    return { canvas: c, lights };
+    return { canvas: c, lights, trees, houses };
   }
   function mushrooms(g) {
     softShadow(g, 8, 15, 5, 1.2, 0.25);
@@ -554,5 +554,23 @@
     if (water) ell(g, 7, 6.1, 1.4, 0.35, 'rgba(255,255,255,.7)');
   }
 
-  window.IsekaiArt = { R, CELL, OX, OY, atlas, bake, building, _draw: { tree, house, person, PEOPLE } };
+  // trees as crisp sprites: one atlas of every kind x 4 variants (cell 36x38 world px, trunk base at 18,31)
+  const TREE_KINDS = ['green', 'autumn', 'teal', 'pine', 'bush'], TR = 5, TW = 36, TH = 38, TAX = 18, TAY = 31;
+  let TREES = null;
+  function treeAtlas() {
+    if (TREES) return TREES;
+    const c = document.createElement('canvas'); c.width = 4 * TW * TR; c.height = TREE_KINDS.length * TH * TR; const g = c.getContext('2d');
+    const cells = {};
+    TREE_KINDS.forEach((k, j) => { for (let v = 0; v < 4; v++) { g.save(); g.translate(v * TW * TR, j * TH * TR); g.scale(TR, TR); g.beginPath(); g.rect(0, 0, TW, TH); g.clip(); g.translate(TAX, TAY); tree(g, 0, 0, k, 1, rng(v * 13 + k.length)); g.restore(); cells[k + v] = [v * TW, j * TH]; } });
+    TREES = { canvas: c, cells, R: TR, W: TW, H: TH, AX: TAX, AY: TAY };
+    return TREES;
+  }
+  // one painted cottage as its own canvas (crisp sprite): returns { canvas, x0, y0, res } in world px
+  function houseCanvas(h, res = 5) {
+    const pad = 12, W = h.w + pad * 2, H = 48 + pad * 2;
+    const c = document.createElement('canvas'); c.width = Math.ceil(W * res); c.height = Math.ceil(H * res); const g = c.getContext('2d');
+    g.scale(res, res); g.translate(pad - h.x, pad - h.y); house(g, h.x, h.y, h.w, h.red, h.o);
+    return { canvas: c, x0: h.x - pad, y0: h.y - pad, res };
+  }
+  window.IsekaiArt = { R, CELL, OX, OY, atlas, bake, building, treeAtlas, houseCanvas, _draw: { tree, house, person, PEOPLE } };
 })();

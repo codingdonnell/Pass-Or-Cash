@@ -150,7 +150,7 @@
   }
 
   // ================= RENDERER =================
-  let app, world, top, ui, groundSprite, objSprite, entLayer, fxLayer, lightRT, lightSprite, lightCont, ambientG, cloud, tex = {}, zoom = 3;
+  let app, world, top, ui, groundSprite, objSprite, propLayer, entLayer, fxLayer, lightRT, lightSprite, lightCont, ambientG, cloud, tex = {}, zoom = 3;
   const SHEETS = {};
   // every character, monster and prop comes from one hi-res vector atlas (world-art.js); a 16x16 tile box with room to overflow
   const T = (id) => {
@@ -177,7 +177,7 @@
     app = new PIXI.Application({ resizeTo: window, backgroundColor: 0x0a1020, antialias: false, resolution: Math.min(window.devicePixelRatio || 1, 2), autoDensity: true, powerPreference: 'high-performance' });
     $('stage').appendChild(app.view);
     const A = window.IsekaiArt.atlas(); SHEETS.art = A;
-    SHEETS.atlas = new PIXI.BaseTexture(A.canvas, { resolution: A.R, scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: PIXI.MIPMAP_MODES.ON });
+    SHEETS.atlas = new PIXI.BaseTexture(A.canvas, { resolution: A.R, scaleMode: PIXI.SCALE_MODES.LINEAR });
     tex.glow = canvasTex(128, radial([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']]));
     tex.light = canvasTex(256, radial([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,.6)'], [1, 'rgba(255,255,255,0)']]));
     tex.shadow = canvasTex(64, radial([[0, 'rgba(0,0,0,.55)'], [0.6, 'rgba(0,0,0,.3)'], [1, 'rgba(0,0,0,0)']]));
@@ -189,7 +189,8 @@
     entLayer = new PIXI.Container(); entLayer.sortableChildren = true; fxLayer = new PIXI.Container();
     groundSprite = new PIXI.Sprite(); objSprite = new PIXI.Sprite();
     cloud = new PIXI.TilingSprite(tex.cloud, 2048, 2048); cloud.alpha = 0.10; cloud.tileScale.set(1.6);
-    world.addChild(groundSprite, objSprite, cloud, entLayer, fxLayer);
+    propLayer = new PIXI.Container();
+    world.addChild(groundSprite, objSprite, propLayer, cloud, entLayer, fxLayer);
     lightCont = new PIXI.Container(); ambientG = new PIXI.Graphics(); lightCont.addChild(ambientG);
     lightSprite = new PIXI.Sprite(); lightSprite.blendMode = PIXI.BLEND_MODES.MULTIPLY;
     app.stage.addChild(world, lightSprite, top, ui);
@@ -209,8 +210,22 @@
     const W = map.w * 16, H = map.h * 16;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const scale = Math.max(1.5, Math.min(zoom * dpr * 0.75, 3, 2900 / Math.max(W, H), Math.sqrt(7e6 / (W * H))));
-    const b = window.IsekaiArt.bake(map, scale); bakedLights = b.lights;
-    const bt = new PIXI.BaseTexture(b.canvas, { resolution: b.canvas.width / W, scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: PIXI.MIPMAP_MODES.ON });
+    const b = window.IsekaiArt.bake(map, scale, { sprites: true }); bakedLights = b.lights;
+    // trees and cottages as crisp sprites over the painted ground (depth sorted)
+    for (const ch of propLayer.removeChildren()) ch.destroy({ texture: !!ch.ownTex, baseTexture: !!ch.ownTex });
+    const TA = window.IsekaiArt.treeAtlas();
+    if (!SHEETS.trees) SHEETS.trees = new PIXI.BaseTexture(TA.canvas, { resolution: TA.R, scaleMode: PIXI.SCALE_MODES.LINEAR });
+    for (const t of b.trees) {
+      const k = 'tr' + t.kind + t.v; if (!tex[k]) { const [cx, cy] = TA.cells[t.kind + t.v]; tex[k] = new PIXI.Texture(SHEETS.trees, new PIXI.Rectangle(cx, cy, TA.W, TA.H)); }
+      const sp = new PIXI.Sprite(tex[k]); sp.anchor.set(TA.AX / TA.W, TA.AY / TA.H); sp.position.set(t.x, t.y); sp.scale.set(t.s); sp.zIndex = t.y; sp.cullable = true; propLayer.addChild(sp);
+    }
+    for (const h of b.houses) {
+      const hc = window.IsekaiArt.houseCanvas(h, dpr > 1 ? 5 : 4);
+      const sp = new PIXI.Sprite(new PIXI.Texture(new PIXI.BaseTexture(hc.canvas, { resolution: hc.res, scaleMode: PIXI.SCALE_MODES.LINEAR }))); sp.ownTex = true;
+      sp.position.set(hc.x0, hc.y0); sp.zIndex = h.z; sp.cullable = true; propLayer.addChild(sp);
+    }
+    propLayer.sortableChildren = true; propLayer.sortChildren(); propLayer.sortableChildren = false;
+    const bt = new PIXI.BaseTexture(b.canvas, { resolution: b.canvas.width / W, scaleMode: PIXI.SCALE_MODES.LINEAR });
     if (groundSprite.texture && groundSprite.texture !== PIXI.Texture.EMPTY) groundSprite.texture.destroy(true);
     groundSprite.texture = new PIXI.Texture(bt); objSprite.texture = PIXI.Texture.EMPTY;
     cloud.width = W + 400; cloud.height = H + 400; cloud.position.set(-200, -200);
@@ -505,6 +520,7 @@
     ambientG.clear().beginFill(rgb(dl.color)).drawRect(0, 0, w, h).endFill();
     let n = 0;
     const L = (x, y, r, color, a = 1) => {
+      if (a < 0.02) return;
       let s = lightPool[n]; if (!s) { s = new PIXI.Sprite(tex.light); s.anchor.set(0.5); s.blendMode = PIXI.BLEND_MODES.ADD; lightCont.addChild(s); lightPool.push(s); }
       const p = toScreen(x, y); s.visible = true; s.position.set(p.x / 2, p.y / 2); s.width = s.height = r * 16 * zoom / 2; s.tint = color; s.alpha = a; n++;
     };
