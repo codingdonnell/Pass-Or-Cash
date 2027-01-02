@@ -397,7 +397,7 @@
   let RX = null;
   function rx() {
     if (RX) return RX;
-    const keys = Object.keys(ART).concat(Object.keys(ALIAS)).filter((k) => has(k)).sort((a, b) => b.length - a.length)
+    const keys = Object.keys(ART).concat(Object.keys(ALIAS)).filter((k) => !!ART[norm(k)]).sort((a, b) => b.length - a.length)
       .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\uFE0F?');
     RX = new RegExp('(' + keys.join('|') + ')', 'gu'); return RX;
   }
@@ -456,7 +456,7 @@
   const api = { svg, url, sprite, draw, text, fillText, has, preload, decorate, watch, keys: () => Object.keys(ART).filter((k) => svg(k)) };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   window.MiniIcons = api;
-  css(); preload();
+  css(); // icons decode on first use (no up-front decoding of the whole set)
   const start = () => { if (document.body && !document.body.hasAttribute('data-no-mi')) watch(document.body); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
