@@ -4,9 +4,9 @@
   const d = factory();
   if (typeof module === 'object' && module.exports) module.exports = d; else root.ISEKAI = d;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const TILE = 16; // source pixels per tile (Kenney Tiny Town / Tiny Dungeon)
-  const T = (i) => i; // town.png tile index
-  const D = (i) => 1000 + i; // dungeon.png tile index (characters, monsters, items)
+  const TILE = 16; // world pixels per tile (art is painted at high resolution by world-art.js)
+  const T = (i) => i; // world tile id (ground / objects)
+  const D = (i) => 1000 + i; // character / monster / item sprite id (see world-art.js)
 
   // ---------- Progression ----------
   const MAX_LEVEL = 39; // first release: ranks F, E, D, C

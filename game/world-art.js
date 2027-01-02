@@ -462,11 +462,11 @@
     drawMask(g, tileMask(map, isCob, forest ? '#8d93a2' : '#c9bfb4', 0.6, 0.35), W, H);
     const cob = [0, 1, 2].map((v) => stamp('cob' + v, 18, 18, 1, 1, (pg) => {
       const rc = rng(71 + v);
-      for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) {
-        const cx = 4 + sx * 8 + (sy % 2 ? 1.5 : -0.5) + (rc() - 0.5) * 0.6, cy = 4 + sy * 8 + (rc() - 0.5) * 0.6, w = 3.2 + rc() * 0.4, h = 3 + rc() * 0.4;
-        const tone = forest ? ['#b4bac8', '#8e94a6'] : [['#e8ddd0', '#cbbcac'], ['#e2d8ce', '#c4b6a8'], ['#ece4da', '#d2c4b4']][Math.floor(rc() * 3)];
-        rr(pg, cx - w, cy - h, w * 2, h * 2, 1.8); fs(pg, lin(pg, 0, cy - h, 0, cy + h, tone), forest ? 'rgba(60,56,90,.35)' : 'rgba(120,96,80,.35)', 0.35);
-        ell(pg, cx - w * 0.3, cy - h * 0.45, w * 0.45, h * 0.25, 'rgba(255,255,255,.28)');
+      for (let sy = 0; sy < 3; sy++) for (let sx = 0; sx < 3; sx++) {
+        const cx = 2.7 + sx * 5.33 + (sy % 2 ? 1.3 : -0.4) + (rc() - 0.5) * 0.5, cy = 2.7 + sy * 5.33 + (rc() - 0.5) * 0.5, w = 2.2 + rc() * 0.35, h = 2.05 + rc() * 0.3;
+        const tone = forest ? [['#aeb4c2', '#8e94a6'], ['#a6acbc', '#878da0']][Math.floor(rc() * 2)] : [['#e2d6c8', '#cdbfae'], ['#dccfc2', '#c6b7a8'], ['#e6dcd0', '#d2c4b4'], ['#d8cbbd', '#c2b2a2']][Math.floor(rc() * 4)];
+        rr(pg, cx - w, cy - h, w * 2, h * 2, 1.5); fs(pg, lin(pg, 0, cy - h, 0, cy + h, tone), forest ? 'rgba(60,56,90,.28)' : 'rgba(120,96,80,.28)', 0.3);
+        ell(pg, cx - w * 0.3, cy - h * 0.45, w * 0.42, h * 0.22, 'rgba(255,255,255,.22)');
       }
     }));
     for (let i = 0; i < map.w * map.h; i++) if (isCob(i)) put(g, cob[Math.floor(r() * 3)], (i % map.w) * 16, Math.floor(i / map.w) * 16);
