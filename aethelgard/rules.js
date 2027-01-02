@@ -119,9 +119,15 @@
     ledger: { name: "Noble's Ledger", slot: 'relic', rarity: 'rare', value: 60, stolen: true, icon: '📒' },
     sigil: { name: 'Aethel Sigil', slot: 'key', rarity: 'legendary', value: 0, icon: '🔆' },
     rift_shard: { name: 'Astral Ascent Rift Shard', slot: 'key', rarity: 'legendary', value: 0, icon: '💠' },
+    // Demon Lord arc
+    p_purify: { name: 'Purifying Dew', slot: 'use', rarity: 'uncommon', value: 18, icon: '💠', desc: 'Use near a weakened corrupted beast (under half health) to cleanse it. Cleansed beasts can be tamed.' },
+    m_ichor: { name: 'Umbral Ichor', slot: 'mat', rarity: 'uncommon', value: 22, icon: '🫧', desc: 'Dark residue from a hunted corrupted beast.' },
+    d_pact: { name: "The Regent's Pact", slot: 'key', rarity: 'epic', value: 0, icon: '📜', desc: "Corvin Ashmark's bargain with the Starless King, under his own seal." },
+    t_nyx: { name: "Beastcaller's Thorn", slot: 'key', rarity: 'epic', value: 0, icon: '🥀', desc: 'Herald trophy: the black thorn-crown of Nyx the Beastcaller.' },
+    charm_heart: { name: 'Heart of the Untamed', slot: 'key', rarity: 'legendary', value: 0, icon: '💜', desc: 'Skill synergy (carried): companions deal +25% damage; Soul Naming and cleansing work on beasts under 65% health; Dread Aura drains half the mana.' },
   };
   const SHOPS = {
-    market: { name: "Tobin's Market", stock: ['p_health', 'p_mana', 'p_ration', 'lockpick', 'ring_silver', 'seed_wheat', 'seed_herb', 'flower'] },
+    market: { name: "Tobin's Market", stock: ['p_health', 'p_mana', 'p_ration', 'p_purify', 'lockpick', 'ring_silver', 'seed_wheat', 'seed_herb', 'flower'] },
     smithy: { name: "Borin's Smithy", stock: ['w_iron', 'w_staff', 'w_fang', 'a_leather', 'a_chain', 'm_ore'] },
     fence: { name: 'Quiet Coin Fence', stock: ['lockpick'], fence: true },
   };
@@ -154,7 +160,7 @@
     }
     return null;
   }
-  const SYSTEM_KEYS = ['world', 'rep', 'rel', 'path', 'guilds', 'companions', 'props', 'business', 'farm', 'careers', 'household', 'settlement', 'events', 'clock', 'stats'];
+  const SYSTEM_KEYS = ['world', 'rep', 'rel', 'path', 'guilds', 'companions', 'props', 'business', 'farm', 'careers', 'household', 'settlement', 'events', 'clock', 'stats', 'demon'];
   function sanitizeSave(s) {
     if (!s || typeof s !== 'object') return null;
     const skills = Array.isArray(s.skills) ? [...new Set(s.skills.filter((id) => SKILL[id]))].slice(0, 3) : [];

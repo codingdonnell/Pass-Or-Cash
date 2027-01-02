@@ -158,15 +158,16 @@ export class Skills {
   do_runic() { this.runeT = 30 * this.pot('runic'); this.g.ui.toast('Flame rune engraved: +30% fire damage', 'gold'); this.g.fx.burst(this.ppos(1.2), 0xff7a30, 24, 2, 0.35); this.g.player.actor.playOnce('Use_Item', { speed: 1.5 }); }
   // ---------- Command / Social / Soulbound ----------
   do_soulnaming() {
-    const g = this.g, S = this.S; const beast = g.combat.nearestEnemy(g.player.actor.pos, 7, false, (e) => e.def.beast && e.hp / e.maxHp < 0.45 && !e.def.boss);
+    const g = this.g, S = this.S; const thr = SY.cleanseThreshold(S); const beast = g.combat.nearestEnemy(g.player.actor.pos, 7, false, (e) => e.def.beast && e.hp / e.maxHp < thr && !e.def.boss);
     if (beast) {
+      if (beast.corrupt && g.demon) g.demon.cleanseEnemy(beast, 'soul'); // Soul Naming burns the corruption out as it binds
       const sp = beast.def.beast; beast.deathT = 0.01; beast.hp = 0;
       g.fx.burst(tmp.copy(beast.pos).setY(beast.pos.y + 1), 0x59d6ff, 40, 4, 0.5, 0.9);
       const c = SY.addCompanion(S, sp, null, { soul: true }); SY.setActive(S, c.id); g.refreshCompanion(); g.ui.askName(c); return true;
     }
     const comp = g.companion; const t = g.combat.target(20);
     if (comp && t) { comp.forced = t; g.ui.toast(`${comp.data.name}, attack!`, 'info'); return true; }
-    g.ui.toast('Weaken a beast below 45% HP, then name it', 'info'); return false;
+    g.ui.toast(`Weaken a beast below ${Math.round(thr * 100)}% HP, then name it`, 'info'); return false;
   }
   do_dread() { this.dreadOn = !this.dreadOn; this.g.ui.toast(this.dreadOn ? 'Dread Aura: ON' : 'Dread Aura: off', this.dreadOn ? 'bad' : 'info'); }
   do_pact() {
@@ -192,7 +193,7 @@ export class Skills {
     if (this.barrierT > 0) { this.barrierT -= dt; if (this.barrierT <= 0) { this.barrier = 0; this.barrierMax = 0; } }
     if (this.ambushT > 0) { this.ambushT -= dt; if (this.ambushT <= 0) this.ambush = false; }
     if (this.hot > 0) { this.hot -= dt; P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.08 * dt); }
-    if (this.dreadOn) { P.mp -= 2 * dt; if (P.mp <= 0) { P.mp = 0; this.dreadOn = false; g.ui.toast('Dread Aura fades (no mana)', 'info'); } for (const e of g.combat.enemies) if (e.pos.distanceTo(P.actor.pos) < 14) e.morale = Math.max(0.3, (e.morale || 1) - dt * 0.08); if (Math.random() < dt * 8) g.fx.burst(this.ppos(0.2), 0x40104a, 2, 1.5, 0.6, 0.8, 0.1); }
+    if (this.dreadOn) { g.demon?.dreadCleanse(); P.mp -= (SY.has(S, 'charm_heart') ? 1 : 2) * dt; if (P.mp <= 0) { P.mp = 0; this.dreadOn = false; g.ui.toast('Dread Aura fades (no mana)', 'info'); } for (const e of g.combat.enemies) if (e.pos.distanceTo(P.actor.pos) < 14) e.morale = Math.max(0.3, (e.morale || 1) - dt * 0.08); if (Math.random() < dt * 8) g.fx.burst(this.ppos(0.2), 0x40104a, 2, 1.5, 0.6, 0.8, 0.1); }
     if (this.riftSight > 0) { this.riftSight -= dt; if (this.riftSight <= 0) g.revealHidden?.(false); }
     if (this.bountyT > 0) { this.bountyT -= dt; if (this.bountyT <= 0) this.bountyMark = null; else if (this.bountyMark && Math.random() < dt * 6) g.fx.trail(tmp.copy(this.bountyMark.pos).setY(this.bountyMark.pos.y + this.bountyMark.def.h + 0.5), 0xffd36b, 0.4); }
     if (this.trailT > 0) { this.trailT -= dt; const tg = g.questTarget(); if (tg && Math.random() < dt * 14) { const d = tmp.set(tg.x - P.actor.pos.x, 0, tg.z - P.actor.pos.z); const L = d.length(); if (L > 2) { const k = Math.random() * Math.min(L, 30); const p = P.actor.pos.clone().addScaledVector(d.normalize(), k); p.y = g.world.ground(p.x, p.z, p.y + 2) + 0.4; g.fx.trail(p, 0x6dffb0, 0.5); } } }

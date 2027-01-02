@@ -40,7 +40,8 @@ are all-ages and non-explicit: courtship, marriage and family happen off-screen 
 | Creation | Name + 5 appearance presets (KayKit characters) → Awakening Chamber: 3 of 25 skills in 5 paths, live Versatile Reborn / Focused Hybrid bonus. |
 | Skills | All 25 implemented with visible effects (see `js/skills.js`). Respec at Rank C with an Astral Ascent Rift Shard at the guild altar. |
 | Combat | Enemy AI: patrol, aggro, chase, melee/ranged, telegraphed attacks, flee, leash, stun, surrender under a Binding Pact. Wolves, bandits (cutthroat, archer, armored brute), Vask the Red, rift wraiths/husks, wraith captain, the Hollow Warden boss (slam + orb volley + summons), spiders, stags, foxes; event foes (raiders, royal patrols, nemeses). Damage numbers, hit flashes, loot bags by rarity. |
-| Quests | Awakened Arrival → Trouble on the East Road → The Astral Rift → The Sigil's Choice (Act 1 finale, 3 endings). Side: Fever in the Lanes, Kael's Challenge. Journal, tracker, compass and map markers. |
+| Quests | Awakened Arrival → Trouble on the East Road → The Astral Rift → The Sigil's Choice (Act 1 finale, 3 endings). Act 2 Chapter 1 "The Starless Whisper" (one intro quest per Act 1 path → Blighted Grove → Nyx the Beastcaller → Vaelgrim reveal). Side: Fever in the Lanes, Kael's Challenge. Journal, 📜 Codex, tracker, compass and map markers. |
+| Demon Lord arc | Act 1 foreshadowing (4 lore notes, Mira/Dain hints, the Hollow Warden's dying words, the Sigil vision cutscene); Act 2 Ch1 playable on all three paths; corrupted monsters (cleanse → tame, or hunt); 3 demon shrines; blood-moon raids; Herald hunt director; demon envoy + dark alliance (Sovereign). See §4 and `js/demon.js`. |
 | Saves | localStorage autosave every 20 s + on key events/pagehide; signed-in players also save to `aeth_saves` via `/api/aethelgard/save` (newest wins on load). |
 
 ## 3. Architecture
@@ -64,7 +65,9 @@ aethelgard/
   js/input.js     keyboard/mouse + multi-touch controls
   js/combat.js    enemies + AI, player combo, damage rules, projectiles, loot, companions, particles, damage numbers
   js/skills.js    the 25 skills
-  js/ui.js        title, creation, Awakening Chamber, HUD, compass, dialogue, menu tabs, shops, forge, farm, house, settlement
+  js/ui.js        title, creation, Awakening Chamber, HUD, compass, dialogue, menu tabs (incl. 📜 Codex), shops, forge, farm, house, settlement
+  js/demon.js     the Demon Lord arc in 3D: lore notes, cutscenes, Blighted Grove + shrines, corruption/cleanse/tame, Nyx boss AI,
+                  blood moon waves + sky grade, Herald hunts, envoy alliance imps (rules in systems.js, data in content.js)
   js/main.js      boot, loop, spawns, interactions, events, time, saving, test hooks (window.Aeth)
   assets/         CC0 models + textures (see assets/LICENSES.md and /aethelgard/credits)
   vendor/         three.js r170 (MIT) + the addons used
@@ -120,23 +123,94 @@ Adventurers' Guild.
      claim jumpers raid until you build a watchtower.
    Side threads: Envoy Lysander (the Regent's bribe), Iris's lane fever, Kael's duel, the Quiet Coin's trial.
 
-### Act 2 — The Regent's Answer (outline)
-* **Crown path:** the Queen is found alive but poisoned; as Knight-Warden you escort royal physicians, expose Ashmark's
-  alchemist, and lead Lumina's defense against an Accord siege. New region: the capital, **Valehaven**, and its court.
-  Advisor role unlocks council choices (taxes, amnesty for rebels) that shift town prosperity and karma.
-* **Accord path:** holding Lumina means feeding it: supply runs past royal patrols, choosing between Rhea's radicals and
-  moderate guildmasters; the Regent hires Rift-binders. New region: **the Ashen March** (burned farmland, refugee camps).
-* **Sovereign path:** your realm grows (prosperity tiers unlock more plots and a second town); both Crown and Accord
-  send envoys — alliances, marriage pacts between houses (all-ages, political), or war. New region: **the Highmarch
-  highlands**, drake country.
-* All paths: the **drake** seen in Act 1 events is a Rift-born dragon; rift incursions escalate; Soul-Named companions
-  can evolve a second time.
+### The Demon Lord — Vaelgrim, the Starless King (owner-approved lore, 2027-01-01)
+A thousand years ago **Vaelgrim** was the **first Reborn**. He woke in Aethelgard, closed the first great rift and saved the
+kingdom. The Crown, afraid of what he could become, betrayed him and **sealed him beyond the stars with the Aethel Sigil**.
+A thousand years of hatred made him the Demon Lord.
+* **The Astral Rifts are cracks in his seal.** The seal defends itself by pulling souls from other worlds to stand against
+  him — that is why the Reborn (the player) wake in Aethelgard.
+* **The Hollow Warden** (Act 1 boss) was one of the seal's last guardians; its dying words name "the first of you".
+* **The Regent's pact.** Regent Corvin Ashmark bargained with Vaelgrim: Queen Seraphine's health for the throne. The black
+  star on the Queen's hand is the Starless King's seal.
+
+**The Five Heralds** — one per Awakening path (data: `HERALDS` in content.js; codex entries `h_*`):
+
+| Herald | Path | Role | Where fought | Status |
+|---|---|---|---|---|
+| **Nyx the Beastcaller** | Command | corrupts monsters into thralls; befriended beasts can free them | the Blighted Grove, Whisperwood — Act 2 Ch1 | **playable** |
+| **Gorrun Ironmaw** | Martial | giant who hunts high-fame Reborn | his hunters ambush you after Ch1 (fame-scaled); the giant on the Frostspire pass — Act 2 Ch2 "The Iron Hunt" | hunters playable, boss outlined |
+| **Ysolde of Ash** | Arcane | rift fire; leads the blood-moon raids | watches the 3rd blood-moon wave (drake flyover); fought in the burning sky above the Astral Rift — Act 2 Ch3 "Ash and Moonfire" | outlined |
+| **Sereth the Veiled** | Stealth | a spy in every court; behind the Queen's poisoning | the court of Valehaven — Act 2 Ch4 "The Veiled Court" | outlined |
+| **Obol the Chain-Merchant** | Economy | buys souls with gold, black markets, tempts shop owners (yours) | the black market under Lumina's lanes — Act 2 Ch5 "Chains of Gold" | outlined |
+
+### Act 1 foreshadowing (playable)
+Lore notes (📜 Codex): the **Guild Registry** by Mira's desk (first line scratched out, one letter "V"), a **scorched page** at
+the Old Watch ruin, the **Warden's Tablet** in the Rift antechamber and the **star-chart mural** on the arena wall. Mira ("Who
+was the first Reborn?") and Dain ("Why do the Reborn keep coming?") hint at the Starless King. Killing the Hollow Warden plays
+its dying words; picking up the Aethel Sigil plays the **Sigil vision** (the first Reborn chained and cast beyond the stars).
+
+### Act 2 — The Starless Whisper (restructured around the Demon Lord)
+**Chapter 1 — The Starless Whisper (playable on all three paths).** Starts right after the Act 1 ending (and on load for
+older saves). Each path has its own intro quest; all three converge on the reveal of the Regent's pact:
+* **Crown — "The Queen's Curse".** Dain: the Queen is alive but cursed. Iris recognises rift-blight and gives Purifying Dew.
+  Curing her exposes Ashmark's seal under the black star → the pact. (Reward: The Regent's Pact document.)
+* **Ember Accord — "Ashes of the Pact".** Rhea's scouts found a Regent's courier praying to "the King beyond the stars":
+  ambush him at the Old Watch (pact-sworn guards; no Crown bounty), read the letters, then **choose**: strike the Crown while
+  it is exposed (`world.accord_focus=crown`) or fight the demons first (`=demons`, +karma).
+* **Sovereign — "A Starless Envoy".** Murmur, Envoy of the Starless King, appears at Highmarch and offers an alliance:
+  **accept** (karma −20, +fame, +300 gold, a Starless Imp in the pens, imps idling at Highmarch, the **Starless Spire**
+  building unlocked, title *Starless Ally*; blood moons spare Highmarch but Lumina burns) or **refuse** (+karma). Either way
+  he reveals the Regent's pact.
+* **Converge — "The Starless Whisper".** Tell Mira → the **Blighted Grove** appears on the map (Whisperwood, 48,−128) →
+  cleanse, tame or slay 3 corrupted beasts → **Nyx the Beastcaller** (3 phases: thrall calls; at 66% a thorn veil that
+  cuts damage to 35% while thralls live — if you have a befriended beast you choose **free the thralls** (cleansed and
+  tamable, veil shatters, she staggers, +karma) or **cut them down** (they enrage, +fame); at 33% Moonhowl slams + orb
+  volleys) → Beastcaller's Thorn (Herald trophy) → Mira tells **Vaelgrim's origin** (cutscene) → reward **Heart of the
+  Untamed** (skill synergy: companions +25% damage, Soul Naming / cleansing under 65% health, Dread Aura drains half).
+  Title *Herald-Slayer*. Herald codex unlocked for all five.
+
+**Chapters 2–5 (outlined).** One per remaining Herald, in any order after Ch1 (world state decides the opener):
+* **Ch2 The Iron Hunt** — Gorrun's hunts escalate with fame; the Frostspire pass duel (grapple/stagger mechanics, Martial).
+* **Ch3 Ash and Moonfire** — Ysolde leads a blood moon on every town you protect at once; the Rift-born drake (Dragon.glb)
+  is her mount; fight in the sky above the Astral Rift (Arcane).
+* **Ch4 The Veiled Court** — Valehaven (new region): expose Sereth in the court; Crown path — Lord Protector duties; Accord
+  path — infiltration (Stealth).
+* **Ch5 Chains of Gold** — Obol's black market under Lumina; he tries to buy your shop and your guild members (Economy).
+* Path threads continue: Crown — the cured Queen's council vs Ashmark's trial; Accord — march on the Crown or hold the line
+  against demons; Sovereign — the dark alliance grows (more demon buildings, imp units) or the refused envoy's revenge.
+* All paths: rift incursions escalate; Soul-Named companions can evolve a second time.
 
 ### Act 3 — The Throne of Stars (outline)
-The rifts converge on the capital's old observatory. Whoever holds the Sigil can close them — or rule through them.
-Endings branch on path × karma × who you saved: Queen restored with you as Lord Protector; a council republic from
-the Accord; a new kingdom under your banner; or darker endings for outlaws (the Sigil's "tyrant" ending). Each ending
-changes the world map for post-game free play (town control, guard factions, events).
+When the five Heralds have fallen (or been turned), the rifts converge on the capital's old observatory: the **Throne of
+Stars**, where the seal is thinnest. Whoever holds the Aethel Sigil decides how it ends (data: `ACT3_ENDINGS`):
+1. **Reseal him — "The New Warden".** Seal Vaelgrim again and take the Hollow Warden's place as the seal's guardian. The rifts
+   quiet; Reborn still wake, now to serve under you.
+2. **Slay him for good — "Starfall".** The hardest fight in the game (phases per Herald path you defeated). The rifts close
+   forever and no more Reborn come.
+3. **Redeem him — "The First Returns".** Hear his story, prove the kingdom can change (karma, the Queen cured, the Crown's old
+   crime confessed, Herald thralls freed) → he becomes your ally.
+4. **Take his throne — "The Starless Throne".** Become the new Demon Lord; your karma decides what kind: a Dread Guardian who
+   keeps the rifts shut by fear (good name) or a tyrant of the night sky (bad name).
+Endings also read your Act 1 path (Crown: Lord Protector / Accord: council republic / Sovereign: your kingdom) and change
+the world map for post-game free play (town control, guard factions, events).
+
+### Demon Lord world systems (playable)
+* **Corrupted monsters** — purple-black emissive + a ground aura ring, +40% HP, +20% damage. **Cleanse** a weakened beast
+  with Purifying Dew (under 50%; Tobin sells it, Iris gives two), Soul Naming (cleanses and binds in one) or Dread Aura
+  (breaks the hold by fear under 30%) → it turns cyan and can be **tamed** (walk up: "Tame") or left to return to the wild;
+  or **hunt** it for Umbral Ichor. Corrupted wolves/spiders roam the Whisperwood once the pact is exposed; a "Corrupted Pack"
+  event too.
+* **Blood moons** — event (night, after the pact): red sky, red moon, red-tinted fog and grade; three waves (Starless Imps,
+  corrupted wolves, an Ash Wraith + Ysolde's drake flyover) on the town you own/protect (Lumina, or Highmarch for a
+  Sovereign). Clear all three → +80 gold, fame, karma; dawn first → the town pays (shopkeeper affinity / your stall's till).
+* **Demon shrines** — Shrine of the Hollow Star (Hollow Fury +25% damage), Ashen Shrine (Ashskin −30% damage taken), Shrine
+  of Chains (Chain Hunger: heal 8% of damage dealt); each lasts a day, costs karma −8/−10 and affinity with named NPCs,
+  recharges after two days. Map markers appear once Act 2 starts.
+* **Herald hunt director** — after Ch1, each wild hour rolls `clamp((fame−15)/300, 0, 15%)`; the event director's
+  herald-hunt weight also scales with fame. Ironmaw Hunters ambush you; Gorrun himself is stubbed for Ch2.
+* **Codex** (Tab → 📜): the Demon Lord, the Five Heralds roster (path, where fought, status), lore, active boons, raid record.
+* State: `S.demon` (`codex`, `ch1`, `heralds`, `buffs`, `shrines`, `bm`, `raids`, `cleansed`, `hunted`, `dead`) — a system
+  key in the save sanitizer.
 
 ## 5. Systems: playable vs framework
 
@@ -148,10 +222,11 @@ changes the world map for post-game free play (town control, guard factions, eve
 | Companions | Soul Naming (weaken → bind, costs max mana, evolves after 5 wins), feeding to tame fox/stag, buy hound/horse, follow + fight, homes (party/town/settlement), horse mount | companion gear, skill trees, second evolution, monster residents shown in town |
 | Events | caravan (trade), ambush, pickpocket chase, Lantern Festival (discounts + fireworks), wedding, stag migration, rift incursion, lane fever (starts a quest), drake flyover, Accord raids, royal patrols, nemesis | multi-stage large events (sieges, plagues spreading between towns) |
 | Economy | stall purchase, stock + prices, hourly sales sim with price sensitivity, clerk wages, till; farm plot plant/harvest; forge minigame (quality → rarity); houses; guard wages; merchant/fence pricing with Appraiser's Eye | buying full shops, hiring several workers, supply/demand per town, crafting recipes beyond the forge |
-| Story | Act 1 fully written with 3 endings that change town control, guards, spawns and Highmarch | Acts 2–3 (outlined above) |
+| Story | Act 1 with 3 endings; Act 2 Chapter 1 "The Starless Whisper" on all three paths (Regent's pact reveal, Nyx fight, Vaelgrim reveal) | Act 2 Chapters 2–5 (four Heralds), Act 3 Throne of Stars (4 endings) — outlined above |
+| Demon Lord systems | corrupted monsters (cleanse → tame / hunt), demon shrines, blood-moon raids, Herald hunts, dark alliance (imps, Starless Spire), codex | Gorrun boss, Ysolde-led multi-town blood moons, demon units fighting for an allied realm |
 
 ## 6. Next steps to grow the world
-1. Act 2 content in `content.js` (new NPCs, dialogue, quests) + the capital region as a second heightfield region
+1. Act 2 Chapters 2–5 (one Herald each) in `content.js` + `js/demon.js` (`bossAI` per Herald), then the capital region as a second heightfield region
    streamed from the east edge (`Terrain` already works on any `WORLD` bounds; make regions a list).
 2. Interiors: swap the house/inn menus for small interior scenes like the dungeon (same `setIndoor` path).
 3. More enemy kinds via `ENEMY` data (spiders' nest, rift drake boss using a CC0 dragon), elite variants, day/night spawns.

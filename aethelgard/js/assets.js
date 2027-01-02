@@ -12,6 +12,8 @@ export const MODEL_FILES = {
   animsHumanoid: 'anims-humanoid.glb', animsSkeleton: 'anims-skeleton.glb',
   // animals / monsters (Quaternius, CC0)
   Wolf: 'Wolf.glb', Husky: 'Husky.glb', Horse: 'Horse.glb', Stag: 'Stag.glb', Fox: 'Fox.glb', Cow: 'Cow.glb', Spider: 'Spider.glb', Rat: 'Rat.glb',
+  // Demon Lord arc (Quaternius Cute Animated Monsters "Demon" + Animated Monster "Dragon", CC0)
+  Demon: 'Demon.glb', Dragon: 'Dragon.glb',
 };
 const NATURE = ['PineTree_1', 'PineTree_3', 'PineTree_5', 'PineTree_Snow_1', 'CommonTree_1', 'CommonTree_2', 'CommonTree_3', 'BirchTree_1', 'Willow_2', 'Bush_1', 'BushBerries_1',
   'Rock_1', 'Rock_3', 'Rock_Moss_2', 'Rock_Moss_5', 'Rock_Snow_4', 'Grass', 'Grass_2', 'Flowers', 'TreeStump_Moss', 'WoodLog_Moss', 'Plant_3', 'Lilypad', 'Wheat'];
@@ -56,6 +58,8 @@ export class Assets {
     g.scene.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true; o.receiveShadow = true;
+        // unlit (KHR_materials_unlit) monsters get a PBR material so they sit in the lit, tone-mapped world
+        if (o.isSkinnedMesh && o.material && o.material.isMeshBasicMaterial) { const b = o.material; if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = new THREE.MeshStandardMaterial({ map: b.map, color: b.color, roughness: 0.6, metalness: 0.05, side: b.side }); }
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of ms) { if (m.isMeshStandardMaterial) { m.roughness = Math.max(m.roughness, 0.55); m.metalness = Math.min(m.metalness, 0.4); m.envMapIntensity = 0.9; } }
       }

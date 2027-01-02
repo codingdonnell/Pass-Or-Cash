@@ -16,12 +16,16 @@ export const ENEMY = {
   wraith: { name: 'Rift Wraith', model: ['human', 'skeleton-mage', '#6a3dff', '#9b6bff'], h: 1.9, hp: 60, dmg: 9, speed: 4.2, aggro: 22, range: 14, ranged: 'orb', cd: 2.0, windup: 0.55, xp: 48, merit: 5, faction: 'rift', rift: true, float: 0.5, weak: 'fire', drops: [['m_core', 0.6], ['p_mana', 0.3]] },
   minion: { name: 'Rift Husk', model: ['human', 'skeleton-minion', '#4a2d9a', '#8a5bff'], h: 1.7, hp: 50, dmg: 8, speed: 4.6, aggro: 16, range: 2.0, cd: 1.4, windup: 0.4, xp: 30, merit: 3, faction: 'rift', rift: true, weak: 'fire', drops: [['m_core', 0.3]] },
   captain: { name: 'Wraith Captain', model: ['human', 'skeleton-warrior', '#5030c0', '#b08bff'], h: 2.2, hp: 160, dmg: 13, speed: 4.4, aggro: 20, range: 2.5, cd: 1.6, windup: 0.5, armored: true, xp: 90, merit: 8, faction: 'rift', rift: true, drops: [['k_rift', 1], ['m_core', 1]] },
-  warden: { name: 'The Hollow Warden', model: ['human', 'skeleton-warrior', '#2a1060', '#ff5ad0'], h: 3.7, hp: 900, dmg: 20, speed: 3.6, aggro: 40, range: 3.6, cd: 2.2, windup: 0.75, armored: true, xp: 400, merit: 40, faction: 'rift', rift: true, boss: true, drops: [['sigil', 1], ['w_rift', 1], ['a_rift', 0.6], ['gold', 1, 120, 160]] },
+  warden: { name: 'The Hollow Warden', model: ['human', 'skeleton-warrior', '#2a1060', '#ff5ad0'], h: 3.7, hp: 900, dmg: 20, speed: 3.6, aggro: 40, range: 3.6, cd: 2.2, windup: 0.75, armored: true, xp: 400, merit: 40, faction: 'rift', rift: true, boss: true, bossAI: 'warden', drops: [['sigil', 1], ['w_rift', 1], ['a_rift', 0.6], ['gold', 1, 120, 160]] },
   spider: { name: 'Cave Spider', model: ['animal', 'Spider'], h: 0.9, hp: 40, dmg: 7, speed: 5.5, aggro: 14, range: 1.8, cd: 1.2, windup: 0.3, xp: 22, merit: 2, faction: 'rift', beast: 'spider', drops: [['m_core', 0.2]], clips: { idle: 'Spider_Idle', walk: 'Spider_Walk', run: 'Spider_Walk', attack: 'Spider_Attack', death: 'Spider_Death' } },
   stag: { name: 'Stag', model: ['animal', 'Stag'], h: 1.9, hp: 60, dmg: 6, speed: 8.5, aggro: 0, range: 2, cd: 2, windup: 0.4, xp: 15, merit: 0, passive: true, beast: 'stag', drops: [['m_pelt', 0.9], ['p_ration', 0.6]], clips: { idle: 'Idle', walk: 'Walk', run: 'Gallop', attack: 'Attack_Headbutt', death: 'Death' } },
   fox: { name: 'Fox', model: ['animal', 'Fox'], h: 0.75, hp: 25, dmg: 3, speed: 8, aggro: 0, range: 1.5, cd: 2, windup: 0.3, xp: 8, merit: 0, passive: true, beast: 'fox', drops: [['m_pelt', 0.5]], clips: { idle: 'Idle', walk: 'Walk', run: 'Gallop', attack: 'Attack', death: 'Death' } },
   raider: { name: 'Ember Raider', model: ['human', 'rogue', '#ff7a2a'], h: 1.8, hp: 80, dmg: 11, speed: 5.2, aggro: 24, range: 2.1, cd: 1.5, windup: 0.4, xp: 45, merit: 4, faction: 'accord', human: true, drops: [['gold', 1, 8, 20], ['p_health', 0.3]] },
   royal: { name: 'Royal Patrol', model: ['human', 'knight', '#3a5aff'], h: 1.85, hp: 100, dmg: 12, speed: 5.0, aggro: 24, range: 2.2, cd: 1.6, windup: 0.45, armored: true, xp: 55, merit: 5, faction: 'crown', human: true, drops: [['gold', 1, 12, 24], ['m_ore', 0.4]] },
+  // Demon Lord arc
+  imp: { name: 'Starless Imp', model: ['animal', 'Demon'], h: 1.35, hp: 55, dmg: 9, speed: 5.6, aggro: 28, range: 1.9, cd: 1.3, windup: 0.35, xp: 34, merit: 4, faction: 'starless', demon: true, weak: 'frost', drops: [['m_ichor', 0.35], ['gold', 1, 4, 12]], clips: { idle: 'Idle', walk: 'Walk', run: 'Walk', attack: 'Bite_Front', hit: 'HitRecieve', death: 'Death' } },
+  hunter: { name: 'Ironmaw Hunter', model: ['human', 'barbarian', '#3a2a1a', '#ff5a1a'], h: 2.1, hp: 140, dmg: 14, speed: 5.2, aggro: 34, range: 2.4, cd: 1.6, windup: 0.5, armored: true, xp: 80, merit: 8, faction: 'starless', human: true, drops: [['gold', 1, 20, 40], ['m_ore', 0.6], ['p_health', 0.4]] },
+  nyx: { name: 'Nyx the Beastcaller', model: ['human', 'mage', '#1a0626', '#9b3dff'], h: 2.35, hp: 1250, dmg: 16, speed: 4.4, aggro: 26, range: 2.6, cd: 1.8, windup: 0.55, xp: 650, merit: 60, faction: 'starless', boss: true, bossAI: 'nyx', weak: 'fire', drops: [['gold', 1, 160, 220], ['m_ichor', 1], ['p_purify', 1]] },
   nemesis: { name: 'Nemesis', model: ['human', 'rogue-hooded', '#2a2a2a'], h: 1.9, hp: 150, dmg: 14, speed: 5.4, aggro: 30, range: 2.2, cd: 1.3, windup: 0.4, xp: 90, merit: 6, faction: 'bandits', human: true, drops: [['gold', 1, 30, 50], ['r_relic', 0.5]] },
 };
 
@@ -93,13 +97,14 @@ export class Numbers {
 // ---------------- enemies ----------------
 export class Enemy {
   constructor(game, type, pos, o = {}) {
-    const d = ENEMY[type]; this.g = game; this.type = type; this.def = d; this.name = o.name || d.name; this.id = o.id || null;
-    const [k, key, tint, glow] = d.model;
-    this.actor = k === 'animal' ? makeAnimal(game, key, { height: d.h, tint: o.tint, glow: d.rift ? 0x7a4dff : null }) : makeHumanoid(game, key, { tint: o.tint || tint, glow, height: d.h });
+    const d = ENEMY[type]; this.g = game; this.type = type; this.def = d; this.name = o.name || (o.corrupt ? 'Corrupted ' + d.name : d.name); this.id = o.id || null;
+    const [k, key, tint0, glow0] = d.model; const tint = o.corrupt ? '#2a1038' : tint0, glow = o.corrupt ? 0x5a16a0 : glow0;
+    this.actor = k === 'animal' ? makeAnimal(game, key, { height: d.h * (o.corrupt ? 1.12 : 1), tint: o.corrupt ? tint : o.tint, glow: o.corrupt ? glow : d.rift ? 0x7a4dff : d.demon ? 0x7a1a10 : null }) : makeHumanoid(game, key, { tint: o.tint || tint, glow, height: d.h });
+    this.corrupt = !!o.corrupt; this.dmgMul = o.corrupt ? 1.2 : 1;
     if (!this.actor) { this.dead = true; return; }
     this.clips = d.clips || { idle: d.float ? 'Spellcasting' : 'Idle', walk: 'Walking_A', run: 'Running_A', attack: d.ranged ? (d.ranged === 'arrow' ? '1H_Ranged_Shoot' : 'Spellcast_Shoot') : (d.boss ? '2H_Melee_Attack_Spin' : '1H_Melee_Attack_Chop'), hit: 'Hit_A', death: 'Death_A' };
     if (type === 'wraith') this.clips.idle = 'Idle';
-    this.maxHp = Math.round(d.hp * (o.hpMul || 1)); this.hp = this.maxHp; this.home = pos.clone(); this.state = 'idle'; this.t = Math.random() * 3; this.cd = 1 + Math.random(); this.stun = 0;
+    this.maxHp = Math.round(d.hp * (o.hpMul || 1) * (o.corrupt ? 1.4 : 1)); this.hp = this.maxHp; this.home = pos.clone(); this.state = 'idle'; this.t = Math.random() * 3; this.cd = 1 + Math.random(); this.stun = 0;
     this.armored = !!d.armored; this.hostile = !d.passive; this.pact = false; this.disarmed = false; this.analyzed = false; this.slow = 0; this.pilfered = false;
     this.actor.pos.copy(pos); this.actor.pos.y = game.world.ground(pos.x, pos.z); this.actor.yaw = Math.random() * 6.28;
     this.group = o.dungeon ? game.world.dungeonGroup : game.scene; this.group.add(this.actor.root);
@@ -108,7 +113,7 @@ export class Enemy {
   }
   get pos() { return this.actor.pos; }
   remove() { this.group.remove(this.actor.root); this.actor.mixer.stopAllAction(); }
-  isBoss() { return !!this.def.boss && this.type === 'warden'; }
+  isBoss() { return !!this.def.bossAI; }
   update(dt) {
     if (this.dead) return;
     const a = this.actor, g = this.g, pl = g.player.actor.pos, d = this.def;
@@ -153,7 +158,7 @@ export class Enemy {
     if (this.state === 'flee') { this.fleeT -= dt; target = tmp.set(a.pos.x * 2 - pl.x, 0, a.pos.z * 2 - pl.z); mv = d.speed * 1.1; if (this.fleeT <= 0) this.state = d.passive ? 'idle' : 'chase'; }
     if (this.state === 'return') { target = this.home; mv = d.speed; this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.2 * dt); if (Math.hypot(a.pos.x - this.home.x, a.pos.z - this.home.z) < 3) this.state = 'idle'; }
     // boss phases
-    if (this.isBoss()) this.bossTick(dt, dist);
+    if (this.isBoss()) { if (this.def.bossAI === 'nyx') g.demon?.nyxTick(this, dt, dist); else this.bossTick(dt, dist); }
     // move
     if (target && mv > 0) {
       const dx = target.x - a.pos.x, dz = target.z - a.pos.z, l = Math.hypot(dx, dz) || 1;
@@ -172,7 +177,7 @@ export class Enemy {
     const g = this.g, d = this.def, a = this.actor; const pl = g.player.actor.pos;
     if (d.ranged) { g.combat.projectile(a.pos.clone().setY(a.pos.y + d.h * 0.7), pl.clone().setY(pl.y + 1.1), { from: this, dmg: d.dmg, kind: d.ranged, color: d.ranged === 'arrow' ? 0xffe0a0 : 0xb07bff, speed: d.ranged === 'arrow' ? 26 : 14 }); return; }
     const dist = Math.hypot(pl.x - a.pos.x, pl.z - a.pos.z);
-    if (dist <= d.range + 0.6) g.combat.hitPlayer(d.dmg * (this.disarmed ? 0.5 : 1) * (g.skills?.dreadOn ? 0.9 : 1), this);
+    if (dist <= d.range + 0.6) g.combat.hitPlayer(d.dmg * (this.dmgMul || 1) * (this.disarmed ? 0.5 : 1) * (g.skills?.dreadOn ? 0.9 : 1), this);
   }
   bossTick(dt, dist) {
     const g = this.g; this.bt = (this.bt || 6) - dt;
@@ -192,7 +197,9 @@ export class Enemy {
 const lerpAngle = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * t; };
 
 // ---------------- companions ----------------
+const COMP_CLIPS = { imp: { Attack: 'Bite_Front', Gallop: 'Walk', Walk: 'Walk', Idle: 'Idle', Death: 'Death' } };
 export class Companion {
+  clip(n) { return COMP_CLIPS[this.data.species]?.[n] || n; }
   constructor(game, data) {
     this.g = game; this.data = data; const sp = C.SPECIES[data.species];
     const st = window.AethSystems.companionStats(data);
@@ -202,16 +209,16 @@ export class Companion {
   }
   remove() { this.group.remove(this.actor.root); }
   update(dt) {
-    const g = this.g, a = this.actor, pl = g.player.actor.pos; if (this.down) { this.down -= dt; if (this.down <= 0) { this.down = 0; this.hp = this.maxHp * 0.5; } a.play('Death'); a.update(dt); return; }
+    const g = this.g, a = this.actor, pl = g.player.actor.pos; if (this.down) { this.down -= dt; if (this.down <= 0) { this.down = 0; this.hp = this.maxHp * 0.5; } a.play(this.clip('Death')); a.update(dt); return; }
     if (this.mount && g.player.ctrl.mounted === a) { a.update(dt); return; }
     let target = null, mv = 0;
     const foe = g.combat.nearestEnemy(a.pos, 14, true);
-    if (foe && !this.mount) { target = foe.pos; const d = a.pos.distanceTo(foe.pos); if (d > 1.8) mv = this.speed; else { this.cd -= dt; if (this.cd <= 0) { this.cd = 1.2; a.playOnce('Attack'); g.combat.damageEnemy(foe, this.atk * (g.skills?.partyBuff > 0 ? 1.2 : 1), { src: 'companion', comp: this }); } } }
+    if (foe && !this.mount) { target = foe.pos; const d = a.pos.distanceTo(foe.pos); if (d > 1.8) mv = this.speed; else { this.cd -= dt; if (this.cd <= 0) { this.cd = 1.2; a.playOnce(this.clip('Attack')); g.combat.damageEnemy(foe, this.atk * (g.skills?.partyBuff > 0 ? 1.2 : 1) * (window.AethSystems.has(g.S, 'charm_heart') ? 1.25 : 1), { src: 'companion', comp: this }); } } }
     else { const d = Math.hypot(pl.x - a.pos.x, pl.z - a.pos.z); if (d > 3.5) { target = pl; mv = Math.min(this.speed * (d > 10 ? 1.4 : 1), d * 2); } }
     if (target && mv) { const dx = target.x - a.pos.x, dz = target.z - a.pos.z, l = Math.hypot(dx, dz) || 1; a.pos.x += dx / l * mv * dt; a.pos.z += dz / l * mv * dt; a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 8)); }
     if (a.pos.distanceTo(pl) > 60) a.pos.set(pl.x - 2, pl.y, pl.z - 2);
     g.col.resolve(a.pos, 0.4, a.pos.y + 0.5); a.pos.y = g.world.ground(a.pos.x, a.pos.z, a.pos.y + 1);
-    if (!a.once) a.play(mv > 6 ? 'Gallop' : mv > 0.2 ? 'Walk' : 'Idle');
+    if (!a.once) a.play(this.clip(mv > 6 ? 'Gallop' : mv > 0.2 ? 'Walk' : 'Idle'));
     a.update(dt);
   }
 }
@@ -272,6 +279,9 @@ export class Combat {
     if (o.element && e.def.weak === o.element) { dmg *= 1.5; crit = true; }
     if (e.armored && !o.pierce) dmg *= 0.5;
     if (crit) dmg *= 1.8;
+    const SYS = window.AethSystems;
+    if (SYS.buffActive(S, 'fury')) dmg *= 1.25;
+    if (e.shield) { dmg *= 0.35; if (Math.random() < 0.3) g.numbers.add(e.pos.clone().setY(e.pos.y + e.def.h + 0.8), 'Veiled', 'info'); }
     dmg = Math.max(1, Math.round(dmg));
     if (e.pact && e.hp - dmg <= e.maxHp * 0.1) { e.hp = Math.max(1, Math.round(e.maxHp * 0.1)); this.yieldPact(e); }
     else e.hp -= dmg;
@@ -284,6 +294,7 @@ export class Combat {
     window.UIKit?.sfx(crit ? 'crit' : 'hit');
     this.encounter = true; g.ui.focusEnemy(e);
     if (o.knock) { const k = tmp.subVectors(e.pos, g.player.actor.pos).setY(0).normalize().multiplyScalar(o.knock); e.pos.add(k); }
+    if (o.src !== 'companion' && SYS.buffActive(S, 'hunger')) g.player.hp = Math.min(g.player.maxHp, g.player.hp + dmg * 0.08);
     if (e.hp <= 0 && !e.pact) this.kill(e, o);
     return dmg;
   }
@@ -301,7 +312,7 @@ export class Combat {
     let merit = d.merit ? R.meritGain(d.merit, S.skills, { bounty: true }) : 0; if (g.skills?.bountyMark === e) { merit *= 2; g.skills.bountyMark = null; g.ui.toast('Bounty fulfilled: double merit!', 'gold'); }
     S.merit += merit; S.stats.kills[e.type] = (S.stats.kills[e.type] || 0) + 1;
     g.numbers.add(e.pos.clone().setY(e.pos.y + d.h + 0.6), `+${xp.gained} XP${merit ? ` · +${merit} Merit` : ''}`, 'xp');
-    const res = window.AethSystems.progress(S, { kill: d.beast || e.type, boss: e.type === 'warden' ? 'warden' : null });
+    const res = window.AethSystems.progress(S, { kill: e.killKind || d.beast || e.type, boss: e.type === 'warden' ? 'warden' : null });
     if (e.type === 'bandit' || e.type === 'archer' || e.type === 'brute') window.AethSystems.progress(S, {});
     g.onQuestResults(res);
     if (lv) g.onLevelUp(lv);
@@ -309,6 +320,7 @@ export class Combat {
     if (o.comp) { const r = window.AethSystems.companionWin(S, o.comp.data.id); if (r?.evolved) g.onCompanionEvolved(o.comp, r); }
     this.dropLoot(e.pos, d.drops);
     if (e.type === 'warden') g.onBossDefeated(e);
+    g.demon?.onKill(e);
     if (e.type === 'captain') g.banner('The Wraith Captain falls — a key glints in the dust.', 'gold');
     if (e.type === 'vask') window.AethSystems.applyEffects(S, 'flag:vask_dealt');
     if (e.def.human && e.faction === 'crown') window.AethSystems.crime(S, 'crown', 100, -10);
@@ -353,6 +365,7 @@ export class Combat {
     }
     if (sk && sk.barrier > 0) { const ab = Math.min(sk.barrier, d); sk.barrier -= ab; sk.absorbed += ab; d -= ab; g.fx.burst(P.actor.pos.clone().setY(P.actor.pos.y + 1.2), 0x8c7bff, 8, 2, 0.35); sk.checkBastion(); }
     if (sk && sk.superArmor > 0) d *= 0.5;
+    if (window.AethSystems.buffActive(g.S, 'ashskin')) d *= 0.7;
     d = Math.round(d);
     this.lastHits.push({ by: src?.name || 'Unknown', dmg: d, t: performance.now(), at: (src?.pos || src?.actor?.pos || P.actor.pos).clone() }); if (this.lastHits.length > 6) this.lastHits.shift();
     if (d <= 0) return;

@@ -131,12 +131,12 @@ export class Engine {
     this.scene.add(this.sun); this.scene.add(this.sun.target);
   }
   buildSky() {
-    const u = { sunDir: { value: new THREE.Vector3(0, 1, 0) }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, night: { value: 0 }, cloud: { value: 0.3 }, t: { value: 0 } };
+    const u = { sunDir: { value: new THREE.Vector3(0, 1, 0) }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, night: { value: 0 }, cloud: { value: 0.3 }, t: { value: 0 }, blood: { value: 0 } };
     this.skyU = u;
     const mat = new THREE.ShaderMaterial({
       uniforms: u, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; gl_Position.z = p.w * 0.99995; }',
-      fragmentShader: `varying vec3 vDir; uniform vec3 sunDir, moonDir, top, hor; uniform float night, cloud, t;
+      fragmentShader: `varying vec3 vDir; uniform vec3 sunDir, moonDir, top, hor; uniform float night, cloud, t, blood;
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
         float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<4;i++){ s += a*n(p); p *= 2.1; a *= 0.5; } return s; }
@@ -147,8 +147,9 @@ export class Engine {
           col += vec3(1.0, 0.75, 0.45) * pow(sd, 8.0) * 0.35 * (1.0 - night);
           col += vec3(1.0, 0.95, 0.85) * smoothstep(0.9993, 0.9997, sd) * 18.0 * (1.0 - night * 0.9);
           float md = max(dot(d, moonDir), 0.0);
-          col += vec3(0.75, 0.82, 1.0) * smoothstep(0.9990, 0.9994, md) * 3.0 * night;
-          col += vec3(0.4, 0.5, 0.9) * pow(md, 40.0) * 0.25 * night;
+          vec3 moonC = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.16, 0.08), blood);
+          col += moonC * smoothstep(0.9985 - blood * 0.0015, 0.9994 - blood * 0.001, md) * (3.0 + blood * 3.0) * night;
+          col += mix(vec3(0.4, 0.5, 0.9), vec3(0.9, 0.1, 0.05), blood) * pow(md, 40.0 - blood * 30.0) * (0.25 + blood * 0.6) * night;
           if (d.y > 0.0) {
             vec2 cp = d.xz / (d.y + 0.15) * 1.6 + vec2(t * 0.004, t * 0.0015);
             float c = smoothstep(0.5 - cloud * 0.35, 0.95, fbm(cp));
@@ -184,6 +185,8 @@ export class Engine {
   daylight() { const a = ((this.time - 6) / 12) * Math.PI; return Math.sin(a); } // >0 day
   updateSky(dt, focus) {
     this.time = (this.time + dt * this.daySpeed) % 24;
+    // blood moon grade (Demon Lord arc): eases in/out
+    this.blood = this.blood || 0; this.blood += ((this.bloodTarget || 0) - this.blood) * Math.min(1, dt * 0.8); const bl = this.blood;
     const a = ((this.time - 6) / 24) * Math.PI * 2; // 6h sunrise east, 12h zenith, 18h sunset west
     const sunDir = new THREE.Vector3(Math.cos(a), Math.sin(a), -0.35).normalize();
     const el = sunDir.y;
@@ -192,13 +195,14 @@ export class Engine {
     const rain = this.rainAmt;
     const top = new THREE.Color(0x2f6fd0).lerp(new THREE.Color(0x27356f), dusk * 0.6).lerp(new THREE.Color(0x040714), night).lerp(new THREE.Color(0x4a5566), rain * 0.7 * (1 - night));
     const hor = new THREE.Color(0xbfe0ff).lerp(new THREE.Color(0xff9a62), dusk * 0.85).lerp(new THREE.Color(0x141a3c), night).lerp(new THREE.Color(0x8a94a2), rain * 0.7 * (1 - night));
-    const u = this.skyU; u.sunDir.value.copy(sunDir); u.moonDir.value.copy(sunDir).negate(); u.top.value.copy(top); u.hor.value.copy(hor); u.night.value = night; u.cloud.value = 0.3 + rain * 0.7; u.t.value += dt;
+    if (bl > 0.001) { top.lerp(new THREE.Color(0x2a0306), bl * 0.85); hor.lerp(new THREE.Color(0x8a1410), bl * 0.75); }
+    const u = this.skyU; u.blood.value = bl; u.sunDir.value.copy(sunDir); u.moonDir.value.copy(sunDir).negate(); u.top.value.copy(top); u.hor.value.copy(hor); u.night.value = night; u.cloud.value = 0.3 + rain * 0.7; u.t.value += dt;
     if (focus) this.sky.position.copy(this.camera.position);
     // lights
     const lightDir = el > -0.05 ? sunDir : sunDir.clone().negate(); // the moon lights the night
     const f = focus || new THREE.Vector3();
     this.sun.position.copy(f).addScaledVector(lightDir, 120); this.sun.target.position.copy(f);
-    this.sun.color.set(0xfff1d6).lerp(new THREE.Color(0xffa45c), dusk * 0.7).lerp(new THREE.Color(0x8fa6ff), night);
+    this.sun.color.set(0xfff1d6).lerp(new THREE.Color(0xffa45c), dusk * 0.7).lerp(new THREE.Color(0x8fa6ff), night).lerp(new THREE.Color(0xff3a2a), bl * 0.8);
     this.sun.intensity = (el > -0.05 ? 0.3 + 2.6 * day : 0.35 * night) * (1 - rain * 0.55);
     this.hemi.color.copy(hor).lerp(new THREE.Color(0xcfe8ff), 0.4); this.hemi.groundColor.set(0x3e4a30).lerp(new THREE.Color(0x0a0c18), night);
     this.hemi.intensity = (0.25 + 0.5 * day + 0.12 * night) * (this.q.hdri ? 1 : 1.6);
@@ -206,12 +210,12 @@ export class Engine {
     const fogC = hor.clone().lerp(top, 0.18);
     this.scene.fog.color.copy(fogC);
     const baseD = 1.25 / this.q.view;
-    this.scene.fog.density = baseD * (1 + rain * 1.4 + night * 0.3);
+    this.scene.fog.density = baseD * (1 + rain * 1.4 + night * 0.3 + bl * 0.9);
     FOGU.fogSunDir.value.x = sunDir.x; FOGU.fogSunDir.value.y = sunDir.y; FOGU.fogSunDir.value.z = sunDir.z;
     const sc = new THREE.Color(0xffd9a0).lerp(new THREE.Color(0xff8a50), dusk).multiplyScalar(1 - night);
     FOGU.fogSunColor.value.x = sc.r; FOGU.fogSunColor.value.y = sc.g; FOGU.fogSunColor.value.z = sc.b;
     this.renderer.toneMappingExposure = 0.95 + night * 0.35;
-    if (this.grade) { this.grade.uniforms.sat.value = 1.12 - rain * 0.2; this.grade.uniforms.tint.value.set(1 + dusk * 0.04, 1, 1 + night * 0.08); }
+    if (this.grade) { this.grade.uniforms.sat.value = 1.12 - rain * 0.2; this.grade.uniforms.tint.value.set(1 + dusk * 0.04 + bl * 0.28, 1 - bl * 0.12, 1 + night * 0.08 - bl * 0.1); }
     this.sunDir = sunDir; this.night = night; this.dayAmt = day;
   }
   setWeather(w) { this.weather = w; }

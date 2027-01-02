@@ -98,7 +98,8 @@ export class UI {
     const e = this.foe; const show = e && this.foeT > 0 && !e.dead && e.deathT == null;
     $('#foe').hidden = !show; if (show) { $('#foe-name').textContent = e.name + (e.armored ? ' 🛡' : '') + (e.analyzed ? ` · weak: ${e.def.weak || '—'}` : '') + (e.pact ? ' · Pact' : ''); UIK.bar($('#foe-bar'), e.hp / e.maxHp); $('#foe').classList.toggle('boss', !!e.def.boss); }
     const h = Math.floor(g.engine.time), m = Math.floor((g.engine.time % 1) * 60);
-    $('#clock').textContent = `Day ${S.world.day} · ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}${g.engine.weather === 'rain' ? ' · 🌧' : ''}`;
+    const boons = Object.values(C.SHRINES || {}).filter((x) => SY.buffActive(S, x.buff)).map((x) => ' · ' + ({ fury: '🔥', ashskin: '🛡', hunger: '🩸' }[x.buff] || '✦') + x.buffName).join('');
+    $('#clock').textContent = `Day ${S.world.day} · ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}${g.engine.weather === 'rain' ? ' · 🌧' : ''}${S.demon?.bm?.active ? ' · Blood moon' : ''}${boons}`;
     this.updateTracker(); this.updateCompass(); this.updateLabels();
     $('#cross').classList.toggle('on', g.rig.first);
   }
@@ -117,7 +118,7 @@ export class UI {
     for (const [n, a] of [['N', 0], ['E', Math.PI / 2], ['S', Math.PI], ['W', -Math.PI / 2], ['NE', Math.PI / 4], ['SE', 3 * Math.PI / 4], ['SW', -3 * Math.PI / 4], ['NW', -Math.PI / 4]]) { let d = a - camA; d = Math.atan2(Math.sin(d), Math.cos(d)); items.push([d, n, n.length === 1 ? 'card' : '']); }
     if (!g.player.inDungeon) {
       const way = S.skills.includes('wayfinder');
-      for (const poi of C.POIS) { const disc = S.discovered.includes(poi.id); if (!disc && !way && Math.hypot(poi.x - p.x, poi.z - p.z) > 140) continue; items.push([heading(poi.x, poi.z), poi.icon, 'poi' + (disc ? '' : ' undisc')]); }
+      for (const poi of C.POIS) { if (poi.cond && !SY.evalCond(S, poi.cond)) continue; const disc = S.discovered.includes(poi.id); if (!disc && !way && Math.hypot(poi.x - p.x, poi.z - p.z) > 140) continue; items.push([heading(poi.x, poi.z), poi.icon, 'poi' + (disc ? '' : ' undisc')]); }
       if (way) for (const e of g.combat.enemies) if (!e.dead && e.hostile && e.pos.distanceTo(p) < 60 && g.combat.playerHostileTo(e)) items.push([heading(e.pos.x, e.pos.z), '●', 'foe']);
     }
     const tq = g.questTarget(); if (tq) items.push([heading(tq.x, tq.z), '◆', 'q']);
@@ -231,7 +232,7 @@ export class UI {
   settlement() {
     const S = this.g.S; const draw = () => {
       if (!S.world.highmarch_claimed) { $('#panel-body').innerHTML = '<p>An empty plateau with no lord. Whoever holds the Aethel Sigil and chooses to keep it could claim this land and found a realm. (Act 1 ending: Sovereign.)</p>'; return; }
-      const slots = this.g.world.settleSlots.map((_, i) => { const b = S.settlement.buildings.find((x) => x.slot === i); return b ? `<div class="li"><span class="ic">🏠</span><span class="grow">Plot ${i + 1}: ${esc(C.SETTLEMENT_BUILDINGS[b.key].name)}</span></div>` : `<div class="li"><span class="ic">⬜</span><span class="grow">Plot ${i + 1}: empty</span><select data-slot="${i}" aria-label="Build">${'<option value="">Build…</option>' + Object.entries(C.SETTLEMENT_BUILDINGS).map(([k, d]) => `<option value="${k}">${d.name} · ${d.gold}🪙${Object.entries(d.mats).map(([m, n]) => ` ${n} ${R.ITEMS[m].name}`).join('')}</option>`).join('')}</select></div>`; }).join('');
+      const slots = this.g.world.settleSlots.map((_, i) => { const b = S.settlement.buildings.find((x) => x.slot === i); return b ? `<div class="li"><span class="ic">🏠</span><span class="grow">Plot ${i + 1}: ${esc(C.SETTLEMENT_BUILDINGS[b.key].name)}</span></div>` : `<div class="li"><span class="ic">⬜</span><span class="grow">Plot ${i + 1}: empty</span><select data-slot="${i}" aria-label="Build">${'<option value="">Build…</option>' + Object.entries(C.SETTLEMENT_BUILDINGS).filter(([, d]) => !d.needs || SY.evalCond(S, d.needs)).map(([k, d]) => `<option value="${k}">${d.name} · ${d.gold}🪙${Object.entries(d.mats).map(([m, n]) => ` ${n} ${R.ITEMS[m].name}`).join('')}</option>`).join('')}</select></div>`; }).join('');
       const res = [...(S.settlement.residents || []).map((id) => C.NPCS[id]?.name), ...S.companions.filter((c) => c.home === 'settlement').map((c) => c.name + ' (' + C.SPECIES[c.species].name + ')')];
       $('#panel-body').innerHTML = `<div class="kv"><div>Prosperity<b>${SY.prosperity(S)}</b></div><div>Buildings<b>${S.settlement.buildings.length}/6</b></div><div>Residents<b>${res.length}</b></div></div><h4>Plots</h4><div class="list">${slots}</div><h4>Residents</h4><p>${esc(res.join(', ') || 'None yet — recruit NPCs (e.g. Vask) or send tamed monsters to live here from the Companions tab.')}</p>`;
     };
@@ -268,8 +269,8 @@ export class UI {
   // ---------------- Tab menu ----------------
   openMenu(tab, fromTitle = false) {
     const g = this.g; if (!fromTitle) g.pause(); this.fromTitle = fromTitle; if (tab) this.menuTab = tab; $('#menu').hidden = false; $('#dialog').hidden = true;
-    const tabs = fromTitle ? ['settings'] : ['inventory', 'skills', 'journal', 'map', 'character', 'people', 'companions', 'guild', 'property', 'settings'];
-    const label = { inventory: '🎒 Bag', skills: '✨ Skills', journal: '📖 Journal', map: '🗺️ Map', character: '👤 You', people: '💞 People', companions: '🐺 Beasts', guild: '⚜️ Guilds', property: '🏠 Property', settings: '⚙️ Settings' };
+    const tabs = fromTitle ? ['settings'] : ['inventory', 'skills', 'journal', 'codex', 'map', 'character', 'people', 'companions', 'guild', 'property', 'settings'];
+    const label = { inventory: '🎒 Bag', skills: '✨ Skills', journal: '📖 Journal', codex: '📜 Codex', map: '🗺️ Map', character: '👤 You', people: '💞 People', companions: '🐺 Beasts', guild: '⚜️ Guilds', property: '🏠 Property', settings: '⚙️ Settings' };
     $('#menu-tabs').innerHTML = tabs.map((t) => `<button type="button" role="tab" data-t="${t}" class="${t === this.menuTab ? 'on' : ''}">${label[t]}</button>`).join('');
     $('#menu-tabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { this.menuTab = b.dataset.t; UIK?.sfx('tap'); this.openMenu(null, fromTitle); } };
     if (fromTitle) this.menuTab = 'settings';
@@ -281,7 +282,7 @@ export class UI {
       const w = R.ITEMS[S.equip.weapon], a = R.ITEMS[S.equip.armor];
       el.innerHTML = `<div class="kv"><div>Weapon<b>${w ? w.icon + ' ' + esc(w.name) : '—'}</b></div><div>Armor<b>${a ? a.icon + ' ' + esc(a.name) : '—'}</b></div><div>Bag<b>${S.inv.length}/${R.bagSize(S.skills)}</b></div><div>Gold<b>${S.gold} 🪙</b></div></div><h4>Items</h4><div class="list">${S.inv.map((it) => { const d = R.ITEMS[it.id]; const eq = it.id === S.equip.weapon || it.id === S.equip.armor;
         const act = d.slot === 'weapon' || d.slot === 'armor' ? (eq ? '<span>equipped</span>' : `<button class="uik-btn" data-eq="${it.id}">Equip</button>`) : d.slot === 'use' && it.id !== 'lockpick' ? `<button class="uik-btn" data-use="${it.id}">Use</button>` : '';
-        return `<div class="li r-${d.rarity}"><span class="ic">${d.icon}</span><span class="grow">${esc(d.name)} ×${it.n}<small>${d.rarity} ${d.slot}${d.atk ? ' · ATK ' + d.atk : ''}${d.mag ? ' · MAG ' + d.mag : ''}${d.def ? ' · DEF ' + d.def : ''}${it.appraised ? ' · appraised ' + d.trueValue + 'g' : ''}</small></span>${act}</div>`; }).join('')}</div>`;
+        return `<div class="li r-${d.rarity}"><span class="ic">${d.icon}</span><span class="grow">${esc(d.name)} ×${it.n}<small>${d.rarity} ${d.slot}${d.atk ? ' · ATK ' + d.atk : ''}${d.mag ? ' · MAG ' + d.mag : ''}${d.def ? ' · DEF ' + d.def : ''}${it.appraised ? ' · appraised ' + d.trueValue + 'g' : ''}</small>${d.desc ? `<small>${esc(d.desc)}</small>` : ''}</span>${act}</div>`; }).join('')}</div>`;
     };
     el.onclick = (e) => { const x = e.target.closest('button'); if (!x) return; if (x.dataset.eq) { const d = R.ITEMS[x.dataset.eq]; S.equip[d.slot] = x.dataset.eq; this.g.applyEquipment(); UIK?.sfx('confirm'); } if (x.dataset.use) this.g.useItem(x.dataset.use); draw(); };
     draw();
@@ -294,11 +295,24 @@ export class UI {
     const S = this.g.S; const ids = Object.keys(S.quests);
     const act = ids.filter((id) => !S.quests[id].done), done = ids.filter((id) => S.quests[id].done);
     const pathTxt = `Crown ${S.path.crown} · Ember Accord ${S.path.accord} · Sovereign ${S.path.sovereign}`;
-    el.innerHTML = `<h4>Act 1 — The Sigil</h4><p style="font-size:13px">${S.world.act1 ? `<b>${esc(C.ACT1_ENDINGS[S.world.act1].title)}</b> — ${esc(C.ACT1_ENDINGS[S.world.act1].text)}<br><i>Act 2 is coming: the Regent's answer.</i>` : `Your leanings: ${pathTxt}`}</p>
+    el.innerHTML = `<h4>Act 1 — The Sigil</h4><p style="font-size:13px">${S.world.act1 ? `<b>${esc(C.ACT1_ENDINGS[S.world.act1].title)}</b> — ${esc(C.ACT1_ENDINGS[S.world.act1].text)}` : `Your leanings: ${pathTxt}`}</p>
+      ${S.demon?.ch1 ? `<h4>Act 2 — The Starless Whisper</h4><p style="font-size:13px">${S.quests.q_whisper?.done ? '<b>Chapter 1 complete.</b> Nyx the Beastcaller is defeated and Vaelgrim\'s story is known. Four Heralds remain — see the 📜 Codex. <i>Chapter 2 (The Iron Hunt) is coming.</i>' : S.flags.regent_pact ? 'The Regent\'s pact with the Starless King is exposed. Follow the corruption to its source.' : 'Something beyond the stars has noticed you.'}</p>` : ''}
       <h4>Active</h4><div class="list">${act.map((id) => { const st = SY.questStep(S, id); return `<div class="li"><span class="ic">◆</span><span class="grow"><b>${esc(C.QUESTS[id].name)}</b><small>${esc(st.text)}</small></span><button class="uik-btn" data-track="${id}">${this.g.trackQuest === id ? 'Tracked' : 'Track'}</button></div>`; }).join('') || '<p>No active quests. Visit Mira at the Guild Hall.</p>'}</div>
       <h4>Completed</h4><div class="list">${done.map((id) => `<div class="li"><span class="ic">✔</span><span class="grow">${esc(C.QUESTS[id].name)}</span></div>`).join('') || '<p>—</p>'}</div>
       <h4>Recent world events</h4><p style="font-size:12px">${(S.events.log || []).slice(0, 6).map((e) => C.EVENTS.find((x) => x.id === e.id)?.name).filter(Boolean).join(' · ') || 'Quiet so far.'}</p>`;
     el.onclick = (e) => { const x = e.target.closest('[data-track]'); if (x) { this.g.trackQuest = x.dataset.track; this.tab_journal(el); } };
+  }
+  tab_codex(el) {
+    const S = this.g.S, d = SY.demon(S), known = (id) => d.codex.includes(id);
+    const H = C.HERALDS; const heraldsKnown = known('heralds');
+    const card = (ic, title, text, sub = '') => `<div class="li codex"><span class="ic">${ic}</span><span class="grow"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}<small>${esc(text)}</small></span></div>`;
+    const lord = known('vaelgrim') ? card('👑', C.DEMON_LORD.name, C.CODEX.vaelgrim.text) : known('first_reborn') ? card('❔', 'The Starless King', C.CODEX.first_reborn.text, 'A name struck from the records…') : card('❔', '???', 'Something beyond the stars. Keep exploring: lore hides in the ruin, the Rift and the Guild Hall.');
+    const heralds = Object.entries(H).map(([id, h]) => { const k = known('h_' + id); const st = d.heralds[id] === 'slain' ? 'DEFEATED' : h.status === 'hunting' && k ? 'hunting you' : h.status === 'outlined' ? 'coming in a later chapter' : ''; return heraldsKnown || k ? card(h.icon, h.name, k ? h.text + ' Fought: ' + h.where + '.' : 'Herald of the ' + R.CAT[h.path].name + ' path.', [R.CAT[h.path].short, st].filter(Boolean).join(' · ')) : card('❔', '??? — Herald', 'Herald of the ' + R.CAT[h.path].name + ' path.'); }).join('');
+    const lore = Object.entries(C.CODEX).filter(([id, e]) => e.cat !== 'Herald' && id !== 'vaelgrim' && known(id)).map(([, e]) => card(e.cat === 'Lore' ? '📜' : e.cat === 'World' ? '🌍' : '⭐', e.title, e.text, e.cat)).join('');
+    const boons = Object.entries(C.SHRINES).map(([id, x]) => SY.buffActive(S, x.buff) ? card('🕯️', x.buffName, x.text, `until hour ${Math.round(d.buffs[x.buff])} · from the ${x.name}`) : '').join('');
+    const endings = known('vaelgrim') ? `<h4>Act 3 — The Throne of Stars</h4><p style="font-size:12px;color:var(--uik-muted)">Four fates await at the Throne of Stars: ${Object.values(C.ACT3_ENDINGS).map((e) => esc(e.title)).join(' · ')}.</p>` : '';
+    el.innerHTML = `<h4>The Demon Lord</h4><div class="list">${lord}</div><h4>The Five Heralds</h4><div class="list">${heralds}</div>${boons ? `<h4>Dark boons</h4><div class="list">${boons}</div>` : ''}<h4>Lore (${d.codex.length}/${Object.keys(C.CODEX).length})</h4><div class="list">${lore || '<p>Nothing recorded yet.</p>'}</div>
+      <p style="font-size:12px;color:var(--uik-muted)">Raids: ${d.raids?.won || 0} defended · ${d.raids?.lost || 0} lost · Beasts cleansed: ${d.cleansed || 0} · hunted: ${d.hunted || 0}</p>${endings}`;
   }
   tab_map(el) {
     const g = this.g, S = g.S; const img = g.mapImage();
@@ -307,7 +321,7 @@ export class UI {
     const tq = g.questTarget();
     el.innerHTML = `<div class="mapwrap" id="mapwrap"></div><p style="font-size:12px;color:var(--uik-muted);text-align:center">Tap a discovered place to fast travel${g.combat.encounter ? ' (not during combat)' : ''}. ◆ = quest.</p>`;
     const wrap = $('#mapwrap'); wrap.appendChild(img);
-    wrap.insertAdjacentHTML('beforeend', C.POIS.map((p) => { const [x, y] = pos(p.x, p.z); const d = S.discovered.includes(p.id); return `<button class="mk ${d ? '' : 'undisc'}" style="left:${x}%;top:${y}%" data-poi="${p.id}" aria-label="${esc(p.name)}">${p.icon}<span>${d ? esc(p.name) : '?'}</span></button>`; }).join('')
+    wrap.insertAdjacentHTML('beforeend', C.POIS.filter((p) => !p.cond || SY.evalCond(S, p.cond)).map((p) => { const [x, y] = pos(p.x, p.z); const d = S.discovered.includes(p.id); return `<button class="mk ${d ? '' : 'undisc'}" style="left:${x}%;top:${y}%" data-poi="${p.id}" aria-label="${esc(p.name)}">${p.icon}<span>${d ? esc(p.name) : '?'}</span></button>`; }).join('')
       + (tq ? `<span class="mk q" style="left:${pos(tq.x, tq.z)[0]}%;top:${pos(tq.x, tq.z)[1]}%">◆</span>` : '')
       + `<span class="mk me" style="left:${me[0][0]}%;top:${me[0][1]}%;transform:translate(-50%,-50%) rotate(${(-g.rig.yaw * 180 / Math.PI).toFixed(0)}deg)">🔺</span>`);
     wrap.onclick = (e) => { const b = e.target.closest('[data-poi]'); if (!b) return; const p = C.POIS.find((x) => x.id === b.dataset.poi); if (!S.discovered.includes(p.id)) return this.toast('Undiscovered', 'bad'); if (g.combat.encounter) return this.toast('You cannot fast travel during combat', 'bad'); if (g.player.inDungeon) return this.toast('Leave the Rift first', 'bad'); this.closeOverlays(); g.fastTravel(p); };
@@ -327,7 +341,7 @@ export class UI {
   }
   tab_companions(el) {
     const S = this.g.S; const draw = () => {
-      el.innerHTML = `<p style="font-size:12px;color:var(--uik-muted)">Tame beasts with Soul Naming (weaken, then name), by feeding gentle creatures 3 times (use a ration near a fox or stag), or buy a hound from Wren and a horse from Osric. Evolve after 5 victories.</p><div class="list">${S.companions.map((c) => { const st = SY.companionStats(c); return `<div class="li"><span class="ic">${c.species === 'horse' ? '🐎' : c.species === 'wolf' ? '🐺' : c.species === 'dog' ? '🐕' : c.species === 'fox' ? '🦊' : c.species === 'stag' ? '🦌' : '🕷️'}</span><span class="grow">${esc(c.name)}${c.active ? ' ★' : ''}<small>${esc(st.name)} · Lv ${c.level} · HP ${st.hp} · ATK ${st.atk} · wins ${c.wins}${c.evolved ? ' · EVOLVED' : ''} · lives: ${c.home}</small></span>${C.SPECIES[c.species].mount ? '' : `<button class="uik-btn" data-act="${c.id}">Follow me</button>`}<select data-home="${c.id}" aria-label="Home"><option ${c.home === 'party' ? 'selected' : ''} value="party">With me</option><option ${c.home === 'town' ? 'selected' : ''} value="town">Lumina</option>${S.world.highmarch_claimed ? `<option ${c.home === 'settlement' ? 'selected' : ''} value="settlement">Highmarch</option>` : ''}</select></div>`; }).join('') || '<p>No companions yet.</p>'}</div>`;
+      el.innerHTML = `<p style="font-size:12px;color:var(--uik-muted)">Tame beasts with Soul Naming (weaken, then name), by feeding gentle creatures 3 times (use a ration near a fox or stag), or buy a hound from Wren and a horse from Osric. Evolve after 5 victories.</p><div class="list">${S.companions.map((c) => { const st = SY.companionStats(c); return `<div class="li"><span class="ic">${c.species === 'horse' ? '🐎' : c.species === 'wolf' ? '🐺' : c.species === 'dog' ? '🐕' : c.species === 'fox' ? '🦊' : c.species === 'stag' ? '🦌' : c.species === 'imp' ? '😈' : '🕷️'}</span><span class="grow">${esc(c.name)}${c.active ? ' ★' : ''}<small>${esc(st.name)} · Lv ${c.level} · HP ${st.hp} · ATK ${st.atk} · wins ${c.wins}${c.evolved ? ' · EVOLVED' : ''} · lives: ${c.home}</small></span>${C.SPECIES[c.species].mount ? '' : `<button class="uik-btn" data-act="${c.id}">Follow me</button>`}<select data-home="${c.id}" aria-label="Home"><option ${c.home === 'party' ? 'selected' : ''} value="party">With me</option><option ${c.home === 'town' ? 'selected' : ''} value="town">Lumina</option>${S.world.highmarch_claimed ? `<option ${c.home === 'settlement' ? 'selected' : ''} value="settlement">Highmarch</option>` : ''}</select></div>`; }).join('') || '<p>No companions yet.</p>'}</div>`;
     };
     el.onclick = (e) => { const x = e.target.closest('[data-act]'); if (x) { SY.setActive(S, x.dataset.act); this.g.refreshCompanion(); draw(); } };
     el.onchange = (e) => { const s = e.target.closest('[data-home]'); if (s) { SY.setHome(S, s.dataset.home, s.value); this.g.refreshCompanion(); draw(); } };

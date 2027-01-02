@@ -156,6 +156,9 @@ body:not(.touch) .ctl.use { right: 50%; transform: translateX(50%); bottom: 110p
 .fade { position: fixed; inset: 0; z-index: 60; background: #000; display: grid; place-items: center; text-align: center; padding: 20px; animation: fIn .9s ease; }
 .fade-in { max-width: 560px; } .fade h2 { font-family: var(--uik-display); font-style: italic; font-size: 28px; color: #ffd0f4; } .fade p { color: #c9d6ff; line-height: 1.6; }
 @keyframes fIn { from { opacity: 0; } }
+.fade.starless { background: radial-gradient(ellipse at 50% 30%, #2a0a3e 0%, #0a0412 60%, #000 100%); }
+.fade.starless h2 { color: #d9b3ff; text-shadow: 0 0 18px rgba(155, 61, 255, .7); } .fade.starless .uik-kicker { color: #b07bff; }
+.li.codex small { white-space: normal; }
 .death { background: radial-gradient(circle, rgba(80, 0, 20, .45), rgba(0, 0, 0, .85)); text-align: center; }
 .death h2 { font-family: var(--uik-display); font-size: 34px; color: #ff5a7a; font-style: italic; } .death p { color: #ffd0d8; max-width: 440px; }
 .forge-bar { position: relative; height: 34px; border-radius: 12px; background: linear-gradient(90deg, #2a1020, #402050); overflow: hidden; margin: 12px 0; border: 1px solid var(--uik-line); }

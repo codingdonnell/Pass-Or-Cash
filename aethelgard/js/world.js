@@ -244,7 +244,8 @@ export class World {
   }
   renderSettlement(S) {
     const g = this.settlementGroup; while (g.children.length) g.remove(g.children[0]);
-    for (const b of S.settlement.buildings || []) { const def = C.SETTLEMENT_BUILDINGS[b.key]; const slot = this.settleSlots[b.slot]; if (def && slot) this.place(def.model, slot[0], slot[1], { fit: b.key === 'hall' ? { h: 14 } : 9, parent: g, rot: Math.atan2(W.highmarch.x - slot[0], W.highmarch.z - slot[1]) }); }
+    for (const b of S.settlement.buildings || []) { const def = C.SETTLEMENT_BUILDINGS[b.key]; const slot = this.settleSlots[b.slot]; if (def && slot) { const o = this.place(def.model, slot[0], slot[1], { fit: b.key === 'hall' ? { h: 14 } : b.key === 'spire' ? { h: 16 } : 9, parent: g, rot: Math.atan2(W.highmarch.x - slot[0], W.highmarch.z - slot[1]) });
+      if (def.dark) { const m = new THREE.MeshStandardMaterial({ color: 0x241a30, roughness: 0.6, emissive: 0x3a0a6a, emissiveIntensity: 0.5 }); o.traverse((x) => { if (x.isMesh) x.material = m; }); } } }
   }
   // ---------------- dungeon interior (off-map at W.dungeon) ----------------
   buildDungeon() {

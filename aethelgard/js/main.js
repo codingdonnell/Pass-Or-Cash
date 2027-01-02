@@ -5,11 +5,12 @@ import { Engine, Ambience, autoQuality, isPhone } from './engine.js';
 import { Assets, MODEL_FILES, TEX, TEX_N } from './assets.js';
 import { Terrain, WATER } from './terrain.js';
 import { World, Colliders } from './world.js';
-import { makeHumanoid, CameraRig, PlayerController } from './actors.js';
+import { makeHumanoid, makeAnimal, CameraRig, PlayerController } from './actors.js';
 import { Input } from './input.js';
 import { Combat, Companion, FX, Numbers } from './combat.js';
 import { Skills } from './skills.js';
 import { UI, PRESETS } from './ui.js';
+import { Demon } from './demon.js';
 
 const R = window.AethRules, C = window.AethContent, SY = window.AethSystems, UIK = window.UIKit;
 const W = C.WORLD;
@@ -23,7 +24,7 @@ class Game {
     window.Aeth = { ready: false, game: this, errors: [],
       // test / debug hooks (used by the Playwright suite; harmless in play)
       state: () => { const S = this.S, P = this.player; if (!S || !P) return { mode: this.mode }; return { mode: this.mode, name: S.name, skills: S.skills, level: S.level, xp: S.xp, merit: S.merit, rank: R.rankOf(S.merit), gold: S.gold, hp: P.hp, maxHp: P.maxHp, mp: P.mp,
-        pos: { x: P.actor.pos.x, y: P.actor.pos.y, z: P.actor.pos.z }, inDungeon: P.inDungeon, quests: S.quests, inv: S.inv.map((i) => i.id + 'x' + i.n), flags: S.flags, world: S.world, frames: this.engine.frames, enemies: this.combat.enemies.length, paused: this.paused, dead: P.dead }; },
+        pos: { x: P.actor.pos.x, y: P.actor.pos.y, z: P.actor.pos.z }, inDungeon: P.inDungeon, quests: S.quests, inv: S.inv.map((i) => i.id + 'x' + i.n), flags: S.flags, world: S.world, demon: S.demon, frames: this.engine.frames, enemies: this.combat.enemies.length, paused: this.paused, dead: P.dead }; },
       debug: {
         teleport: (x, z) => { const P = this.player; P.actor.pos.set(x, this.world.ground(x, z, 500), z); P.actor.vel.set(0, 0, 0); if (this.companion) this.companion.actor.pos.set(x + 2, P.actor.pos.y, z); },
         face: (x, z) => { const P = this.player; this.rig.yaw = Math.atan2(-(x - P.actor.pos.x), -(z - P.actor.pos.z)); P.actor.yaw = this.rig.yaw + Math.PI; },
@@ -34,6 +35,8 @@ class Game {
         interactLabel: () => this.curInteract && this.curInteract.label,
         event: (id) => { const ev = C.EVENTS.find((e) => e.id === id); if (ev) this.runEvent(ev); return !!ev; },
         save: () => this.save(true),
+        // Demon Lord arc
+        demon: () => this.demon, spawn: (type, x, z, o = {}) => { const e = this.demon.spawn(type, x, z, o); return !!e; },
       } };
   }
   async boot() {
@@ -54,6 +57,7 @@ class Game {
     splash.progress(0.86, 'Raising Lumina');
     await new Promise((r) => setTimeout(r, 0));
     this.world = new World(E, this.assets, this.terrain, this.col); this.world.build();
+    this.demon = new Demon(this); this.demon.build();
     splash.progress(0.93, 'Lighting the sky');
     await new Promise((r) => E.loadEnv('/aethelgard/assets/tex/sky_1k.hdr', r));
     this.fx = new FX(this.scene); this.numbers = new Numbers($('#nums'), this.camera);
@@ -88,7 +92,8 @@ class Game {
   hydrate(clean) {
     const base = SY.newState();
     const S = { ...base, ...clean };
-    for (const k of ['world', 'rep', 'path', 'guilds', 'household', 'settlement', 'events', 'clock', 'stats']) S[k] = { ...base[k], ...(clean[k] || {}) };
+    for (const k of ['world', 'rep', 'path', 'guilds', 'household', 'settlement', 'events', 'clock', 'stats', 'demon']) S[k] = { ...base[k], ...(clean[k] || {}) };
+    SY.demon(S);
     S.rep.bounty = S.rep.bounty || {}; S.guilds.member = S.guilds.member || []; S.guilds.ranks = S.guilds.ranks || {}; S.stats.kills = S.stats.kills || {};
     S.rel = clean.rel || {}; S.companions = clean.companions || []; S.props = clean.props || []; S.careers = clean.careers || ['adventurer']; S.household.members = S.household.members || []; S.settlement.buildings = S.settlement.buildings || []; S.events.last = S.events.last || {};
     return S;
@@ -135,6 +140,8 @@ class Game {
     this.rig.yaw = S.yaw || 0; P.actor.yaw = this.rig.yaw + Math.PI; this.rig.cur.copy(P.actor.pos).add(new THREE.Vector3(Math.sin(this.rig.yaw) * 6, 3, Math.cos(this.rig.yaw) * 6));
     this.spawnNpcs(); if (!P.inDungeon) this.spawnWorld(); this.refreshCompanion(); this.world.renderSettlement(S); this.refreshFarm();
     if (S.flags.rift_gate_open) this.world.openGate();
+    if (S.world.act1) this.demon.startAct2(false); // saves from before Act 2 existed (or injected) pick up Chapter 1
+    this.engine.bloodTarget = S.demon?.bm?.active ? 1 : 0; this.engine.blood = this.engine.bloodTarget;
     this.ui.setupSkillButtons(); this.applyEquipment();
     $('#hud').hidden = false; this.input.enabled = true; this.paused = false;
     if (UIK.musicOn && !UIK.muted) UIK.music(false); // ambience instead of the UI kit loop in the open world
@@ -170,6 +177,7 @@ class Game {
       let vis = true;
       if (n.id === 'dain' && w.control_lumina === 'accord') vis = false;
       if (n.id === 'lysander' && w.act1) vis = false;
+      if (n.id === 'envoy') vis = w.act1 === 'sovereign' && !!S.demon?.ch1 && (!S.flags.regent_pact || w.dark_alliance === 'yes');
       if (n.id === 'nell' && S.household.members.some((m) => m.id === 'nell')) { const h = S.household.members.find((m) => m.id === 'nell').house; const p = C.PROPERTIES[h]; if (p) { n.actor.pos.set(p.x + 2, this.world.ground(p.x + 2, p.z + 3), p.z + 3); } }
       for (const m of S.household.members) if (m.id === n.id && m.role === 'spouse') { const p = C.PROPERTIES[m.house]; if (p) n.actor.pos.set(p.x - 2, this.world.ground(p.x - 2, p.z + 3), p.z + 3); }
       if (n.id === 'rhea' && w.control_lumina === 'accord') n.actor.pos.set(46, this.world.ground(46, 4), 4);
@@ -177,7 +185,9 @@ class Game {
     }
   }
   npcHasQuest(id) {
-    const S = this.S;
+    const S = this.S; const qs = (q, n) => S.quests[q] && !S.quests[q].done && S.quests[q].stage === n;
+    if ((id === 'dain' && (qs('q_a2_crown', 0) || (qs('q_a2_crown', 2) && SY.has(S, 'p_purify')))) || (id === 'iris' && qs('q_a2_crown', 1)) || (id === 'rhea' && (qs('q_a2_accord', 0) || qs('q_a2_accord', 2)))
+      || (id === 'envoy' && (qs('q_a2_sovereign', 0) || qs('q_a2_sovereign', 1) || qs('q_a2_sovereign', 2))) || (id === 'mira' && (qs('q_whisper', 0) || qs('q_whisper', 4)))) return true;
     for (const q of Object.keys(S.quests)) { const st = SY.questStep(S, q); if (st && st.type === 'talk' && st.npc === id) return true; }
     if (id === 'mira') return (!S.quests.q_arrival) || (S.quests.q_arrival?.done && !S.quests.q_road) || (S.quests.q_road?.done && !S.quests.q_rift);
     if (id === 'iris') return !S.quests.q_herbs; if (id === 'kael') return !S.quests.q_duel;
@@ -202,6 +212,7 @@ class Game {
     const gtype = S.world.control_lumina === 'accord' ? 'raider' : 'royal', gname = S.world.control_lumina === 'accord' ? 'Accord Sentry' : 'Lumina Guard';
     for (const [x, z] of [[W.town.r + 4, -9], [-W.town.r - 4, 9]]) { const g = this.combat.spawn(gtype, at(x, z), { name: gname }); g.guard = true; }
     if (S.world.highmarch_claimed && !S.settlement.buildings.some((b) => b.key === 'tower')) [[W.highmarch.x + 30, W.highmarch.z + 20], [W.highmarch.x + 36, W.highmarch.z + 14]].forEach(([x, z]) => this.combat.spawn('bandit', at(x, z), { name: 'Claim Jumper' }));
+    this.demon.spawnWorld();
   }
   // ---------------- companions ----------------
   refreshCompanion() {
@@ -253,6 +264,7 @@ class Game {
     }
     if (this.caravan && this.caravan.pos.distanceTo(p) < 4) best = { kind: 'caravan', label: 'Trade · Caravan' };
     for (const e of this.combat.enemies) if (e.yielded && e.type === 'vask' && e.pos.distanceTo(p) < 3) best = { kind: 'npc', id: 'vask', label: 'Talk · Vask' };
+    if (!P.inDungeon) { const t = this.demon.findInteract(p, best ? bd : 1e9); if (t) best = t; }
     return best;
   }
   interact(it) {
@@ -272,6 +284,9 @@ class Game {
       case 'plot': if (S.props.includes('plot_wren')) this.ui.farm(); else this.ui.toast('Rent this plot from Wren (60 gold).', 'info'); break;
       case 'settlement': this.ui.settlement(); break;
       case 'caravan': this.ui.shop('market', null); break;
+      case 'lore': this.demon.readLore(it); break;
+      case 'shrine': this.demon.shrine(it); break;
+      case 'tame': this.demon.tame(it.e); break;
     }
   }
   openChest(it) {
@@ -302,6 +317,7 @@ class Game {
       else if (a.type === 'rest') { $('#dialog').hidden = true; this.sleep('You rest at the Gilded Lantern.'); opened = true; }
       else if (a.type === 'name-companion') { const c = S.companions.find((x) => x.id === a.id); this.ui.askName(c); this.refreshCompanion(); }
       else if (a.type === 'ending') { $('#dialog').hidden = true; this.playEnding(a.id); opened = true; }
+      else if (a.type === 'alliance') { this.demon.renderAlliance(); this.refreshCompanion(); }
       else if (a.type === 'fade') { $('#dialog').hidden = true; this.ui.fade(a.text, '', 'Family'); opened = true; this.refreshNpcs(); }
     }
     return opened;
@@ -320,7 +336,8 @@ class Game {
   async playEnding(id) {
     const e = C.ACT1_ENDINGS[id]; this.refreshNpcs(); this.spawnWorld(); this.world.renderSettlement(this.S);
     await this.ui.fade(e.title, e.text, 'End of Act 1');
-    this.ui.celebrate('ACT 1 COMPLETE', e.title); this.save(true);
+    this.ui.celebrate('ACT 1 COMPLETE', e.title);
+    setTimeout(() => { if (this.mode === 'play') { this.demon.startAct2(true); this.save(true); } }, 2600); this.save(true);
   }
   // ---------------- quests / progression callbacks ----------------
   onQuestResults(res) {
@@ -333,13 +350,14 @@ class Game {
         if (r.id === 'q_rift') SY.startQuest(this.S, 'q_sigil');
       }
     }
+    this.demon?.onQuestResults(res);
     this.checkRank(); this.recalcStats();
   }
   checkRank() { const r = R.rankOf(this.S.merit); if (this.lastRank && r !== this.lastRank) { this.ui.celebrate(`RANK ${r}`, r === 'C' ? 'The Astral Ascent respec ritual is unlocked' : 'Adventurers\' Guild'); } this.lastRank = r; }
   onLevelUp(n) { this.recalcStats(); this.player.hp = this.player.maxHp; this.player.mp = this.player.maxMp; this.ui.celebrate('LEVEL UP', `Level ${this.S.level}`); UIK.sfx('levelup'); UIK.haptic('levelup'); }
-  onBossDefeated() { this.S.flags.warden_dead = true; this.banner('The Hollow Warden is destroyed!', 'gold'); this.rig.shake = 1.5; this.save(true); }
+  onBossDefeated() { this.S.flags.warden_dead = true; this.banner('The Hollow Warden is destroyed!', 'gold'); this.rig.shake = 1.5; this.demon.onWardenDefeated(); this.save(true); }
   onBossAggro(e) { this.banner(`${e.name} awakens!`, 'bad'); this.ui.focusEnemy(e); }
-  onSigil() { this.banner('You hold the Aethel Sigil. Bring it back to Lumina.', 'gold'); }
+  onSigil() { this.banner('You hold the Aethel Sigil. Bring it back to Lumina.', 'gold'); setTimeout(() => this.demon.onSigil(), 1200); }
   onCompanionEvolved(comp, r) { this.banner(`${comp.data.name} evolves into a ${r.name}!`, 'gold'); this.recalcStats(); this.refreshCompanion(); }
   questTarget() {
     const S = this.S; if (!S) return null; const ids = Object.keys(S.quests).filter((id) => SY.questActive(S, id)); const id = ids.includes(this.trackQuest) ? this.trackQuest : ids[0];
@@ -353,6 +371,7 @@ class Game {
     if (st.poi) return poiXY(st.poi);
     if (id === 'q_rift') return poiXY('rift');
     if (id === 'q_duel') return { x: C.NPCS.kael.spot[0], z: C.NPCS.kael.spot[1] };
+    if (C.QUESTS[id].act === 2) { const npc = id === 'q_a2_crown' ? 'dain' : C.QUESTS[id].giver; const n = this.npcs.find((x) => x.id === npc); if (n) return { x: n.actor.pos.x, z: n.actor.pos.z }; }
     return null;
   }
   // ---------------- death ----------------
@@ -378,6 +397,7 @@ class Game {
     const S = this.S, P = this.player, it = R.ITEMS[id]; if (!SY.has(S, id)) return;
     // feeding gentle creatures tames them
     if (id === 'p_ration') { const beast = this.combat.nearestEnemy(P.actor.pos, 5, false, (e) => e.def.passive && ['fox', 'stag'].includes(e.def.beast)); if (beast) { SY.take(S, id); const c = SY.feed(S, beast.def.beast); if (c) { beast.deathT = 0.01; beast.remove(); beast.dead = true; SY.setActive(S, c.id); this.refreshCompanion(); this.ui.askName(c); this.banner(`The ${beast.name} trusts you now!`, 'gold'); } else this.ui.toast(`The ${beast.name} eats from your hand (${S.flags['tame_' + beast.def.beast]}/3)`, 'info'); return; } }
+    if (id === 'p_purify') { this.demon.useDew(); return; }
     if (it.heal) { SY.take(S, id); P.hp = Math.min(P.maxHp, P.hp + P.maxHp * it.heal); this.numbers.add(P.actor.pos.clone().setY(P.actor.pos.y + 2), '+' + Math.round(P.maxHp * it.heal), 'heal'); UIK.sfx('heal'); }
     else if (it.mana) { SY.take(S, id); P.mp = Math.min(P.maxMp, P.mp + P.maxMp * it.mana); UIK.sfx('heal'); }
   }
@@ -413,7 +433,7 @@ class Game {
     if (silent || P.inDungeon || this.paused) return;
     const inTown = Math.hypot(P.actor.pos.x, P.actor.pos.z) < 70;
     const ev = SY.directEvents(S, { where: inTown ? 'town' : 'wild', night: this.engine.night > 0.5, seed: (S.clock.hours * 7919) ^ (Date.now() & 0xffff) });
-    if (ev) this.runEvent(ev);
+    if (ev) this.runEvent(ev); else this.demon.hourTick(inTown);
   }
   runEvent(ev) {
     const S = this.S, P = this.player; const p = P.actor.pos; const ahead = (d) => { const f = this.rig.forward(); const v = new THREE.Vector3(p.x + f.x * d, 0, p.z + f.z * d); return v; };
@@ -431,15 +451,24 @@ class Game {
       case 'dragon': this.dragonFlyover(); break;
       case 'accord_raid': around(3, 'raider', 24); break;
       case 'royal_patrol': around(3, 'royal', 24); break;
+      case 'bloodmoon': this.demon.startBloodMoon(); break;
+      case 'herald_hunt': this.demon.heraldHunt(); break;
+      case 'corrupted_pack': this.demon.corruptedPack(); break;
       case 'nemesis': { const id = SY.nemeses(S)[0]; around(1, 'nemesis', 20, { name: C.NPCS[id]?.name ? `${C.NPCS[id].name}'s hired blade` : 'Nemesis' }); break; }
     }
   }
   dragonFlyover() {
-    const g = new THREE.Group(); const mat = new THREE.MeshStandardMaterial({ color: 0x1a1020, roughness: 0.6, emissive: 0x300010 });
-    const body = new THREE.Mesh(new THREE.ConeGeometry(2.2, 18, 8).rotateX(Math.PI / 2), mat); g.add(body);
-    for (const s of [-1, 1]) { const wing = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -3), new THREE.Vector3(s * 22, 2, 2), new THREE.Vector3(0, 0, 5)]), new THREE.MeshStandardMaterial({ color: 0x2a1030, side: THREE.DoubleSide })); wing.geometry.computeVertexNormals(); g.add(wing); g.userData['w' + s] = wing; }
-    const p = this.player.actor.pos; g.position.set(p.x - 300, 110, p.z - 120); this.scene.add(g); let t = 0; this.rig.shake = 0.8;
-    const fly = (dt) => { t += dt; g.position.x += 60 * dt; g.position.z += 20 * dt; g.lookAt(g.position.x + 60, g.position.y, g.position.z + 20); g.userData.w1.rotation.z = Math.sin(t * 3) * 0.4; g.userData['w-1'].rotation.z = -Math.sin(t * 3) * 0.4; if (t > 10) { this.scene.remove(g); return false; } return true; };
+    // the Rift-born drake: Quaternius "Dragon" (CC0) flying over, with a procedural fallback
+    const p = this.player.actor.pos; let g, mixer = null;
+    const drake = makeAnimal(this, 'Dragon', { height: 7, tint: '#3a1030', glow: 0x400818 });
+    if (drake) { g = drake.root; drake.play('Dragon_Flying', { speed: 0.8 }); mixer = drake; }
+    else {
+      g = new THREE.Group(); const mat = new THREE.MeshStandardMaterial({ color: 0x1a1020, roughness: 0.6, emissive: 0x300010 });
+      g.add(new THREE.Mesh(new THREE.ConeGeometry(2.2, 18, 8).rotateX(Math.PI / 2), mat));
+    }
+    g.scale.multiplyScalar(drake ? 2.2 : 1);
+    g.position.set(p.x - 300, 110, p.z - 120); this.scene.add(g); let t = 0; this.rig.shake = 0.8;
+    const fly = (dt) => { t += dt; g.position.x += 60 * dt; g.position.z += 20 * dt; if (drake) { drake.yaw = Math.atan2(60, 20); drake.update(dt); } else g.lookAt(g.position.x + 60, g.position.y, g.position.z + 20); if (t > 10) { this.scene.remove(g); return false; } return true; };
     this.world.anim.push((dt) => { if (g.parent) fly(dt); });
   }
   mapImage() { if (!this._map) this._map = this.terrain.mapImage(256); const c = document.createElement('canvas'); c.width = c.height = 256; c.getContext('2d').drawImage(this._map, 0, 0); return c; }
@@ -484,13 +513,13 @@ class Game {
     if (!this.paused) { this.hourAcc += simDt * E.daySpeed; S.clock.hours += simDt * E.daySpeed; if (E.time < prevT) this.onNewDay(); if (this.hourAcc >= 1) { this.hourAcc -= 1; this.hourTick(); this.weatherT -= 1; if (this.weatherT <= 0) { this.weatherT = 2 + Math.random() * 4; E.setWeather(Math.random() < 0.3 ? 'rain' : 'clear'); } if (this.caravan && S.clock.hours > this.caravan.until) { this.caravan.mesh.parent?.remove(this.caravan.mesh); this.caravan = null; } } }
     E.updateWeather(dt, P.actor.pos);
     this.terrain.update(P.actor.pos, this.camera.position, dt);
-    if (!this.paused) { this.combat.update(dt); this.skills.update(dt); if (this.companion) this.companion.update(dt); if (this.horse && !P.ctrl.mounted) this.horse.update(dt); if (this.horse && P.ctrl.mounted) this.horse.actor.update(dt); }
+    if (!this.paused) { this.combat.update(dt); this.skills.update(dt); this.demon.update(dt); if (this.companion) this.companion.update(dt); if (this.horse && !P.ctrl.mounted) this.horse.update(dt); if (this.horse && P.ctrl.mounted) this.horse.actor.update(dt); }
     for (const n of this.npcs) { if (!n.actor.root.visible) continue; const d = n.actor.pos.distanceTo(P.actor.pos); n.actor.model.visible = d < 75; if (d < 60) n.actor.update(dt); }
     this.world.update(dt, t, E.night || 0);
     this.fx.update(dt, this.camera); this.numbers.update(dt);
     // interact prompt, discovery
     const it = this.paused ? null : this.findInteract(); this.curInteract = it; this.ui.setUse(it);
-    if (!P.inDungeon) for (const poi of C.POIS) if (!S.discovered.includes(poi.id) && Math.hypot(poi.x - P.actor.pos.x, poi.z - P.actor.pos.z) < 36) { S.discovered.push(poi.id); this.ui.toast(`Discovered: ${poi.name}`, 'gold'); UIK.sfx('ready'); const x = R.addXp(S.level, S.xp, 15, S.skills); S.level = x.level; S.xp = x.xp; if (x.levels) this.onLevelUp(x.levels); SY.addRep(S, { fame: 1 }); this.onQuestResults(SY.progress(S, { reach: poi.id })); }
+    if (!P.inDungeon) for (const poi of C.POIS) if (!S.discovered.includes(poi.id) && (!poi.cond || SY.evalCond(S, poi.cond)) && Math.hypot(poi.x - P.actor.pos.x, poi.z - P.actor.pos.z) < 36) { S.discovered.push(poi.id); this.ui.toast(`Discovered: ${poi.name}`, 'gold'); UIK.sfx('ready'); const x = R.addXp(S.level, S.xp, 15, S.skills); S.level = x.level; S.xp = x.xp; if (x.levels) this.onLevelUp(x.levels); SY.addRep(S, { fame: 1 }); this.onQuestResults(SY.progress(S, { reach: poi.id })); }
     // ambience
     const nearWater = !P.inDungeon && Math.abs(this.terrain.heightAt(P.actor.pos.x, P.actor.pos.z) - WATER) < 4 ? 1 : 0;
     this.ambience.update(dt, { wind: 0.3 + (P.actor.pos.y > 60 ? 0.6 : 0), rain: E.rainAmt, water: nearWater, night: E.night || 0, indoor: P.inDungeon });

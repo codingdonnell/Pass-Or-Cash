@@ -31,6 +31,11 @@
     { id: 'farm', name: "Wren's Farm", x: -14, z: 104, icon: '🌾', travel: true, kind: 'farm' },
     { id: 'stable', name: 'Westgate Stables', x: -76, z: 6, icon: '🐎', travel: true, kind: 'stable' },
     { id: 'frostspire', name: 'Frostspire Overlook', x: 120, z: -370, icon: '🏔️', travel: true, kind: 'landmark' },
+    // Demon Lord arc (shown once the story reveals them: cond is a dialogue-DSL condition)
+    { id: 'grove', name: 'Blighted Grove', x: 48, z: -128, icon: '🥀', travel: true, kind: 'herald', cond: 'flag:whisper_started' },
+    { id: 'shrine_hollow', name: 'Shrine of the Hollow Star', x: -120, z: -160, icon: '🕯️', travel: true, kind: 'shrine', cond: 'flag:starless_seen' },
+    { id: 'shrine_ash', name: 'Ashen Shrine', x: -60, z: 180, icon: '🕯️', travel: true, kind: 'shrine', cond: 'flag:starless_seen' },
+    { id: 'shrine_chain', name: 'Shrine of Chains', x: 205, z: -150, icon: '🕯️', travel: true, kind: 'shrine', cond: 'flag:starless_seen' },
   ];
 
   const FACTIONS = {
@@ -40,6 +45,7 @@
     guild: { name: "Adventurers' Guild", desc: 'Registers the Reborn and posts bounties.' },
     thieves: { name: 'Quiet Coin', desc: 'Lumina\'s thieves, who keep to the shadows of the market.' },
     rift: { name: 'Rift-born', desc: 'Things that crawl out of the Astral Rifts.' },
+    starless: { name: 'The Starless Host', desc: 'Vaelgrim\'s Heralds, their demons and the beasts they corrupt.' },
   };
 
   // Named NPCs. model: KayKit preset; tint: outfit colour; spot: where they stand; romance: can be courted (all-ages).
@@ -58,6 +64,7 @@
     nell: { name: 'Nell', role: 'Orphan of the market square', model: 'rogue', tint: '#ffb3d9', spot: [4, 22], scale: 0.62, faction: 'crown', romance: false, likes: ['p_ration'], dialog: 'nell', child: true },
     hostler: { name: 'Osric', role: 'Stablemaster', model: 'barbarian', tint: '#8a6a4a', spot: [-72, 12], faction: 'crown', romance: false, likes: [], dialog: 'osric' },
     vask: { name: 'Vask the Red', role: 'Bandit chief', model: 'rogue-hooded', tint: '#ff4d4d', spot: null, faction: 'bandits', romance: false, likes: [], dialog: 'vask' },
+    envoy: { name: 'Murmur', role: 'Envoy of the Starless King', model: 'mage', tint: '#2a0f3a', glow: 0x7a2aff, spot: [343, 112], faction: 'starless', romance: false, likes: [], dialog: 'envoy' },
   };
 
   // Quests: objectives are data. type talk(npc) | kill(kind, n) | reach(poi) | item(id) | flag(name) | boss(id).
@@ -84,6 +91,29 @@
       { text: 'Return to Iris.', type: 'talk', npc: 'iris' }], reward: { gold: 40, xp: 90, karma: 8, fame: 2 } },
     q_duel: { name: 'Kael\'s Challenge', act: 1, giver: 'kael', steps: [
       { text: 'Win a Binding Pact duel against Kael (non-lethal).', type: 'flag', flag: 'kael_beaten' }], reward: { xp: 120, fame: 6 } },
+    // ---- Act 2, Chapter 1: The Starless Whisper. One intro quest per Act 1 path, converging on q_whisper. ----
+    q_a2_crown: { name: 'The Queen\'s Curse', act: 2, chapter: 1, path: 'crown', giver: 'dain', steps: [
+      { text: 'Captain Dain has news from the capital. Speak with him at the east gate.', type: 'talk', npc: 'dain' },
+      { text: 'Ask Iris the herbalist what ails the Queen.', type: 'talk', npc: 'iris' },
+      { text: 'Bring the Purifying Dew to Captain Dain and break the curse.', type: 'flag', flag: 'regent_pact' }],
+      reward: { gold: 120, xp: 380, merit: 40, fame: 6, karma: 6, item: 'd_pact' } },
+    q_a2_accord: { name: 'Ashes of the Pact', act: 2, chapter: 1, path: 'accord', giver: 'rhea', steps: [
+      { text: 'Rhea holds the east gate now. Hear what her scouts found.', type: 'talk', npc: 'rhea' },
+      { text: 'Ambush the Regent\'s courier at the Old Watch ruin.', type: 'kill', kind: 'courier', n: 1, poi: 'ruin' },
+      { text: 'Bring the courier\'s sealed letters to Rhea.', type: 'flag', flag: 'regent_pact' }],
+      reward: { gold: 120, xp: 380, merit: 40, fame: 6, item: 'd_pact' } },
+    q_a2_sovereign: { name: 'A Starless Envoy', act: 2, chapter: 1, path: 'sovereign', giver: 'envoy', steps: [
+      { text: 'A robed stranger waits beneath your banner at Highmarch. Speak with the envoy.', type: 'talk', npc: 'envoy' },
+      { text: 'Answer the Starless King\'s offer of alliance.', type: 'flag', flag: 'envoy_answered' },
+      { text: 'Hear what the envoy says about your neighbours\' Regent.', type: 'flag', flag: 'regent_pact' }],
+      reward: { gold: 120, xp: 380, merit: 40, fame: 6, item: 'd_pact' } },
+    q_whisper: { name: 'The Starless Whisper', act: 2, chapter: 1, giver: 'mira', steps: [
+      { text: 'Tell Mira what you learned about the Regent\'s pact.', type: 'talk', npc: 'mira' },
+      { text: 'Follow the corruption into the Whisperwood and find the Blighted Grove.', type: 'reach', poi: 'grove' },
+      { text: 'Cleanse, tame or slay 3 corrupted beasts at the grove.', type: 'kill', kind: 'corrupt', n: 3, poi: 'grove' },
+      { text: 'Defeat Nyx the Beastcaller, Herald of the Starless King.', type: 'boss', id: 'nyx', poi: 'grove' },
+      { text: 'Return to Mira with the Herald\'s trophy.', type: 'talk', npc: 'mira' }],
+      reward: { gold: 260, xp: 900, merit: 80, fame: 18, item: 'charm_heart' } },
   };
 
   const ACT1_ENDINGS = {
@@ -107,6 +137,10 @@
         { text: 'Tell me about the Astral Rift.', if: 'done:q_road & !quest:q_rift & !done:q_rift', to: 'rift' },
         { text: 'I carry the Aethel Sigil.', if: 'quest:q_rift=3', to: 'sigil' },
         { text: 'About the Sigil…', if: 'quest:q_sigil=0', to: 'sigil2' },
+        { text: 'The Regent has made a pact with something beyond the stars.', if: 'quest:q_whisper=0', do: 'quest:q_whisper+1', to: 'whisper' },
+        { text: 'Nyx the Beastcaller is dead. Here is her thorn.', if: 'quest:q_whisper=4', to: 'nyxdone' },
+        { text: 'Who was the first Reborn?', if: 'done:q_road', to: 'first' },
+        { text: 'Tell me again about Vaelgrim.', if: 'codex:vaelgrim', to: 'vael1' },
         { text: 'Guild business (join, rank, jobs).', to: 'guild' },
         { text: 'You seem tired, Mira. Walk with me after your shift?', if: 'aff:mira>=45 & !rel:mira=partner', to: 'flirt' },
         { text: 'Farewell.', to: null }] },
@@ -127,6 +161,14 @@
       sigil2: { text: 'Captain Dain waits at the east gate for the Crown. Rhea Thorn is at the inn — yes, THAT Rhea. Or you could walk to Highmarch and plant your own banner. This choice will change Lumina.', choices: [{ text: 'I need to think.', to: null }] },
       guild: { text: 'Guild services. Founding your own guild needs Rank D and 500 gold for the charter.', choices: [
         { text: 'Open the guild ledger.', do: 'open:guild', to: null }, { text: 'Back.', to: 'root' }] },
+      first: { text: 'The first? Our oldest ledger starts a thousand years back, and its first line is scratched out so hard the pen went through the page. One letter survives: a V. The nursery songs call him the Starless King. Just songs… I always thought.', choices: [
+        { text: 'A Reborn, struck from the record. Why?', do: 'codex:first_reborn', to: 'first2' }, { text: 'Just songs.', do: 'codex:first_reborn', to: null }] },
+      first2: { text: 'Whoever he was, the Crown wanted him forgotten. And every time a rift opens, the old-timers hum that song again.', choices: [{ text: 'I\'ll keep my ears open.', to: null }] },
+      whisper: { text: 'A pact… with the Starless King? Then the old records are true. He had Heralds — five of them, one for every road a Reborn can walk. And the beasts of the Whisperwood have gone wrong: purple-black, eyes like dead stars. Hunters say something calls them from a grove past the old pines.', choices: [
+        { text: 'Then I\'ll find the grove.', do: 'codex:heralds|codex:corruption|flag:whisper_started', to: null }] },
+      nyxdone: { text: '(Mira turns the black thorn over in her hands, then pulls the oldest registry from its shelf.) Sit down. You have earned the whole story.', choices: [{ text: 'Tell me.', do: 'quest:q_whisper=done', to: null }] },
+      vael1: { text: 'Vaelgrim was the first of us. He saved Aethelgard when the sky first broke, and the Crown repaid him with fear. They sealed him beyond the stars with the Aethel Sigil. A thousand years of hatred made him the Demon Lord.', choices: [{ text: 'And the rifts?', to: 'vael2' }, { text: 'Enough for now.', to: null }] },
+      vael2: { text: 'Cracks in his seal. The seal defends itself by pulling souls from other worlds to stand against him — that is why you woke here. Every Reborn is the seal\'s answer to him. Including you.', choices: [{ text: 'Then I\'ll decide how this ends.', to: null }] },
       flirt: { text: '…I\'d like that. Nobody asks the receptionist anything but "where\'s my reward".', choices: [{ text: '(Walk her home.)', do: 'aff:mira+10|romance:mira', to: null }, { text: 'Another time.', to: null }] },
     }),
     borin: D('root', {
@@ -165,12 +207,20 @@
     dain: D('root', {
       root: { text: 'Keep your blade sheathed inside the walls, Reborn.', choices: [
         { text: 'I carry the Aethel Sigil. The Crown should have it.', if: 'quest:q_sigil=0', to: 'crown' },
+        { text: 'You have news from the capital?', if: 'quest:q_a2_crown=0', do: 'quest:q_a2_crown+1', to: 'queen' },
+        { text: 'I have the Purifying Dew for the Queen.', if: 'quest:q_a2_crown=2 & item:p_purify', to: 'cure' },
+        { text: 'Why do the Reborn keep coming?', to: 'starless' },
         { text: 'I\'d like to take guard shifts.', if: '!ending & !outlaw', do: 'career:guard', to: 'guard' },
         { text: 'I want to pay off my bounty.', if: 'bounty>0', to: 'bounty' },
         { text: 'Farewell.', to: null }] },
       crown: { text: 'Then kneel, and rise as the Queen\'s own. The Regent will not like a hero he did not buy. I do.', choices: [
         { text: '(Kneel) For the Queen.', do: 'ending:crown|aff:dain+20|aff:rhea-40|quest:q_sigil=done', to: null },
         { text: 'Not yet.', to: null }] },
+      starless: { text: 'Old soldiers say the stars only pull souls in when something beyond them pushes out. My grandfather called the rift-wind "the Starless King breathing". He said it like a prayer he was afraid of.', choices: [{ text: 'The Starless King?', do: 'codex:first_reborn', to: null }] },
+      queen: { text: 'The Queen is alive — hidden in the Regent\'s tower at Valehaven, and no poison the physicians know. Her skin is cold as a night sky and a black star spreads across her hand. Iris knows rift-sickness better than any court healer. Ask her.', choices: [{ text: 'I\'ll go to Iris.', to: null }] },
+      cure: { text: '(Dain sends the Dew with his fastest rider. Hours later a reply: the Queen woke. And beneath the black star on her hand, the physicians found a seal — the Regent\'s own.)', choices: [
+        { text: 'Ashmark cursed her?', do: 'take:p_purify|flag:queen_cured|karma+5|aff:dain+10|codex:regent_pact', to: 'pact' }] },
+      pact: { text: 'Worse. Her Majesty remembers his words: "The Starless King keeps his bargains." Corvin Ashmark traded the Queen for power from beyond the stars. Reborn — Knight-Warden — whatever he bargained with is coming.', choices: [{ text: 'Then we stop it.', do: 'flag:regent_pact', to: null }] },
       guard: { text: 'Shifts pay 25 gold a day. Walk the wall, catch thieves, keep the peace. Report at dusk.', choices: [{ text: 'Understood.', to: null }] },
       bounty: { text: 'Pay what you owe and we\'ll forget your face.', choices: [{ text: 'Pay the bounty.', if: 'gold>=bounty', do: 'paybounty', to: null }, { text: 'No.', to: null }] },
     }),
@@ -179,9 +229,16 @@
         { text: 'Who are you?', to: 'who' },
         { text: 'The Sigil belongs to the people. Take it.', if: 'quest:q_sigil=0', to: 'accord' },
         { text: 'I found a letter: the Regent pays the bandits.', if: 'flag:regent_letter', to: 'letter' },
+        { text: 'What did your scouts find?', if: 'quest:q_a2_accord=0', do: 'quest:q_a2_accord+1', to: 'scouts' },
+        { text: 'The courier is down. Here are his letters.', if: 'quest:q_a2_accord=2', to: 'letters' },
         { text: 'Farewell.', to: null }] },
       who: { text: 'Someone who remembers what this kingdom was before the Regent. The Ember Accord feeds the villages he starves.', choices: [{ text: 'I\'ll listen.', do: 'path:accord+1|aff:rhea+5', to: null }, { text: 'Rebels are still rebels.', do: 'path:crown+1|aff:rhea-5', to: null }] },
       letter: { text: 'Proof. Finally. You could make a lot of enemies with that letter, Reborn — or a lot of friends.', choices: [{ text: 'It\'s yours.', do: 'path:accord+2|aff:rhea+15|flag:letter_to_rhea', to: null }, { text: 'I\'ll keep it.', do: 'path:sovereign+1', to: null }] },
+      scouts: { text: 'A Regent\'s courier rides for the Old Watch ruin with letters he guards with his life. My scouts heard him pray — not to the Queen. To "the King beyond the stars". Take him down. Bring me those letters.', choices: [{ text: 'Consider it done.', to: null }] },
+      letters: { text: '(Rhea breaks the seal and goes pale.) A pact. Corvin Ashmark signed the kingdom over to someone called Vaelgrim — "the Starless King" — in exchange for the Queen\'s throne. He is not bleeding us for gold. He is feeding something.', choices: [{ text: 'So who do we fight?', do: 'codex:regent_pact', to: 'choose' }] },
+      choose: { text: 'The Accord was built to pull down one man\'s crown. Now there are demons behind it. Do we march on the Crown while it is rotten — or turn our fire on the demons first?', choices: [
+        { text: 'Strike the Crown while Ashmark is exposed.', do: 'world:accord_focus=crown|path:accord+2|aff:rhea+8|flag:regent_pact', to: null },
+        { text: 'The demons first. Even royal soldiers deserve better than this.', do: 'world:accord_focus=demons|karma+6|aff:rhea+4|flag:regent_pact', to: null }] },
       accord: { text: 'Then tonight Lumina wakes up free. The guards who stay loyal to the Regent will not forgive you.', choices: [
         { text: 'Let it burn bright. (Give her the Sigil)', do: 'ending:accord|aff:rhea+25|aff:dain-40|quest:q_sigil=done', to: null },
         { text: 'Not yet.', to: null }] },
@@ -213,8 +270,10 @@
         { text: 'Need help with anything?', if: '!quest:q_herbs & !done:q_herbs', to: 'herbs' },
         { text: 'Here are the pelts.', if: 'quest:q_herbs=0 & item:m_pelt>=2', do: 'take:m_pelt*2|quest:q_herbs+1', to: 'thanks' },
         { text: 'Here are the pelts.', if: 'quest:q_herbs=1', to: 'thanks' },
+        { text: 'Dain says the Queen is cursed. Can you help?', if: 'quest:q_a2_crown=1', to: 'curse' },
         { text: 'Walk the gardens with me?', if: 'aff:iris>=45 & !rel:iris=partner', to: 'flirt' },
         { text: 'Farewell.', to: null }] },
+      curse: { text: 'Cold skin, a black star… that is no fever. It is rift-blight, laid on purpose by a pact-bound hand. Dew gathered under a new moon burns it out. Here — two flasks. Keep one; the Whisperwood beasts have the same blight lately.', choices: [{ text: 'Thank you, Iris.', do: 'give:p_purify*2|quest:q_a2_crown+1|aff:iris+5|codex:corruption', to: null }] },
       herbs: { text: 'A fever in the west lanes. Wolf pelts make the best poultice wraps. Two would do.', choices: [{ text: 'I\'ll bring them.', do: 'quest:q_herbs=0', to: null }] },
       thanks: { text: 'You\'ve saved more people today than any sword. Thank you.', choices: [{ text: 'Glad to help.', do: 'quest:q_herbs=done|aff:iris+12', to: null }] },
       flirt: { text: '(She laughs, a little pink.) Only if you carry the basket.', choices: [{ text: 'Deal.', do: 'aff:iris+10|romance:iris', to: null }] },
@@ -239,6 +298,20 @@
         { text: 'Buy a horse (150 gold).', if: 'gold>=150 & !companion:horse', do: 'gold-150|pet:horse', to: 'bought' },
         { text: 'Farewell.', to: null }] },
       bought: { text: 'Her name\'s yours to give. Whistle (H) and she\'ll come.', choices: [{ text: 'Thanks.', to: null }] },
+    }),
+    envoy: D('root', {
+      root: { text: '(The envoy\'s hood hides nothing but a field of cold stars.) Sovereign of Highmarch. My king sends greetings, from one who also once stood alone against a crown.', choices: [
+        { text: 'Who is your king?', to: 'king' },
+        { text: 'Speak your offer.', if: 'quest:q_a2_sovereign=0', do: 'quest:q_a2_sovereign+1', to: 'offer' },
+        { text: 'What of the Regent?', if: 'flag:envoy_answered & !flag:regent_pact', to: 'pact' },
+        { text: 'Leave my land.', to: null }] },
+      king: { text: 'Vaelgrim. The first of your kind. He woke here as you did, saved this kingdom, and was sealed beyond the stars for it. You hold the same Sigil they used on him. Think on that.', choices: [{ text: '…', do: 'codex:first_reborn', to: 'root' }] },
+      offer: { text: 'An alliance. Starless hands will raise your walls overnight; imps will guard your pens; your realm will grow faster than any crown\'s. The price is only… reputation. Men will call you dark.', choices: [
+        { text: 'I accept the alliance.', do: 'flag:envoy_answered|alliance|karma-20|fame+5|gold+300|codex:dark_alliance', to: 'accepted' },
+        { text: 'Highmarch will never bow to demons.', do: 'flag:envoy_answered|world:envoy_refused=yes|karma+6', to: 'refused' }] },
+      accepted: { text: 'Wise. Your first gift waits in your pens — a loyal imp. And a second gift: the truth. Your neighbours\' Regent made the same bargain long ago.', choices: [{ text: 'Go on.', to: 'pact' }] },
+      refused: { text: 'Then you will learn what your neighbours\' Regent learned: a bargain refused is a door left open. …He did not refuse. Would you like to know what he gave us?', choices: [{ text: 'Tell me.', to: 'pact' }] },
+      pact: { text: 'Corvin Ashmark traded Queen Seraphine\'s health for a throne, and he sealed it with his own hand. The Crown you fear is already ours. Only you, little Sovereign, are still deciding.', choices: [{ text: '(Remember every word.)', do: 'flag:regent_pact|codex:regent_pact', to: null }] },
     }),
     vask: D('root', {
       root: { text: '(Vask staggers, blade low.) Enough! Enough. You\'ve won. What now, Reborn?', choices: [
@@ -287,6 +360,7 @@
     well: { name: 'Well', gold: 60, mats: {}, model: 'Well', prosperity: 1 },
     tower: { name: 'Watchtower', gold: 150, mats: { m_ore: 3 }, model: 'Watchtower', prosperity: 1, defense: 3 },
     stable: { name: 'Beast Pens', gold: 140, mats: { m_pelt: 2 }, model: 'Stable', prosperity: 2, monsters: 4 },
+    spire: { name: 'Starless Spire (dark alliance)', gold: 60, mats: {}, model: 'LargeTower', prosperity: 8, defense: 4, dark: true, needs: 'world:dark_alliance' },
   };
 
   // ---------------- companions / monsters ----------------
@@ -298,6 +372,7 @@
     horse: { name: 'Horse', model: 'Horse', hp: 90, atk: 4, speed: 14, tame: 'buy', mount: true, evolve: 'Skyrunner' },
     spider: { name: 'Cave Spider', model: 'Spider', hp: 45, atk: 8, speed: 6, tame: 'soulname', evolve: 'Silk Queen', hostile: true },
     rat: { name: 'Giant Rat', model: 'Rat', hp: 25, atk: 4, speed: 6, tame: 'feed', evolve: 'Rat King' },
+    imp: { name: 'Starless Imp', model: 'Demon', hp: 55, atk: 9, speed: 6.5, tame: 'pact', evolve: 'Pit Fiend', dark: true },
   };
 
   // ---------------- world events (the director picks by condition + weight + cooldown) ----------------
@@ -314,6 +389,10 @@
     { id: 'accord_raid', name: 'Accord Raiders', size: 'small', weight: 4, cooldown: 14, where: 'wild', text: 'Ember Accord raiders hunt the Knight-Warden!', cond: 'world:accord=hostile' },
     { id: 'royal_patrol', name: 'Royal Patrol', size: 'small', weight: 4, cooldown: 14, where: 'wild', text: 'A royal patrol spots you — the Regent wants the Sigil back!', cond: 'world:crown=hostile' },
     { id: 'nemesis', name: 'A Nemesis Returns', size: 'small', weight: 3, cooldown: 20, where: 'wild', text: 'Someone you wronged has come for revenge.', cond: 'nemesis' },
+    // Demon Lord arc
+    { id: 'bloodmoon', name: 'Blood Moon', size: 'large', weight: 3, cooldown: 60, when: 'night', where: 'any', text: 'The moon bleeds red. The Starless Host marches on the towns you protect!', cond: 'flag:regent_pact' },
+    { id: 'herald_hunt', name: 'Herald Hunt', size: 'large', weight: 1, fameWeight: true, cooldown: 30, where: 'wild', text: 'The ground shakes. Gorrun Ironmaw\'s hunters have your scent!', cond: 'done:q_whisper & fame>=15' },
+    { id: 'corrupted_pack', name: 'Corrupted Pack', size: 'small', weight: 3, cooldown: 12, where: 'wild', text: 'Beasts with dead-star eyes stalk you — corrupted by the Starless Host.', cond: 'flag:regent_pact' },
   ];
 
   const TITLES = [
@@ -324,8 +403,93 @@
     { id: 'knight', name: 'Knight-Warden', cond: 'world:title_knight' },
     { id: 'rebel', name: 'Ember of the Uprising', cond: 'world:title_rebel' },
     { id: 'sovereign', name: 'Sovereign of Highmarch', cond: 'world:title_sovereign' },
+    { id: 'starally', name: 'Starless Ally', cond: 'world:dark_alliance' },
+    { id: 'heraldbane', name: 'Herald-Slayer', cond: 'done:q_whisper' },
     { id: 'wanderer', name: 'Wandering Blade', cond: 'fame>=10' },
   ];
 
-  return { WORLD, POIS, FACTIONS, NPCS, QUESTS, ACT1_ENDINGS, DIALOGUE, GUILDS, GUILD_RANKS, GUILD_JOBS, RECRUIT_NAMES, CAREERS, PROPERTIES, CROPS, SETTLEMENT_BUILDINGS, SPECIES, EVENTS, TITLES };
+  // ---------------- the Demon Lord arc (owner-approved lore; all names original) ----------------
+  const DEMON_LORD = { id: 'vaelgrim', name: 'Vaelgrim, the Starless King',
+    text: 'A thousand years ago he was the FIRST Reborn. He saved Aethelgard when the sky first broke. The Crown, afraid of what he could become, betrayed him and sealed him beyond the stars with the Aethel Sigil. A thousand years of hatred made him the Demon Lord.' };
+  // One Herald per Awakening path. act/chapter: where each is fought (Nyx is playable; the rest are outlined).
+  const HERALDS = {
+    nyx: { name: 'Nyx the Beastcaller', path: 'command', icon: '🐺', status: 'playable', where: 'The Blighted Grove, Whisperwood — Act 2, Chapter 1 (The Starless Whisper)',
+      text: 'Herald of Command. She corrupts monsters into thralls with purple-black starlight. Beasts you have befriended can call her thralls back to themselves — a Reborn with companions may free them.' },
+    gorrun: { name: 'Gorrun Ironmaw', path: 'martial', icon: '🪓', status: 'hunting', where: 'Anywhere — his hunters ambush famous Reborn after Chapter 1; the giant himself is fought in Act 2, Chapter 2 (The Iron Hunt, outlined) on the Frostspire pass',
+      text: 'Herald of Martial might. A giant who hunts Reborn whose fame rings too loud. The more the bards sing of you, the closer he comes.' },
+    ysolde: { name: 'Ysolde of Ash', path: 'arcane', icon: '🔥', status: 'outlined', where: 'Leads the blood-moon raids; fought in the burning sky above the Astral Rift — Act 2, Chapter 3 (Ash and Moonfire, outlined)',
+      text: 'Herald of the Arcane. She rides rift fire and leads the blood-moon raids on the towns you protect.' },
+    sereth: { name: 'Sereth the Veiled', path: 'stealth', icon: '🗡️', status: 'outlined', where: 'The court of Valehaven — Act 2, Chapter 4 (The Veiled Court, outlined)',
+      text: 'Herald of Stealth. A spy in every court; the hand behind Queen Seraphine\'s poisoning.' },
+    obol: { name: 'Obol the Chain-Merchant', path: 'craft', icon: '⛓️', status: 'outlined', where: 'The black market beneath Lumina\'s lanes — Act 2, Chapter 5 (Chains of Gold, outlined)',
+      text: 'Herald of Economy. He buys souls with gold, runs the black markets and tempts shop owners — yours included.' },
+  };
+  // Codex / journal lore. Unlocked by effects (codex:id) and story beats.
+  const CODEX = {
+    registry: { cat: 'Lore', title: 'The Guild Registry', text: 'The Adventurers\' Guild\'s first registry of the Reborn. Its first line, a thousand years old, is scratched out so hard the pen tore the page. One letter survives: V.' },
+    watch_page: { cat: 'Lore', title: 'A Scorched Page (Old Watch)', text: '"…the star-born king held the breach alone for forty days. When it closed, the Queen\'s ancestors met him with chains instead of laurels. May the stars forgive what we did to the first of them." — a watch-sergeant\'s journal, burned at the edges.' },
+    rift_tablet: { cat: 'Lore', title: 'The Warden\'s Tablet', text: 'Carved in the Rift: "WE ARE THE SEAL\'S LAST KEEPERS. WHERE WE FALL THE SKY CRACKS. WHERE THE SKY CRACKS, HE BREATHES." Beneath it, a star with no light in its centre.' },
+    rift_mural: { cat: 'Lore', title: 'The Star-Chart Mural', text: 'A mural of the night sky with one black hole where a star should be. Chains of light run from it to a small figure holding a sigil — the same shape you saw on the Aethel Sigil.' },
+    first_reborn: { cat: 'Lore', title: 'The First Reborn', text: 'Before the Guild, before the Regent, one Reborn woke in Aethelgard and saved it. The songs call him the Starless King. The Crown tried to erase his name.' },
+    rifts: { cat: 'Lore', title: 'The Astral Rifts', text: 'The rifts are cracks in a seal. The seal defends itself by pulling souls from other worlds to stand against what it holds — that is why the Reborn wake in Aethelgard.' },
+    warden: { cat: 'Lore', title: 'The Hollow Warden', text: 'One of the seal\'s last guardians, hollowed out by a thousand years of watch. Its dying words named "the first of you".' },
+    sigil_vision: { cat: 'Lore', title: 'The Sigil\'s Vision', text: 'When you first held the Aethel Sigil you saw a crowned figure of starlight, kneeling — and a queen\'s ancestors binding him with that very Sigil, dragging him beyond the stars.' },
+    regent_pact: { cat: 'Story', title: 'The Regent\'s Pact', text: 'Regent Corvin Ashmark bargained with the Starless King: Queen Seraphine\'s health for the throne. The black star on the Queen\'s hand is his seal.' },
+    heralds: { cat: 'Story', title: 'The Five Heralds', text: 'Vaelgrim\'s five Heralds, one for every road a Reborn can walk: Gorrun Ironmaw (Martial), Ysolde of Ash (Arcane), Sereth the Veiled (Stealth), Obol the Chain-Merchant (Economy) and Nyx the Beastcaller (Command).' },
+    vaelgrim: { cat: 'Story', title: 'Vaelgrim, the Starless King', text: DEMON_LORD.text + ' The Astral Rifts are cracks in his seal; the Hollow Warden was one of its last guardians.' },
+    corruption: { cat: 'World', title: 'Corruption', text: 'Purple-black starlight that turns beasts into thralls. Weaken a corrupted beast, then cleanse it with Purifying Dew, Soul Naming or the terror of Dread Aura — and tame it — or hunt it for Umbral Ichor.' },
+    blood_moon: { cat: 'World', title: 'Blood Moons', text: 'On some nights the moon bleeds and the Starless Host raids the towns you own or protect. Defend them until dawn, or the town pays the price.' },
+    shrines: { cat: 'World', title: 'Demon Shrines', text: 'Three shrines to the Starless King offer power for a day — at a price in karma and in the trust of the people who know you.' },
+    dark_alliance: { cat: 'Story', title: 'The Dark Alliance', text: 'You accepted the Starless envoy\'s alliance. Highmarch grows fast, with imps in the pens and a Starless Spire on offer — and the world calls you dark.' },
+    h_nyx: { cat: 'Herald', title: 'Nyx the Beastcaller', text: HERALDS.nyx.text + ' Fought: ' + HERALDS.nyx.where + '.' },
+    h_gorrun: { cat: 'Herald', title: 'Gorrun Ironmaw', text: HERALDS.gorrun.text + ' Fought: ' + HERALDS.gorrun.where + '.' },
+    h_ysolde: { cat: 'Herald', title: 'Ysolde of Ash', text: HERALDS.ysolde.text + ' Fought: ' + HERALDS.ysolde.where + '.' },
+    h_sereth: { cat: 'Herald', title: 'Sereth the Veiled', text: HERALDS.sereth.text + ' Fought: ' + HERALDS.sereth.where + '.' },
+    h_obol: { cat: 'Herald', title: 'Obol the Chain-Merchant', text: HERALDS.obol.text + ' Fought: ' + HERALDS.obol.where + '.' },
+  };
+  // Lore notes placed in the world (Act 1 foreshadowing). where: 'town' | 'ruin' | 'dungeon'.
+  const LORE_NOTES = [
+    { id: 'registry', label: 'Read: the Guild Registry', where: 'town', x: -20, z: -16 },
+    { id: 'watch_page', label: 'Read: a scorched page', where: 'ruin', dx: -7, dz: -3 },
+    { id: 'rift_tablet', label: 'Read: a carved tablet', where: 'dungeon', i: 3, j: -5 },
+    { id: 'rift_mural', label: 'Study: the star-chart mural', where: 'dungeon', i: 2, j: -12 },
+  ];
+  // Cutscenes (sequences of lines shown one card at a time).
+  const CUTSCENES = {
+    warden_death: { kicker: 'The Hollow Warden', codex: ['warden', 'rifts'], lines: [
+      ['The seal… is failing…', 'The Warden sinks to one knee. Its voice is a thousand years of dust.'],
+      ['You are… another of them.', '"The seal pulls you here to stand against him. It pulled the first of you too."'],
+      ['The first…', '"He was the first of you… and the best… and they chained him for it. Do not let the Starless King… wake…"'] ] },
+    sigil_vision: { kicker: 'The Aethel Sigil', codex: ['sigil_vision'], lines: [
+      ['A vision', 'The Sigil burns cold in your hand. You see a figure of starlight with a crown of empty sky, kneeling in a field of the fallen — the kingdom saved behind him.'],
+      ['The betrayal', 'Robed nobles raise this same Sigil. Chains of light bind him. He does not fight them. He only asks, "Why?"'],
+      ['Beyond the stars', 'The sky opens and swallows him. Where a star should be, there is only a hole. The vision ends — but something on the other side of it has noticed you.'] ] },
+    act2_start: { kicker: 'Act 2 — The Starless Whisper', lines: [
+      ['A whisper in the dark', 'That night every Reborn in Aethelgard dreams the same voice: "You wear my Sigil\'s light. Come and see what your kingdom is."'] ] },
+    nyx_intro: { kicker: 'Herald of the Starless King', codex: ['h_nyx'], lines: [
+      ['Nyx the Beastcaller', 'A woman in a cloak of black feathers steps from the dead pines, and every corrupted beast in the grove bows. "You cleanse my children? Then come and take them from their mother."'] ] },
+    nyx_death: { kicker: 'Herald defeated', lines: [
+      ['Nyx falls', '"He will not stay sealed… The first Reborn remembers every one of you… the Iron Maw already hunts the loud ones…" The thorns around the grove crumble into ash.'] ] },
+    vaelgrim_reveal: { kicker: 'Vaelgrim, the Starless King', codex: ['vaelgrim', 'h_gorrun', 'h_ysolde', 'h_sereth', 'h_obol'], lines: [
+      ['The first Reborn', 'Mira lays Nyx\'s thorn beside the old registry. "A thousand years ago a Reborn named Vaelgrim woke where you woke. He closed the first great rift and saved Aethelgard."'],
+      ['The betrayal', '"The Crown feared him. They sealed him beyond the stars with the Aethel Sigil — the relic you carried out of the Rift. Hatred did the rest. He became the Demon Lord."'],
+      ['Why you are here', '"The rifts are cracks in his seal. The seal defends itself by pulling souls from other worlds. You — all of us Reborn — are its answer to him."'],
+      ['Four Heralds remain', '"Gorrun Ironmaw hunts the famous. Ysolde of Ash leads the blood moons. Sereth the Veiled hides in the court. Obol the Chain-Merchant buys souls with gold. And one day you will stand before the Throne of Stars."'] ] },
+  };
+  // Demon shrines: a day of power for karma and the trust of people who know you.
+  const SHRINES = {
+    shrine_hollow: { name: 'Shrine of the Hollow Star', buff: 'fury', buffName: 'Hollow Fury', text: '+25% damage for a day.', karma: -8, aff: { mira: -4, iris: -4, dain: -3 }, x: -120, z: -160 },
+    shrine_ash: { name: 'Ashen Shrine', buff: 'ashskin', buffName: 'Ashskin', text: 'Take 30% less damage for a day.', karma: -8, aff: { elsa: -4, wren: -4, rhea: -3 }, x: -60, z: 180 },
+    shrine_chain: { name: 'Shrine of Chains', buff: 'hunger', buffName: 'Chain Hunger', text: 'Your blows heal you for 8% of the damage for a day.', karma: -10, aff: { borin: -4, tobin: -4, mira: -3 }, x: 205, z: -150 },
+  };
+  // Act 3 — The Throne of Stars: the four endings (outlined; see DESIGN.md).
+  const ACT3_ENDINGS = {
+    reseal: { title: 'The New Warden', text: 'You reseal Vaelgrim with the Aethel Sigil and take the Hollow Warden\'s place as the seal\'s guardian. The rifts quiet; Reborn still wake, now to serve under you.' },
+    slay: { title: 'Starfall', text: 'The hardest fight in Aethelgard: you slay Vaelgrim for good. The rifts close forever and no more Reborn come — you are among the last.' },
+    redeem: { title: 'The First Returns', text: 'You hear his story and prove the kingdom can change. Vaelgrim walks out of the stars as your ally, the Crown\'s ancient crime confessed.' },
+    usurp: { title: 'The Starless Throne', text: 'You take his throne and become the new Demon Lord. Your karma decides what kind: a Dread Guardian who keeps the rifts shut by fear, or a tyrant of the night sky.' },
+  };
+
+  return { WORLD, POIS, FACTIONS, NPCS, QUESTS, ACT1_ENDINGS, DIALOGUE, GUILDS, GUILD_RANKS, GUILD_JOBS, RECRUIT_NAMES, CAREERS, PROPERTIES, CROPS, SETTLEMENT_BUILDINGS, SPECIES, EVENTS, TITLES,
+    DEMON_LORD, HERALDS, CODEX, LORE_NOTES, CUTSCENES, SHRINES, ACT3_ENDINGS, GROVE: { x: 48, z: -128, r: 22 } };
 });

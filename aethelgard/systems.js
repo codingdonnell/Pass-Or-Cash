@@ -22,9 +22,11 @@
       rep: { karma: 0, fame: 0, bounty: {} }, rel: {}, path: { crown: 0, accord: 0, sovereign: 0 },
       guilds: { member: [], ranks: {}, own: null }, companions: [], props: [], business: null, farm: null, careers: ['adventurer'],
       household: { members: [] }, settlement: { buildings: [], residents: [] }, events: { last: {}, log: [] }, clock: { hours: 0 },
-      stats: { kills: {} },
+      stats: { kills: {} }, demon: newDemon(),
     };
   }
+  const newDemon = () => ({ codex: [], buffs: {}, shrines: {}, bm: null, heralds: {}, ch1: null, cleansed: 0, hunted: 0, raids: { won: 0, lost: 0 } });
+  function D(S) { const d = (S.demon = S.demon || newDemon()); for (const [k, v] of Object.entries(newDemon())) if (d[k] == null) d[k] = v; return d; }
   const has = (S, id, n = 1) => (S.inv.find((x) => x.id === id)?.n || 0) >= n;
   const count = (S, id) => S.inv.find((x) => x.id === id)?.n || 0;
   function give(S, id, n = 1) {
@@ -55,7 +57,7 @@
   }
   // Who attacks the player: faction attitude + bounties. 'hostile' factions' guards/patrols attack on sight.
   function factionHostile(S, faction) {
-    if (faction === 'bandits' || faction === 'rift') return true;
+    if (faction === 'bandits' || faction === 'rift' || faction === 'starless') return true;
     if (S.world[faction] === 'hostile') return true;
     if (faction === 'crown' && (S.rep.bounty.crown || 0) >= 100) return true;
     return false;
@@ -117,6 +119,9 @@
     if (rw.merit) { out.merit = R.meritGain(rw.merit, S.skills); S.merit += out.merit; }
     if (rw.fame || rw.karma) addRep(S, { fame: rw.fame || 0, karma: rw.karma || 0 });
     if (rw.item) give(S, rw.item);
+    // Act 2, Chapter 1: every path's intro quest converges on The Starless Whisper
+    if (C.QUESTS[id].chapter === 1 && C.QUESTS[id].path && !S.quests.q_whisper) { startQuest(S, 'q_whisper'); S.flags.whisper_started = true; unlockCodex(S, 'regent_pact'); unlockCodex(S, 'heralds'); out.next = 'q_whisper'; }
+    if (id === 'q_whisper') { D(S).heralds.nyx = D(S).heralds.nyx || 'slain'; unlockCodex(S, 'vaelgrim'); for (const h of ['gorrun', 'ysolde', 'sereth', 'obol']) unlockCodex(S, 'h_' + h); }
     return out;
   }
   function advance(S, id) { // move to the next step; completes at the end
@@ -167,6 +172,7 @@
     if (t === 'ending') return !!S.world.act1;
     if (t === 'outlaw') return isOutlaw(S);
     if (t === 'nemesis') return nemeses(S).length > 0;
+    if ((m = t.match(/^codex:(\w+)$/))) return D(S).codex.includes(m[1]);
     return false;
   }
   function evalCond(S, cond) {
@@ -201,6 +207,9 @@
       else if ((m = e.match(/^ending:(\w+)$/))) { const r = chooseEnding(S, m[1]); if (r) out.actions.push({ type: 'ending', id: m[1] }); }
       else if ((m = e.match(/^open:(.+)$/))) out.actions.push({ type: 'open', what: m[1] });
       else if ((m = e.match(/^duel:(\w+)$/))) out.actions.push({ type: 'duel', npc: m[1] });
+      else if ((m = e.match(/^codex:(\w+)$/))) { if (unlockCodex(S, m[1])) out.msgs.push('Codex: ' + C.CODEX[m[1]].title); }
+      else if ((m = e.match(/^world:(\w+)=(\w+)$/))) S.world[m[1]] = m[2];
+      else if (e === 'alliance') { darkAlliance(S); out.msgs.push('Dark alliance sealed: a Starless Imp now guards your pens'); out.actions.push({ type: 'alliance' }); }
       else if (e === 'rest') out.actions.push({ type: 'rest' });
       else if (e === 'paybounty') { const b = bountyTotal(S); if (S.gold >= b) { S.gold -= b; S.rep.bounty = {}; out.msgs.push('Bounty paid.'); } }
     }
@@ -300,11 +309,12 @@
   function directEvents(S, { where = 'wild', night = false, seed = 1, chance = 0.35 } = {}) {
     const r = rng(seed); if (r() > chance) return null;
     const now = S.clock.hours;
+    const w = (e) => (e.fameWeight ? e.weight * (1 + Math.min(S.rep.fame, 200) / 25) : e.weight);
     const pool = C.EVENTS.filter((e) => (e.where === 'any' || e.where === where || (e.where === 'road' && where === 'wild'))
       && (!e.when || (e.when === 'night') === night) && (now - (S.events.last[e.id] ?? -1e9)) >= e.cooldown && evalCond(S, e.cond));
     if (!pool.length) return null;
-    let t = r() * pool.reduce((a, e) => a + e.weight, 0);
-    for (const e of pool) { t -= e.weight; if (t <= 0) { S.events.last[e.id] = now; S.events.log = [{ id: e.id, at: now }, ...(S.events.log || [])].slice(0, 20); return e; } }
+    let t = r() * pool.reduce((a, e) => a + w(e), 0);
+    for (const e of pool) { t -= w(e); if (t <= 0) { S.events.last[e.id] = now; S.events.log = [{ id: e.id, at: now }, ...(S.events.log || [])].slice(0, 20); return e; } }
     return null;
   }
 
@@ -350,6 +360,7 @@
   }
   function buildInSettlement(S, key, slot) {
     const b = C.SETTLEMENT_BUILDINGS[key]; if (!b || !S.world.highmarch_claimed) return { ok: false, why: 'Claim Highmarch first.' };
+    if (b.needs && !evalCond(S, b.needs)) return { ok: false, why: 'Needs the dark alliance.' };
     if (S.gold < b.gold) return { ok: false, why: 'Not enough gold.' };
     for (const [m, n] of Object.entries(b.mats)) if (!has(S, m, n)) return { ok: false, why: 'Needs ' + n + ' ' + R.ITEMS[m].name };
     if (S.settlement.buildings.some((x) => x.slot === slot)) return { ok: false, why: 'That plot is taken.' };
@@ -358,6 +369,64 @@
   }
   const prosperity = (S) => S.settlement.buildings.reduce((a, b) => a + (C.SETTLEMENT_BUILDINGS[b.key]?.prosperity || 0), 0) + (S.settlement.residents || []).length + S.companions.filter((c) => c.home === 'settlement').length;
 
+  // ---------- the Demon Lord arc ----------
+  function unlockCodex(S, id) { const d = D(S); if (!C.CODEX[id] || d.codex.includes(id)) return false; d.codex.push(id); return true; }
+  const introQuest = (path) => 'q_a2_' + path;
+  // After an Act 1 ending: Act 2, Chapter 1 starts with the intro quest of that path.
+  function startAct2(S) {
+    const d = D(S); const path = S.world.act1; if (!path || d.ch1) return null;
+    d.ch1 = path; S.flags.starless_seen = true; startQuest(S, introQuest(path)); unlockCodex(S, 'shrines'); return introQuest(path);
+  }
+  // Demon shrines: a day of power (buff) for karma and the trust of people who know you; once per 2 days each.
+  function shrineReady(S, id) { const last = D(S).shrines[id]; return last == null || S.clock.hours - last >= 48; }
+  function useShrine(S, id) {
+    const sh = C.SHRINES[id]; if (!sh) return { ok: false, why: 'Unknown shrine.' };
+    if (!shrineReady(S, id)) return { ok: false, why: 'The shrine is silent. Come back in a day or two.' };
+    const d = D(S); d.shrines[id] = S.clock.hours; d.buffs[sh.buff] = S.clock.hours + 24;
+    addRep(S, { karma: sh.karma }); for (const [npc, n] of Object.entries(sh.aff || {})) changeAff(S, npc, n); unlockCodex(S, 'shrines');
+    return { ok: true, buff: sh.buff, until: d.buffs[sh.buff] };
+  }
+  const buffActive = (S, b) => (D(S).buffs[b] || -1) > S.clock.hours;
+  // Corruption: cleanse (Dew, Soul Naming, Dread Aura) → tame, or hunt. Both count for "cleanse, tame or slay".
+  const cleanseThreshold = (S) => (has(S, 'charm_heart') ? 0.65 : 0.45);
+  const dewThreshold = (S) => (has(S, 'charm_heart') ? 0.65 : 0.5);
+  function cleanse(S) { D(S).cleansed++; addRep(S, { karma: 2 }); return progress(S, { kill: 'corrupt' }); }
+  function huntCorrupt(S) { D(S).hunted++; return progress(S, { kill: 'corrupt' }); }
+  function tameCleansed(S, species) { if (!C.SPECIES[species]) return null; const c = addCompanion(S, species); if (!C.SPECIES[species].mount) setActive(S, c.id); return c; }
+  // Nyx's thralls: a Reborn with befriended beasts may free them instead of cutting them down.
+  const canFreeThralls = (S) => S.companions.some((c) => !C.SPECIES[c.species].mount);
+  function nyxThralls(S, choice) {
+    const d = D(S); if (d.heralds.nyx_thralls) return false;
+    if (choice === 'free') { if (!canFreeThralls(S)) return false; d.heralds.nyx_thralls = 'freed'; addRep(S, { karma: 6, fame: 2 }); }
+    else { d.heralds.nyx_thralls = 'slain'; addRep(S, { fame: 4 }); }
+    return true;
+  }
+  function heraldDefeated(S, id) {
+    const d = D(S); d.heralds[id] = 'slain'; unlockCodex(S, 'h_' + id);
+    if (id === 'nyx') give(S, 't_nyx');
+    return progress(S, { boss: id });
+  }
+  // Herald hunts scale with fame (after Chapter 1): chance per wild hour.
+  const heraldHuntChance = (S) => (S.quests.q_whisper?.done ? clamp((S.rep.fame - 15) / 300, 0, 0.15) : 0);
+  // Blood moon: raids on the town you own or protect. Three waves; defend until dawn.
+  const bloodMoonTarget = (S) => (S.world.dark_alliance === 'yes' ? 'spared' : S.world.act1 === 'sovereign' && S.world.highmarch_claimed ? 'highmarch' : 'lumina');
+  function startBloodMoon(S) { const d = D(S); if (d.bm?.active) return null; d.bm = { active: true, day: S.world.day, waves: 0, cleared: 0, target: bloodMoonTarget(S) }; unlockCodex(S, 'blood_moon'); return d.bm; }
+  function waveCleared(S) { const bm = D(S).bm; if (!bm?.active) return null; bm.cleared++; return bm.cleared; }
+  function endBloodMoon(S) {
+    const d = D(S); const bm = d.bm; if (!bm?.active) return null; bm.active = false;
+    const defended = bm.cleared >= 3; const out = { defended, target: bm.target, gold: 0 };
+    if (bm.target === 'spared') return out;
+    if (defended) { out.gold = 80; S.gold += 80; addRep(S, { fame: 5, karma: 3 }); d.raids.won++; }
+    else { d.raids.lost++; if (bm.target === 'lumina') for (const n of ['tobin', 'elsa', 'wren']) changeAff(S, n, -2); else if (S.business) S.business.till = Math.floor((S.business.till || 0) / 2); out.lost = true; }
+    return out;
+  }
+  // Dark alliance (Sovereign path): a Starless Imp in the pens, the Starless Spire unlocked, karma cost paid by the dialogue.
+  function darkAlliance(S) {
+    S.flags.dark_alliance = true; S.world.dark_alliance = 'yes';
+    if (!S.companions.some((c) => c.species === 'imp')) addCompanion(S, 'imp', 'Cinder', { home: 'settlement' });
+    return true;
+  }
+
   return { newState, has, count, give, take, rng,
     bountyTotal, isOutlaw, addRep, crime, title, priceMult, factionHostile,
     relOf, affinity, changeAff, giftNpc, romance, canMarry, marry, adopt, planFamily, tickFamily, nemeses,
@@ -365,5 +434,7 @@
     evalCond, applyEffects, dialogueNode, choose, talk, chooseEnding,
     foundGuild, recruitPool, recruit, recruitNamed, setRank, sendJob, resolveJobs,
     addCompanion, companionStats, soulManaCost, companionWin, feed, setHome, setActive,
+    unlockCodex, startAct2, shrineReady, useShrine, buffActive, cleanseThreshold, dewThreshold, cleanse, huntCorrupt, tameCleansed, canFreeThralls, nyxThralls, heraldDefeated,
+    heraldHuntChance, bloodMoonTarget, startBloodMoon, waveCleared, endBloodMoon, darkAlliance, demon: D,
     directEvents, stockShop, setPrice, simulateShop, collectTill, plant, farmReady, harvest, forge, buyProperty, newDay, buildInSettlement, prosperity };
 });
