@@ -525,3 +525,4 @@ header .brand-mark + span { white-space: nowrap; }
   header .brand-mark + span { display: none; }
   header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 10px !important; }
 }
+.pi-wrap { display: inline; }

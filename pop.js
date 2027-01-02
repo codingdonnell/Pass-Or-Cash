@@ -166,7 +166,7 @@ window.POC = window.POC || {};
   const EMOJI_ICON = { '🏠': 'home', '🎬': 'reels', '🔔': 'bell', '🔍': 'search', '🔎': 'search', '⚙': 'settings', '🏆': 'trophy', '🔥': 'flame', '✨': 'sparkles',
     '📈': 'trend', '🔒': 'lock', '🔐': 'lock', '💬': 'message', '⏰': 'clock', '🕒': 'clock', '🖼': 'image', '📷': 'camera', '📸': 'camera', '📊': 'chart', '👥': 'users', '📅': 'calendar', '🗓': 'calendar',
     '🛍': 'bag', '🛒': 'bag', '🎮': 'gamepad', '🛡': 'shield', '#️⃣': 'hashtag', '🎥': 'video', '📹': 'video', '📭': 'inbox', '📬': 'inbox', '📥': 'inbox', '⭐': 'star', '🎁': 'gift', '👁': 'eye', '👋': 'wave', '🔗': 'link', '🏷': 'tag', '🎙': 'mic', '🌐': 'globe' };
-  const EMO_RE = new RegExp('^\\s*(' + Object.keys(EMOJI_ICON).map((e) => e.replace(/[#*]/g, '\\$&')).join('|') + ')\\uFE0F?(\\s+|$)', 'u');
+  const EMO_RE = new RegExp('^\\s*(' + Object.keys(EMOJI_ICON).join('|') + ')\\uFE0F?(\\s+|$)', 'u');
   POC.pop.emojiIcon = (e) => EMOJI_ICON[String(e || '').replace(/\uFE0F/g, '').trim()] || null;
   // Upgrades a leading UI emoji in headings, buttons, links and tabs to an SVG. Never touches user content (posts, comments,
   // chat, stories, shop listings) or the games.
@@ -191,7 +191,9 @@ window.POC = window.POC || {};
     const name = EMOJI_ICON[m[1]];
     const span = document.createElement('span'); span.className = 'pi'; span.setAttribute('aria-hidden', 'true'); span.innerHTML = icon(name, 18);
     tn.nodeValue = tn.nodeValue.slice(m[0].length);
-    tn.parentNode.insertBefore(span, tn);
+    // keep icon + label together in one inline box, so flex rows (justify-between headings) don't pull them apart
+    const wrap = document.createElement('span'); wrap.className = 'pi-wrap';
+    tn.parentNode.insertBefore(wrap, tn); wrap.appendChild(span); wrap.appendChild(tn);
     if (m[2] && tn.nodeValue) span.classList.add('pi-gap');
     el.__pi = 1;
     if (hid) hid.__pi = 1;
