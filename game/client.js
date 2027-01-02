@@ -152,20 +152,32 @@
   // ================= RENDERER =================
   let app, world, top, ui, groundSprite, objSprite, entLayer, fxLayer, lightRT, lightSprite, lightCont, ambientG, cloud, tex = {}, zoom = 3;
   const SHEETS = {};
+  // every character, monster and prop comes from one hi-res vector atlas (world-art.js); a 16x16 tile box with room to overflow
   const T = (id) => {
-    if (id === 'goblin') return SHEETS.goblin;
-    const sheet = id >= 1000 ? SHEETS.dungeon : SHEETS.town; const i = id % 1000;
-    const k = id + '';
-    return tex[k] || (tex[k] = new PIXI.Texture(sheet.baseTexture, new PIXI.Rectangle((i % 12) * 16, Math.floor(i / 12) * 16, 16, 16)));
+    const A = SHEETS.art; const key = A.has(id) ? id : 'x'; const k = 'a' + key;
+    if (tex[k]) return tex[k];
+    const [cx, cy] = A.cells[key], C = A.CELL;
+    return (tex[k] = new PIXI.Texture(SHEETS.atlas, new PIXI.Rectangle(cx * C, cy * C, C, C), new PIXI.Rectangle(0, 0, 16, 16), new PIXI.Rectangle(-A.OX, -A.OY, C, C)));
   };
+  // vector icon (icons.js) as a texture for the world layer
+  const iconTex = (key) => { const k = 'i' + key; if (tex[k]) return tex[k]; const cv = window.IsekaiIcons?.canvas(key, 96); return (tex[k] = cv ? new PIXI.Texture(new PIXI.BaseTexture(cv, { resolution: 4, scaleMode: PIXI.SCALE_MODES.LINEAR })) : PIXI.Texture.EMPTY); };
+  const iconSprite = (key, size) => { const s = new PIXI.Sprite(iconTex(key)); s.anchor.set(0.5, 1); s.width = s.height = size; return s; };
+  // world label: a leading emoji becomes a vector icon in front of the text
+  function mkLabel(s, size, fill) {
+    const c = new PIXI.Container(); const I = window.IsekaiIcons; const m = I && String(s).match(I.RE); I && (I.RE.lastIndex = 0);
+    const t = mkText(I ? I.strip(s) : s, size, fill); c.addChild(t);
+    if (m) { const ic = iconSprite(I.key(m[0]), size * 1.5); ic.x = -t.width / 2 - size * 0.55; ic.y = size * 0.08; c.addChild(ic); c.x = size * 0.4; }
+    c.t = t; return c;
+  }
+  const clean = (s) => (window.IsekaiIcons ? window.IsekaiIcons.strip(s) : s);
   function canvasTex(size, draw) { const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size); return PIXI.Texture.from(c, { scaleMode: PIXI.SCALE_MODES.LINEAR }); }
   const radial = (stops) => (g, s) => { const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); stops.forEach(([o, c]) => gr.addColorStop(o, c)); g.fillStyle = gr; g.fillRect(0, 0, s, s); };
   async function initPixi() {
-    PIXI.BaseTexture.defaultOptions.scaleMode = PIXI.SCALE_MODES.NEAREST;
+    PIXI.BaseTexture.defaultOptions.scaleMode = PIXI.SCALE_MODES.LINEAR;
     app = new PIXI.Application({ resizeTo: window, backgroundColor: 0x0a1020, antialias: false, resolution: Math.min(window.devicePixelRatio || 1, 2), autoDensity: true, powerPreference: 'high-performance' });
     $('stage').appendChild(app.view);
-    const [town, dungeon, goblin] = await Promise.all(['/game/assets/town.png', '/game/assets/dungeon.png', '/game/assets/goblin.png'].map((u) => PIXI.Assets.load(u)));
-    SHEETS.town = town; SHEETS.dungeon = dungeon; SHEETS.goblin = goblin;
+    const A = window.IsekaiArt.atlas(); SHEETS.art = A;
+    SHEETS.atlas = new PIXI.BaseTexture(A.canvas, { resolution: A.R, scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: PIXI.MIPMAP_MODES.ON });
     tex.glow = canvasTex(128, radial([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']]));
     tex.light = canvasTex(256, radial([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,.6)'], [1, 'rgba(255,255,255,0)']]));
     tex.shadow = canvasTex(64, radial([[0, 'rgba(0,0,0,.55)'], [0.6, 'rgba(0,0,0,.3)'], [1, 'rgba(0,0,0,0)']]));
@@ -191,26 +203,16 @@
     lightRT = PIXI.RenderTexture.create({ width: Math.ceil(w / 2), height: Math.ceil(h / 2), scaleMode: PIXI.SCALE_MODES.LINEAR });
     lightSprite.texture = lightRT; lightSprite.scale.set(2);
   }
-  // Bake the map (ground + static objects + soft shadows) into two textures.
+  // Paint the whole zone once (ground, soft paths, plaza, houses, trees, props) at a resolution that stays crisp at the current zoom.
+  let bakedLights = [];
   function bakeMap(map) {
     const W = map.w * 16, H = map.h * 16;
-    const g = new PIXI.Container(), o = new PIXI.Container();
-    for (let i = 0; i < map.w * map.h; i++) {
-      const x = (i % map.w) * 16, y = Math.floor(i / map.w) * 16;
-      const s = new PIXI.Sprite(T(map.ground[i])); s.position.set(x, y); g.addChild(s);
-      if (map.obj[i] >= 0) {
-        const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.position.set(x + 9, y + 15); sh.width = 18; sh.height = 7; sh.alpha = 0.7; g.addChild(sh);
-        const t = new PIXI.Sprite(T(map.obj[i])); t.position.set(x, y); o.addChild(t);
-      }
-    }
-    if (map.id === 'forest') { const tint = new PIXI.Graphics(); tint.beginFill(0x1a3a2a, 0.18).drawRect(0, 0, W, H).endFill(); g.addChild(tint); }
-    const rt1 = PIXI.RenderTexture.create({ width: W, height: H, scaleMode: PIXI.SCALE_MODES.NEAREST });
-    const rt2 = PIXI.RenderTexture.create({ width: W, height: H, scaleMode: PIXI.SCALE_MODES.NEAREST });
-    app.renderer.render(g, { renderTexture: rt1, clear: true }); app.renderer.render(o, { renderTexture: rt2, clear: true });
-    g.destroy({ children: true }); o.destroy({ children: true });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = Math.max(1.5, Math.min(zoom * dpr * 0.75, 3, 2900 / Math.max(W, H), Math.sqrt(7e6 / (W * H))));
+    const b = window.IsekaiArt.bake(map, scale); bakedLights = b.lights;
+    const bt = new PIXI.BaseTexture(b.canvas, { resolution: b.canvas.width / W, scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: PIXI.MIPMAP_MODES.ON });
     if (groundSprite.texture && groundSprite.texture !== PIXI.Texture.EMPTY) groundSprite.texture.destroy(true);
-    if (objSprite.texture && objSprite.texture !== PIXI.Texture.EMPTY) objSprite.texture.destroy(true);
-    groundSprite.texture = rt1; objSprite.texture = rt2;
+    groundSprite.texture = new PIXI.Texture(bt); objSprite.texture = PIXI.Texture.EMPTY;
     cloud.width = W + 400; cloud.height = H + 400; cloud.position.set(-200, -200);
     drawMinimapBase(map);
   }
@@ -279,7 +281,7 @@
     if (e.sub) {
       const t = e.k === 'p' && TITLE[e.title];
       const stars = e.wanted ? ' ' + '★'.repeat(e.wanted) : '';
-      e.sub.text = e.k === 'p' ? ((e.jailed ? '⛓ Jailed' : t && e.title !== 'wanderer' ? t.name : '') + stars).trim() : '';
+      e.sub.text = e.k === 'p' ? ((e.jailed ? 'Jailed' : t && e.title !== 'wanderer' ? t.name : '') + stars).trim() : '';
       e.sub.style.fill = e.wanted ? '#ff4d6d' : t ? t.color : '#b9d4ff';
     }
   }
@@ -320,6 +322,21 @@
     }, () => t.destroy({ children: true }));
     return t0;
   }
+  // loot pop: "+3 [icon]  +12 [coin]" with vector icons, rises and fades like damage numbers
+  function lootText(x, y, parts) {
+    const c = new PIXI.Container(); let cx = 0;
+    for (const [n, emo] of parts) {
+      const t = new PIXI.Text('+' + n, textStyle(14, ['#fffbe0', '#ffd36b'], { fontFamily: '"UIK Display", ui-sans-serif, system-ui, sans-serif', fontStyle: 'italic', fontWeight: '900', fillGradientStops: [0.25, 1], stroke: '#2a1400', strokeThickness: 4.5 }));
+      t.resolution = Math.min(window.devicePixelRatio || 1, 2); t.anchor.set(0, 1); t.x = cx; c.addChild(t); cx += t.width + 1;
+      const ic = iconSprite(window.IsekaiIcons?.key(emo) || 'star', 22); ic.anchor.set(0, 1); ic.x = cx; ic.y = 3; c.addChild(ic); cx += 28;
+    }
+    c.pivot.x = cx / 2; ui.addChild(c);
+    tween(1100, (k) => { const s = toScreen(x, y - Math.sin(Math.min(1, k * 1.6) * Math.PI / 2) * 1.1); c.position.set(s.x, s.y); c.alpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; c.scale.set(k < 0.12 ? 0.4 + k / 0.12 * 0.75 : 1.15 - Math.min(0.15, (k - 0.12) * 0.6)); }, () => c.destroy({ children: true }));
+  }
+  function iconPop(x, y, key, size = 30, ms = 1300) {
+    const ic = iconSprite(key, size); ui.addChild(ic);
+    tween(ms, (k) => { const s = toScreen(x, y - k * 1.2); ic.position.set(s.x, s.y); ic.alpha = 1 - k * k; const sc = (0.6 + Math.min(1, k * 3) * 0.6) * size / 96 * 4; ic.scale.set(sc); }, () => ic.destroy());
+  }
   function hitFlash(e, color = 0xffffff) { if (!e) return; e.flashT = 1; e.flash.tint = color; e.squash = 1; }
   function toScreen(x, y) { return { x: (x * 16 - cam.x) * zoom + app.screen.width / 2 + shakeX, y: (y * 16 - cam.y) * zoom + app.screen.height / 2 + shakeY }; }
   function toWorld(sx, sy) { return { x: ((sx - app.screen.width / 2) / zoom + cam.x) / 16, y: ((sy - app.screen.height / 2) / zoom + cam.y) / 16 }; }
@@ -335,20 +352,16 @@
       const sprite = n.sprite;
       const c = new PIXI.Container(); const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.width = 14; sh.height = 5;
       const b = new PIXI.Sprite(T(sprite)); b.anchor.set(0.5, 1); c.addChild(sh, b); c.position.set((n.x + 0.5) * 16, (n.y + 0.9) * 16); c.zIndex = (n.y + 0.9) * 16; entLayer.addChild(c);
-      const icon = { quests: '📜', shop: '🪙', craft: '🛠️', property: '🏠', market: '📋', bounty: '⚖️', bank: '🏦' }[n.role];
-      const lab = new PIXI.Container(); const t = mkText(n.name.replace(/ \(.*\)/, ''), 11, '#ffe9a8'); const ic = mkText(icon, 18, '#fff'); ic.y = -18; lab.addChild(t, ic); ui.addChild(lab);
-      deco.push({ kind: 'npc', n, c, lab, ic, body: b, x: n.x + 0.5, y: n.y + 0.9 });
+      const icon = { quests: 'scroll', shop: 'coin', craft: 'tools', property: 'home', market: 'clipboard', bounty: 'scales', bank: 'bank' }[n.role];
+      const lab = new PIXI.Container(); const t = mkText(n.name.replace(/ \(.*\)/, ''), 11, '#ffe9a8'); const ic = iconSprite(icon, 24); ic.y = -18; const icg = new PIXI.Sprite(tex.glow); icg.anchor.set(0.5); icg.width = icg.height = 34; icg.tint = 0xffd36b; icg.alpha = 0.32; icg.blendMode = PIXI.BLEND_MODES.ADD; icg.y = -29; lab.addChild(t, icg, ic); ui.addChild(lab);
+      deco.push({ kind: 'npc', n, c, lab, ic, icg, body: b, x: n.x + 0.5, y: n.y + 0.9 });
     }
     for (const n of map.nodes) {
       const tid = { tree: 1000 + 0, rock: 0, herb: 29, bush: 5, ore: 0 }[n.type];
       const c = new PIXI.Container(); c.position.set((n.x + 0.5) * 16, (n.y + 0.95) * 16); c.zIndex = c.y;
       const sh = new PIXI.Sprite(tex.shadow); sh.anchor.set(0.5); sh.width = 16; sh.height = 6; c.addChild(sh);
-      if (n.type === 'rock' || n.type === 'ore') {
-        const g = new PIXI.Graphics(); const col = n.type === 'ore' ? 0x6f7f9a : 0x8f949e;
-        g.beginFill(col).drawPolygon([-7, 0, -6, -6, -2, -10, 4, -9, 7, -4, 7, 0]).endFill(); g.beginFill(0xffffff, 0.25).drawPolygon([-5, -6, -2, -9, 2, -8, -1, -5]).endFill();
-        if (n.type === 'ore') { g.beginFill(0xffb86b).drawCircle(-2, -4, 1.4).drawCircle(3, -6, 1.2).drawCircle(2, -2, 1).endFill(); }
-        c.addChild(g);
-      } else { const s = new PIXI.Sprite(T(n.type === 'tree' ? 28 : tid)); s.anchor.set(0.5, 1); if (n.type === 'tree') s.scale.set(1.35); c.addChild(s); }
+      if (n.type === 'rock' || n.type === 'ore') { const s = new PIXI.Sprite(T(n.type)); s.anchor.set(0.5, 1); s.scale.set(0.85); c.addChild(s); }
+      else { const s = new PIXI.Sprite(T(n.type === 'tree' ? 28 : tid)); s.anchor.set(0.5, 1); if (n.type === 'tree') s.scale.set(1.6); c.addChild(s); }
       const glint = new PIXI.Sprite(tex.spark); glint.anchor.set(0.5); glint.scale.set(0.12); glint.blendMode = PIXI.BLEND_MODES.ADD; glint.y = -10; glint.tint = 0xfff2a8; c.addChild(glint);
       entLayer.addChild(c);
       deco.push({ kind: 'node', n, c, glint, x: n.x + 0.5, y: n.y + 0.5 });
@@ -356,7 +369,7 @@
     for (const p of map.portals) {
       const c = new PIXI.Container(); c.position.set((p.x + 0.5) * 16, (p.y + 1) * 16);
       const g = new PIXI.Sprite(tex.glow); g.anchor.set(0.5); g.width = 40; g.height = 56; g.tint = 0x59d6ff; g.blendMode = PIXI.BLEND_MODES.ADD; c.addChild(g); fxLayer.addChild(c);
-      const lab = new PIXI.Container(); lab.addChild(mkText(p.to === 'forest' ? '→ Whispering Forest' : '← Lumina Town', 11, '#9eeaff')); ui.addChild(lab);
+      const lab = new PIXI.Container(); lab.addChild(mkText(p.to === 'forest' ? 'Whispering Forest →' : '← Lumina Town', 11, '#9eeaff')); ui.addChild(lab);
       deco.push({ kind: 'portal', p, c, glow: g, lab, x: p.x + (p.x === 0 ? 1 : 0), y: p.y + 1 });
     }
     if (map.id === 'town') for (const pd of plotDefs) {
@@ -376,11 +389,11 @@
       const lab = new PIXI.Container(); const t = mkText('', 10, '#ffe9a8'); lab.addChild(t); ui.addChild(lab);
       deco.push({ kind: 'parcel', pc, c, g, b, lab, t, x: pc.sign[0] + 0.5, y: pc.sign[1] + 0.1 });
     }
-    if (map.jail) { const lab = new PIXI.Container(); lab.addChild(mkText('⛓ Jail', 11, '#ff9c9c')); ui.addChild(lab); deco.push({ kind: 'label', lab, x: (map.jail.x0 + map.jail.x1 + 1) / 2, y: map.jail.y0 - 0.1 }); }
-    if (map.banditCamp) { const lab = new PIXI.Container(); lab.addChild(mkText('☠ Bandit Camp', 11, '#ff9c9c')); ui.addChild(lab); deco.push({ kind: 'label', lab, x: map.banditCamp.x, y: map.banditCamp.y - 4 }); }
+    if (map.jail) { const lab = new PIXI.Container(); lab.addChild(mkLabel('⛓ Jail', 11, '#ff9c9c')); ui.addChild(lab); deco.push({ kind: 'label', lab, x: (map.jail.x0 + map.jail.x1 + 1) / 2, y: map.jail.y0 - 0.1 }); }
+    if (map.banditCamp) { const lab = new PIXI.Container(); lab.addChild(mkLabel('☠ Bandit Camp', 11, '#ff9c9c')); ui.addChild(lab); deco.push({ kind: 'label', lab, x: map.banditCamp.x, y: map.banditCamp.y - 4 }); }
     for (const z of G.PVP_ZONES) if (z.zone === map.id) {
       const g = new PIXI.Graphics(); g.lineStyle(1, 0xff4d6d, 0.55); for (let y = z.y0 + 2; y < z.y1 - 2; y += 1) { g.moveTo(z.x0 * 16, y * 16); g.lineTo(z.x0 * 16, y * 16 + 9); } fxLayer.addChild(g);
-      const lab = new PIXI.Container(); lab.addChild(mkText('⚠ Lawless Wilds · PvP', 11, '#ff7a7a')); ui.addChild(lab); deco.push({ kind: 'label', c: g, lab, x: z.x0 + 1.5, y: 22.2 });
+      const lab = new PIXI.Container(); lab.addChild(mkLabel('⚠ Lawless Wilds · PvP', 11, '#ff7a7a')); ui.addChild(lab); deco.push({ kind: 'label', c: g, lab, x: z.x0 + 1.5, y: 22.2 });
     }
     if (map.structures) for (const sd of map.structures) { const lab = new PIXI.Container(); const g = new PIXI.Graphics(); const t = mkText(sd.name, 10, '#ffd9a8'); t.y = -6; lab.addChild(g, t); ui.addChild(lab); deco.push({ kind: 'struct', sd, lab, g, t, x: sd.x + 0.5, y: sd.y - 0.2 }); }
     syncPlotLabels(); syncObjs(); syncStalls(); syncLand();
@@ -406,22 +419,22 @@
       d.b.removeChildren().forEach((x) => x.destroy());
       const bld = l && l.building;
       if (bld === 'cabin' || bld === 'workshop') {
-        const red = bld === 'cabin'; const rows = red ? [[52, 53, 54], [64, 65, 66], [72, 85, 74]] : [[48, 49, 50], [60, 61, 62], [76, 89, 78]];
-        rows.forEach((r, j) => r.forEach((ti, i) => { const sp = new PIXI.Sprite(T(ti)); sp.position.set(16 + i * 16, j * 16 + 2); d.b.addChild(sp); }));
-        if (!red) { const a = new PIXI.Sprite(T(128)); a.position.set(68, 34); d.b.addChild(a); const cart = new PIXI.Sprite(T(57)); cart.position.set(66, 14); d.b.addChild(cart); }
+        const k = 'b' + bld; if (!tex[k]) { const b = window.IsekaiArt.building(bld, 3); tex[k] = new PIXI.Texture(new PIXI.BaseTexture(b.canvas, { resolution: window.IsekaiArt.R, scaleMode: PIXI.SCALE_MODES.LINEAR })); tex[k].pad = b.pad; }
+        const sp = new PIXI.Sprite(tex[k]); sp.position.set(16 - tex[k].pad, 2 - tex[k].pad); d.b.addChild(sp);
+        if (bld === 'workshop') { const cart = new PIXI.Sprite(T(57)); cart.position.set(66, 14); d.b.addChild(cart); }
       } else if (bld === 'farm') {
         const g = new PIXI.Graphics(); g.beginFill(0x6b4a2a, 0.9).drawRoundedRect(6, 6, w - 12, h - 12, 4).endFill();
         for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) g.beginFill(r % 2 ? 0x9be36b : 0x6dbf4a).drawCircle(12 + i * 9, 13 + r * 12, 3.2).endFill();
         d.b.addChild(g); const hive = new PIXI.Sprite(T(94)); hive.position.set(w - 20, -4); d.b.addChild(hive);
       }
-      d.t.text = !l ? '' : !l.ownerId ? `${d.pc.name} · ${l.price}g` : mine ? `🌲 Your land${bld ? ' · ' + bld : ''}${l.taxStatus && l.taxStatus !== 'ok' ? ' · TAX DUE' : ''}` : `${l.ownerName}'s land`;
+      d.t.text = !l ? '' : !l.ownerId ? `${d.pc.name} · ${l.price}g` : mine ? `Your land${bld ? ' · ' + bld : ''}${l.taxStatus && l.taxStatus !== 'ok' ? ' · TAX DUE' : ''}` : `${l.ownerName}'s land`;
       d.t.style.fill = !l || !l.ownerId ? '#ffd36b' : mine ? '#9eeaff' : '#ffb46b';
     }
   }
   function syncPlotLabels() {
     for (const d of deco) if (d.kind === 'plot') {
       const p = plots.find((x) => x.id === d.pd.id);
-      d.t.text = !p ? '' : p.mine ? (p.rented ? `🏠 Yours · rented to ${p.renterName}` : '🏠 Your home') : p.renting ? '🏠 Your rented home' : !p.owned ? `For sale · ${p.price}g` : p.forRent ? `For rent · ${p.rentPrice}g/day` : `${p.ownerName}'s home`;
+      d.t.text = !p ? '' : p.mine ? (p.rented ? `Yours · rented to ${p.renterName}` : 'Your home') : p.renting ? 'Your rented home' : !p.owned ? `For sale · ${p.price}g` : p.forRent ? `For rent · ${p.rentPrice}g/day` : `${p.ownerName}'s home`;
       d.t.style.fill = p && (p.mine || p.renting) ? '#9eeaff' : !p?.owned || p?.forRent ? '#ffd36b' : '#d0d8ee';
     }
   }
@@ -438,7 +451,7 @@
       if (o.type === 'lost') { const s = new PIXI.Sprite(T(1100)); s.anchor.set(0.5, 1); c.addChild(s); label = '❗ Lost traveler'; }
       if (o.type === 'chest') { const g = new PIXI.Sprite(tex.glow); g.anchor.set(0.5); g.width = g.height = 30; g.tint = 0xffd36b; g.blendMode = PIXI.BLEND_MODES.ADD; g.y = -6; const s = new PIXI.Sprite(T(1089)); s.anchor.set(0.5, 1); c.addChild(g, s); label = '🎁 Chest'; }
       entLayer.addChild(c);
-      const lab = new PIXI.Container(); lab.addChild(mkText(label, 11, '#ffe9a8')); ui.addChild(lab);
+      const lab = new PIXI.Container(); lab.addChild(mkLabel(label, 11, '#ffe9a8')); ui.addChild(lab);
       objViews.set(o.id, { o, c, lab });
       if (o.type === 'meteor') { emit(o.x, o.y - 6, 30, { color: [0xbfe9ff, 0x8f7bff], speed: 20, vy: 260, size: 8, life: 0.4 }); }
     }
@@ -498,6 +511,7 @@
     const night = 1 - dl.color[0];
     if (pred) L(pred.x, pred.y - 0.4, me?.bag?.lantern ? 9 : 5.5, me?.bag?.lantern ? 0xffd9a0 : 0xc8d8ff, 0.35 + night * 0.9);
     for (const e of ents.values()) if (e.k === 'p' && e.id !== myId) L(e.rx, e.ry - 0.4, 4, 0xc8d8ff, 0.2 + night * 0.6);
+    for (const l of bakedLights) L(l.x, l.y, l.r, l.color, night * 0.95);
     for (const d of deco) { if (d.kind === 'portal') L(d.x, d.y, 6, 0x59d6ff, 0.6 + night * 0.4); if (d.kind === 'npc') L(d.x, d.y - 0.5, 4.5, 0xffc27a, 0.3 + night * 0.7); }
     for (const v of objViews.values()) L(v.o.x, v.o.y, v.o.type === 'meteor' ? 6 : 4, v.o.type === 'meteor' ? 0x9f8bff : 0xffd36b, 0.5 + night * 0.5);
     for (const f of fireflies) L(f.x, f.y, 1.6, 0xd8ff7a, f.a * night);
@@ -581,7 +595,7 @@
     for (const d of deco) {
       const s = toScreen(d.x, d.y - (d.kind === 'npc' ? 1.05 : d.kind === 'portal' ? 0.6 : 0));
       if (d.lab) d.lab.position.set(s.x, s.y);
-      if (d.kind === 'npc') { d.ic.y = -18 + Math.sin(t / 300 + d.x) * 3; d.body.scale.y = 1 + Math.sin(t / 500 + d.x) * 0.03; }
+      if (d.kind === 'npc') { d.ic.y = -18 + Math.sin(t / 300 + d.x) * 3; d.icg.y = d.ic.y - 11; d.icg.alpha = 0.26 + Math.sin(t / 420 + d.x) * 0.08; d.body.scale.y = 1 + Math.sin(t / 500 + d.x) * 0.03; }
       if (d.kind === 'struct') { const sv = structs[d.sd.id]; const dmg = sv && sv.hp < sv.maxhp; d.lab.visible = !!dmg; if (dmg) { d.g.clear(); d.g.beginFill(0x000000, 0.6).drawRoundedRect(-31, 0, 62, 7, 3).endFill(); d.g.beginFill(sv.hp > 0 ? 0xffb84d : 0x555555).drawRoundedRect(-30, 1, 60 * clamp(sv.hp / sv.maxhp, 0, 1), 5, 2).endFill(); if (sv.hp <= 0 && Math.random() < dt * 25) emit(d.sd.x + Math.random() * 2 - 0.5, d.sd.y + 1.5, 1, { color: [0xff7a2f, 0x555555, 0xffd36b], speed: 8, vy: -30, size: 9, life: 1.2 }); } }
       if (d.kind === 'portal') { d.glow.alpha = 0.6 + 0.3 * Math.sin(t / 250); if (Math.random() < dt * 20) emit(d.x + (Math.random() - 0.5) * 0.8, d.y + 0.4, 1, { color: [0x59d6ff, 0x8c7bff], speed: 4, vy: -26, size: 7, life: 1.2, grow: -0.4 }); }
       if (d.kind === 'node') { const cd = (nodeCd[d.n.id] || 0) > Date.now() + clockSkew; d.c.alpha = cd ? 0.35 : 1; d.glint.alpha = cd ? 0 : Math.max(0, Math.sin(t / 400 + d.x * 3)) * 0.9; d.glint.rotation = t / 600; }
@@ -848,7 +862,7 @@
     }, () => g.destroy());
   }
   function fx(m) {
-    if (m.fx === 'witness') { for (const id of m.ids || []) { const w = ents.get(id); if (w) { dmgText(w.rx, w.ry - 0.9, '❗', '#ff4d6d', 20); hitFlash(w, 0xff4d6d); } } emit(m.x, m.y - 0.4, 14, { color: [0xff4d6d, 0xffd36b], speed: 60, size: 6, life: 0.5 }); return; }
+    if (m.fx === 'witness') { for (const id of m.ids || []) { const w = ents.get(id); if (w) { iconPop(w.rx, w.ry - 0.9, 'exclaim', 24, 900); hitFlash(w, 0xff4d6d); } } emit(m.x, m.y - 0.4, 14, { color: [0xff4d6d, 0xffd36b], speed: 60, size: 6, life: 0.5 }); return; }
     const e = ents.get(m.id); const ex = e ? e.rx : m.x, ey = e ? e.ry : m.y;
     if (m.fx === 'skill') {
       const color = m.skill === 'basic' ? 0xffe6b0 : m.unique ? m.color : SKC(m.copied && m.copied !== 'mimic' ? m.copied : m.skill);
@@ -887,18 +901,18 @@
       for (let i = 0; i < 4; i++) setTimeout(() => ring(ex, ey, 3 + i, color, 900, 6), i * 150);
       emit(ex, ey - 0.5, 120, { tex: tex.spark, color: [color, 0xffffff], speed: 120, vy: -40, size: 10, life: 1.5 }); flashLight(ex, ey, color, 14, 1400);
       if (m.id === myId) { addShake(m.rank === 'skill' ? 5 : 14); screenFlash(color); }
-    } else if (m.fx === 'craft') { const itc = G.ITEMS[m.item]; if (m.id === myId && itc) K.reward({ title: 'Crafted!', text: 'A memory of your old world takes shape.', items: [{ icon: itc.icon, label: itc.name, rarity: itc.key ? 'epic' : 'rare' }], button: 'Nice', ms: 2600 }); emit(ex, ey - 0.6, 30, { tex: tex.spark, color: [0xffd36b, 0xffffff], speed: 40, vy: -30, size: 8, life: 1 }); const it = G.ITEMS[m.item]; if (it && e) { const t = mkText(it.icon, 30, '#fff'); ui.addChild(t); tween(1300, (k) => { const s = toScreen(ex, ey - 1.6 - k * 1.2); t.position.set(s.x, s.y); t.alpha = 1 - k * k; t.scale.set(0.6 + Math.min(1, k * 3) * 0.6); }, () => t.destroy()); } }
+    } else if (m.fx === 'craft') { const itc = G.ITEMS[m.item]; if (m.id === myId && itc) K.reward({ title: 'Crafted!', text: 'A memory of your old world takes shape.', items: [{ icon: itc.icon, label: itc.name, rarity: itc.key ? 'epic' : 'rare' }], button: 'Nice', ms: 2600 }); emit(ex, ey - 0.6, 30, { tex: tex.spark, color: [0xffd36b, 0xffffff], speed: 40, vy: -30, size: 8, life: 1 }); const it = G.ITEMS[m.item]; if (it && e) iconPop(ex, ey - 1.6, window.IsekaiIcons?.key(it.icon) || 'star', 34); }
     else if (m.fx === 'telegraph') { const g = new PIXI.Graphics(); fxLayer.addChild(g); tween(m.ms, (k) => { g.clear().beginFill(0xff2a2a, 0.12 + 0.15 * k).drawEllipse(m.x * 16, m.y * 16, m.r * 16, m.r * 16 * 0.6).endFill().lineStyle(2, 0xff5a5a, 0.9).drawEllipse(m.x * 16, m.y * 16, m.r * 16 * k, m.r * 16 * 0.6 * k); }, () => g.destroy()); }
     else if (m.fx === 'stomp') { ring(m.x, m.y, m.r * 1.2, 0xff7a4a, 600, 8); emit(m.x, m.y, 60, { color: [0xc9a26b, 0x8a6a4a, 0xff7a4a], speed: 140, size: 9, life: 0.7, blend: PIXI.BLEND_MODES.NORMAL }); addShake(10); }
     else if (m.fx === 'chest' || m.fx === 'rescue') { emit(m.x, m.y - 0.4, 50, { tex: tex.spark, color: [0xffd36b, 0xffffff, 0x9eeaff], speed: 80, vy: -30, size: 9, life: 1.1 }); flashLight(m.x, m.y, 0xffd36b, 7, 900); }
   }
   function loot(m) {
-    const parts = Object.entries(m.items || {}).filter(([, n]) => n > 0).map(([k, n]) => `+${n} ${G.ITEMS[k].icon}`);
-    if (m.gold) parts.push(`+${m.gold} 🪙`);
+    const parts = Object.entries(m.items || {}).filter(([, n]) => n > 0).map(([k, n]) => [n, G.ITEMS[k].icon]);
+    if (m.gold) parts.push([m.gold, '🪙']);
     if (!parts.length) return;
     const e = myEnt(); const fx0 = m.at.x, fy0 = m.at.y;
     for (let i = 0; i < 6; i++) { const s = new PIXI.Sprite(tex.dot); s.anchor.set(0.5); s.tint = 0xffd36b; s.blendMode = PIXI.BLEND_MODES.ADD; s.scale.set(0.3); fxLayer.addChild(s); const ox = (Math.random() - 0.5) * 1.2, oy = -Math.random(); tween(600 + i * 40, (k) => { const tx = e ? e.rx : fx0, ty = e ? e.ry - 0.5 : fy0; const kk = k < 0.4 ? 0 : (k - 0.4) / 0.6; s.position.set(lerp(fx0 + ox * Math.min(1, k * 3), tx, kk * kk) * 16, lerp(fy0 + oy * Math.min(1, k * 3), ty, kk * kk) * 16); }, () => s.destroy()); }
-    dmgText(fx0, fy0 - 0.8, parts.join('  '), '#ffe9a8', 12);
+    lootText(fx0, fy0 - 0.8, parts);
     // rarity beam on the drop spot: cyan for materials, violet for valuable, orange for the best finds, gold for coins
     const best = Math.max(0, ...Object.entries(m.items || {}).filter(([, n]) => n > 0).map(([k]) => G.ITEMS[k]?.sell || 0));
     const hasItems = Object.values(m.items || {}).some((n) => n > 0);

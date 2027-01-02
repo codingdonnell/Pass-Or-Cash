@@ -267,6 +267,7 @@
 
   // ---------- world: weapons, outfit tint, familiars on characters ----------
   const texCache = new Map();
+  function petTex(k, cv) { const key = 'pet' + k; if (!texCache.has(key)) texCache.set(key, new PIXI.Texture(new PIXI.BaseTexture(cv, { resolution: 4, scaleMode: PIXI.SCALE_MODES.LINEAR }))); return texCache.get(key); }
   function weaponTex(cls, rarity) { const k = cls + rarity; if (!texCache.has(k)) texCache.set(k, PIXI.Texture.from(ART.weaponCanvas(cls, rarity, 64))); return texCache.get(k); }
   const mix = (hex, k) => { const n = parseInt(String(hex).slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; const f = (c) => Math.round(255 + (c - 255) * k); return (f(r) << 16) | (f(g) << 8) | f(b); };
   function decorate(e) {
@@ -282,7 +283,9 @@
     if (lk.pet && GR.PETS[lk.pet[0]]) {
       const P = GR.PETS[lk.pet[0]];
       const pg = new PIXI.Graphics(); pg.beginFill(parseInt(P.color.slice(1), 16), 0.35).drawEllipse(0, 0, 5, 2).endFill(); pg.position.set(-10, 0); c.addChild(pg);
-      const t = new PIXI.Text(P.icon, { fontSize: 22, fontFamily: 'Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif' }); t.anchor.set(0.5, 1); t.scale.set(0.42); t.position.set(-10, -1); c.addChild(t); c.pet = t; c.petShadow = pg;
+      const cv = window.IsekaiIcons && window.IsekaiIcons.canvas(P.icon, 96);
+      const t = cv ? new PIXI.Sprite(petTex(P.icon, cv)) : new PIXI.Text(P.icon, { fontSize: 22, fontFamily: 'Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif' });
+      t.anchor.set(0.5, 1); if (cv) t.width = t.height = 10; else t.scale.set(0.42); t.position.set(-10, -1); c.addChild(t); c.pet = t; c.petShadow = pg; c.petSX = t.scale.x;
       if (t.texture && t.texture.baseTexture) t.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
     }
     const outfit = lk.skin || lk.body;
@@ -293,7 +296,7 @@
     const c = e.gearC; if (!c) return;
     const f = e.face || 1; c.scale.x = f;
     if (c.w) { c.w.y = -7 + e.body.y * 0.8; c.w.rotation = 0.35 + Math.sin(e.walk * 0.5) * 0.08; if (c.wglow) { c.wglow.y = c.w.y; c.wglow.alpha = 0.35 + 0.25 * Math.sin(t / 250); } }
-    if (c.pet) { const bob = Math.abs(Math.sin(t / 220 + 1)) * 2.2; c.pet.y = -1 - bob; c.petShadow.scale.x = 1 - bob * 0.08; c.pet.scale.x = 0.42; }
+    if (c.pet) { const bob = Math.abs(Math.sin(t / 220 + 1)) * 2.2; c.pet.y = -1 - bob; c.petShadow.scale.x = 1 - bob * 0.08; c.pet.scale.x = c.petSX; }
   }
 
   // ---------- hooks from client.js ----------
