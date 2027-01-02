@@ -173,9 +173,9 @@ window.POC = window.POC || {};
   const EMO_RE = new RegExp('^\\s*(' + Object.keys(EMOJI_ICON).join('|') + ')\\uFE0F?(\\s+|$)', 'u');
   POC.pop.emojiIcon = (e) => EMOJI_ICON[String(e || '').replace(/\uFE0F/g, '').trim()] || null;
   // Upgrades a leading UI emoji in headings, buttons, links and tabs to an SVG. Never touches user content (posts, comments,
-  // chat, stories, shop listings) or the games.
+  // chat, stories, shop listings), the games, or the game rows in the Games menu (each keeps its own emoji badge).
   const GAME_PATH = /^\/(game|aethelgard|farm|pets|tow|cart-rush)(\/|$)/;
-  const NO_ICONIZE = '[data-post], .w2-sv, .soc-sheet .cm-text, .msg-text, #thread, #bd-items, [data-react], [data-e], [data-st], .shop-card, [data-no-icon], textarea, [contenteditable], #pets-root, canvas';
+  const NO_ICONIZE = '.gm-item, .gm-chip, [data-post], .w2-sv, .soc-sheet .cm-text, .msg-text, #thread, #bd-items, [data-react], [data-e], [data-st], .shop-card, [data-no-icon], textarea, [contenteditable], #pets-root, canvas';
   const ICON_TARGETS = 'main h1, main h2, main h3, main h4, header a, header button, #mobile-menu a, #mobile-menu button, .soc-sheet h2, .soc-sheet h3, main button, main a.rounded-full, main a.rounded-xl, main label > span:first-child, .pop-ico';
   function iconizeEl(el) {
     if (el.__pi || el.closest(NO_ICONIZE)) return;

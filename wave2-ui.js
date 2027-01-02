@@ -77,6 +77,8 @@ window.POC = window.POC || {};
   }
 
   // ---------- ⏰ Scheduled lives ----------
+  // inline SVG icon (pop.js POC.icon) in front of a chip label; falls back to nothing if pop.js is missing
+  const ic = (n, size = 16) => (POC.icon ? `<span class="pi pi-gap" aria-hidden="true">${POC.icon(n, size)}</span>` : '');
   const when = (t) => new Date(t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const countdown = (t) => {
     const ms = new Date(t) - Date.now();
@@ -92,12 +94,12 @@ window.POC = window.POC || {};
       <div class="min-w-0 flex-1 space-y-1">
         <p class="font-extrabold leading-tight">${esc(s.title)}</p>
         <a href="/u/${encodeURIComponent(s.host.username)}" class="flex items-center gap-2 text-sm text-slate-300 hover:underline">${av(s.host, 'w-6 h-6')}$${esc(s.host.username)}${s.category ? ` · ${esc(s.category)}` : ''}</a>
-        <p class="text-sm">${live ? '<span class="pop-chip" style="background:#e11d48;color:#fff">● LIVE</span> on now' : `🗓 ${esc(when(s.startsAt))} · <span class="w2-count" data-count="${esc(s.startsAt)}">${countdown(s.startsAt)}</span>`}</p>
+        <p class="text-sm">${live ? '<span class="pop-chip" style="background:#e11d48;color:#fff">● LIVE</span> on now' : `${ic('calendar', 14)}${esc(when(s.startsAt))} · <span class="w2-count" data-count="${esc(s.startsAt)}">${countdown(s.startsAt)}</span>`}</p>
         <div class="flex flex-wrap gap-2 pt-1">
           ${live ? `<a href="/live/${live}" class="match-btn px-4 py-1.5 rounded-lg text-sm font-bold">Watch now</a>`
-            : s.mine ? `<label class="w2-chipbtn cursor-pointer">🖼 Cover<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" data-cover="${s.id}"></label><button type="button" class="w2-chipbtn" data-cancel="${s.id}">Cancel</button>`
-            : `<button type="button" class="w2-chipbtn w2-remind" data-remind="${s.id}" aria-pressed="${!!s.reminded}">${s.reminded ? '✓ Reminder set' : '⏰ Remind me'}</button>`}
-          ${live ? '' : `<a class="w2-chipbtn" href="${esc(s.ics)}" download>📅 Add to calendar</a>`}
+            : s.mine ? `<label class="w2-chipbtn cursor-pointer">${ic('image')}Cover<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" data-cover="${s.id}"></label><button type="button" class="w2-chipbtn" data-cancel="${s.id}">Cancel</button>`
+            : `<button type="button" class="w2-chipbtn w2-remind" data-remind="${s.id}" aria-pressed="${!!s.reminded}">${s.reminded ? '✓ Reminder set' : ic('clock') + 'Remind me'}</button>`}
+          ${live ? '' : `<a class="w2-chipbtn" href="${esc(s.ics)}" download>${ic('calendar')}Add to calendar</a>`}
           ${s.reminders ? `<span class="text-xs text-slate-400 self-center">${s.reminders} waiting</span>` : ''}</div></div></div>`;
   }
   function bindSched(root, reload) {
@@ -106,7 +108,7 @@ window.POC = window.POC || {};
       const on = b.getAttribute('aria-pressed') !== 'true';
       try {
         const s = await api(on ? 'POST' : 'DELETE', `/api/schedules/${b.dataset.remind}/remind`);
-        b.setAttribute('aria-pressed', String(s.reminded)); b.textContent = s.reminded ? '✓ Reminder set' : '⏰ Remind me';
+        b.setAttribute('aria-pressed', String(s.reminded)); b.innerHTML = s.reminded ? '✓ Reminder set' : ic('clock') + 'Remind me';
         if (s.reminded) { toast('⏰ We\'ll ping you 15 minutes before and when it starts.'); if (window.Notification && Notification.permission === 'default') setTimeout(() => POC.openBell?.(), 900); }
       } catch (e) { toast(e.message); }
     }));
@@ -138,7 +140,7 @@ window.POC = window.POC || {};
         const min = new Date(Date.now() + 15 * 60000), pad = (n) => String(n).padStart(2, '0');
         const local = (d2) => `${d2.getFullYear()}-${pad(d2.getMonth() + 1)}-${pad(d2.getDate())}T${pad(d2.getHours())}:${pad(d2.getMinutes())}`;
         const def = new Date(Date.now() + 24 * 3600000); def.setMinutes(0, 0, 0);
-        form.innerHTML = `<details class="rounded-2xl bg-dark-800 border border-dark-700 p-5" ${highlight ? '' : ''}><summary class="font-semibold cursor-pointer">⏰ Schedule a live <span class="text-xs text-slate-400 font-normal">· fans get a reminder</span></summary>
+        form.innerHTML = `<details class="rounded-2xl bg-dark-800 border border-dark-700 p-5" ${highlight ? '' : ''}><summary class="font-semibold cursor-pointer">${ic('clock', 18)}Schedule a live <span class="text-xs text-slate-400 font-normal">· fans get a reminder</span></summary>
           <form class="space-y-3 mt-3" data-sf><input data-st maxlength="${d.titleMax}" placeholder="What's the live about?" aria-label="Title" class="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
           <div class="flex flex-wrap gap-2"><input data-sa type="datetime-local" aria-label="Start time" min="${local(min)}" value="${local(def)}" class="bg-dark-900 border border-dark-700 rounded-lg px-3 py-2" required>
           <select data-sc aria-label="Category (optional)" class="bg-dark-900 border border-dark-700 rounded-lg px-3 py-2"><option value="">No category</option>${d.categories.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>

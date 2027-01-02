@@ -32,7 +32,7 @@ window.POC = window.POC || {};
           <div class="min-w-0 flex-1"><p class="font-bold truncate">${esc(x.title)}</p>
           <p class="text-xs text-slate-400 truncate">$${esc(x.host.username)}${x.category ? ' · ' + esc(x.category) : ''}</p></div>
           <span class="live-badge">LIVE</span></div>
-        <div class="flex justify-between text-sm mt-3 text-slate-300"><span>👁 ${x.viewers} watching</span><span class="tabular-nums" data-since="${esc(x.startedAt)}">${POC.fmtDuration(Date.now() - new Date(x.startedAt))}</span></div>
+        <div class="flex justify-between text-sm mt-3 text-slate-300"><span class="inline-flex items-center gap-1">${POC.icon ? POC.icon('eye', 15) : '👁'} ${x.viewers} watching</span><span class="tabular-nums" data-since="${esc(x.startedAt)}">${POC.fmtDuration(Date.now() - new Date(x.startedAt))}</span></div>
       </a>`).join('') || `<div class="sm:col-span-2">${POC.pop ? POC.pop.empty('📡', 'Nobody is live right now.', 'Check back soon' + (data.canGoLive ? ', or go live yourself above.' : '.')) : '<p class="text-slate-500 text-sm">Nobody is live right now. Check back soon' + (data.canGoLive ? ', or go live yourself above.' : '.') + '</p>'}</div>`;
   }
   function renderForm() {
