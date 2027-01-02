@@ -414,7 +414,15 @@
       w.appendChild(im); w.appendChild(tx); frag.appendChild(w); last = m.index + m[1].length;
     }
     if (last < v.length) frag.appendChild(document.createTextNode(v.slice(last)));
-    par.replaceChild(frag, t);
+    par.replaceChild(frag, t); guard(par);
+    api.swaps = (api.swaps || 0) + 1;
+  }
+  // Games rewrite HUD text every frame (el.textContent = '🌙'); on a decorated element an unchanged value is skipped so
+  // the icon is not rebuilt 60 times a second. Reads and changed values go straight to the native property.
+  const TC = typeof Node !== 'undefined' ? Object.getOwnPropertyDescriptor(Node.prototype, 'textContent') : null;
+  function guard(el) {
+    if (!TC || el.__miGuard) return; el.__miGuard = true;
+    try { Object.defineProperty(el, 'textContent', { configurable: true, get() { return TC.get.call(this); }, set(v) { if (String(v) === TC.get.call(this)) return; TC.set.call(this, v); } }); } catch (e) { /* leave as is */ }
   }
   function decorate(root) {
     root = root || document.body; if (!root) return;
