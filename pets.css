@@ -423,6 +423,20 @@ h2 { margin: 6px 0; font-size: 21px; font-weight: 900; letter-spacing: -.02em; }
   .room { min-height: 340px; }
 }
 
+/* Phones held sideways: the room on the left, stats and care buttons on the right, nothing below the fold. */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
+  .app { max-width: 1000px; }
+  #scr-home { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px; }
+  #scr-home > .hud { grid-column: 1 / -1; height: 46px; }
+  #scr-home > .room { grid-column: 1; grid-row: 2 / 5; min-height: 0; }
+  #scr-home > .signin { grid-column: 2; grid-row: 2; padding: 6px 8px 6px 10px; font-size: 11.5px; }
+  #scr-home > .signin .si-ico { display: none; }
+  #scr-home > .info { grid-column: 2; grid-row: 3; align-self: end; padding: 8px 10px; }
+  #scr-home > .dock { grid-column: 2; grid-row: 4; }
+  #scr-home .act { height: 48px; }
+  #scr-home .stats { gap: 3px 10px; }
+}
+
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
