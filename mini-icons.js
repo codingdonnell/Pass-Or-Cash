@@ -408,9 +408,9 @@
     re.lastIndex = 0; const frag = document.createDocumentFragment(); let last = 0, m;
     while ((m = re.exec(v))) {
       if (m.index > last) frag.appendChild(document.createTextNode(v.slice(last, m.index)));
-      const w = document.createElement('span'); w.className = 'mi'; w.setAttribute('aria-hidden', 'true');
+      const w = document.createElement('mi-ico'); w.className = 'mi'; w.setAttribute('aria-hidden', 'true');
       const im = document.createElement('img'); im.className = 'mi-i'; im.alt = ''; im.draggable = false; im.src = url(m[1]);
-      const tx = document.createElement('span'); tx.className = 'mi-t'; tx.textContent = m[1];
+      const tx = document.createElement('mi-t'); tx.className = 'mi-t'; tx.textContent = m[1];
       w.appendChild(im); w.appendChild(tx); frag.appendChild(w); last = m.index + m[1].length;
     }
     if (last < v.length) frag.appendChild(document.createTextNode(v.slice(last)));
@@ -439,10 +439,10 @@
     });
     obs.observe(root, { childList: true, subtree: true, characterData: true });
   }
-  // Hidden emoji text keeps textContent; the image shows at 1.15em and follows font-size.
-  const CSS = '.mi{display:inline-flex;align-items:center;justify-content:center;vertical-align:-.16em;width:1.15em;height:1.15em;line-height:1;position:relative;flex:none}'
-    + '.mi-i{width:100%;height:100%;display:block;pointer-events:none;-webkit-user-drag:none;filter:drop-shadow(0 1px 1.5px rgba(10,4,26,.35))}'
-    + '.mi-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;opacity:0}';
+  // Custom tags (<mi-ico>, <mi-t>) so game CSS aimed at span / i never restyles them. Hidden emoji text keeps textContent; the image shows at 1.15em and follows font-size.
+  const CSS = 'mi-ico.mi{display:inline-flex;align-items:center;justify-content:center;vertical-align:-.16em;width:1.15em;height:1.15em;line-height:1;position:relative;flex:none}'
+    + 'mi-ico>.mi-i{width:100%;height:100%;display:block;pointer-events:none;-webkit-user-drag:none;filter:drop-shadow(0 1px 1.5px rgba(10,4,26,.35))}'
+    + 'mi-t.mi-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;opacity:0}';
   function css() { if (document.getElementById('mi-css')) return; const st = document.createElement('style'); st.id = 'mi-css'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); }
 
   const api = { svg, url, sprite, draw, text, fillText, has, preload, decorate, watch, keys: () => Object.keys(ART).filter((k) => svg(k)) };
