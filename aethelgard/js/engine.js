@@ -65,7 +65,12 @@ function patchToon() {
   const L = THREE.ShaderChunk.lights_physical_pars_fragment;
   THREE.ShaderChunk.lights_physical_pars_fragment = `uniform vec3 toonShade; uniform vec3 toonRim; uniform vec3 toonParams;
 vec3 toonRamp(float ndl) {
+#ifdef TOON_SOFT
+  // heroes: wider terminators, so the many small flat facets of plate armour don't flip between bands (blocky speckle)
+  float t1 = smoothstep(-0.16, 0.22, ndl), t2 = smoothstep(0.32, 0.66, ndl);
+#else
   float t1 = smoothstep(-0.04, 0.09, ndl), t2 = smoothstep(0.42, 0.56, ndl);
+#endif
   vec3 r = mix(toonShade * toonParams.x, vec3(toonParams.y), t1);
   return mix(r, vec3(0.94), t2);
 }

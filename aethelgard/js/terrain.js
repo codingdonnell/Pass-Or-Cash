@@ -183,8 +183,8 @@ export class Terrain {
       const d = Math.hypot(dx, dz); const want = d > view ? -1 : d < 90 ? 0 : 1;
       if (want !== c.cur) { if (c.cur >= 0) c.lods[c.cur].visible = false; if (want >= 0) this.chunkMesh(c, want).visible = true; c.cur = want; }
     }
-    if (this.veg) this.updateVeg(camPos, dt);
-    if (this.grass) this.updateGrass(focus, dt);
+    if (this.veg) { this.updateVeg(camPos, dt); if (this.vegFadeU) { this.vegFadeU.vfCam.value.copy(camPos); this.vegFadeU.vfHead.value.set(focus.x, focus.y + (this.fadeHeadH || 1.55), focus.z); } }
+    if (this.grass) this.updateGrass(focus, dt, camPos);
     if (this.water) { this.waterU.t.value += dt; this.waterU.sunDir.value.copy(this.engine.sunDir || this.waterU.sunDir.value); this.waterU.top.value.copy(this.engine.skyU.top.value); this.waterU.hor.value.copy(this.engine.skyU.hor.value); this.waterU.fogC.value.copy(this.engine.scene.fog.color); this.waterU.fogD.value = this.engine.scene.fog.density; this.waterU.night.value = this.engine.night || 0; this.water.position.x = Math.round(camPos.x / 64) * 64; this.water.position.z = Math.round(camPos.z / 64) * 64; }
   }
   updateVeg(cam, dt) {
@@ -296,6 +296,34 @@ export class Terrain {
     for (const k of keys) { const hi = vegGeometry(A.parts(k), { cards: leafy && /CommonTree|Birch|Willow|Bush/.test(k), seed: k.length * 7 + 3 }); if (!hi) continue; const lo = treeLike(k) ? vegImpostor(k, hi) : hi; geos[k] = { hi, lo }; for (const g of new Set([hi, lo])) { vCount += g.attributes.position.count; iCount += g.index ? g.index.count : g.attributes.position.count; } }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, map: leafTexture() });
     if (leafy) { mat.alphaTest = 0.5; mat.side = THREE.DoubleSide; }
+    // Third-person see-through: foliage, trunks and rocks that sit between the camera and the hero (a capsule from the
+    // camera to the hero's chest/head) or right in front of the lens dissolve with an ordered dither, so the hero is never
+    // hidden inside a tree crown. Opaque (no blending, no sorting) and it keeps casting its shadow.
+    const vf = this.vegFadeU = { vfCam: { value: new THREE.Vector3(0, -1e4, 0) }, vfHead: { value: new THREE.Vector3(0, -1e4, 0) }, vfOn: { value: 1 } };
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, vf);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vVegWP;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          { vec4 vw = vec4(transformed, 1.0);
+          #ifdef USE_BATCHING
+            vw = batchingMatrix * vw;
+          #endif
+          vVegWP = (modelMatrix * vw).xyz; }`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        uniform vec3 vfCam, vfHead; uniform float vfOn; varying vec3 vVegWP;
+        float vfBayer(vec2 p){ p = mod(floor(p), 4.0); float a = mod(p.x, 2.0), b = mod(p.y, 2.0), c = floor(p.x * 0.5), d = floor(p.y * 0.5);
+          return (8.0 * mod(a + b, 2.0) + 4.0 * b + 2.0 * mod(c + d, 2.0) + d + 0.5) / 16.0; }
+        float vfSeg(vec3 p, vec3 a, vec3 b, out float t){ vec3 ab = b - a; t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0); return distance(p, a + ab * t); }`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (vfOn > 0.5) {
+          float t1, t2; float dh = vfSeg(vVegWP, vfCam, vfHead, t1), db = vfSeg(vVegWP, vfCam, vfHead - vec3(0.0, 1.1, 0.0), t2);
+          float occ = max((1.0 - smoothstep(1.1, 2.1, dh)) * (1.0 - smoothstep(0.9, 1.0, t1)), (1.0 - smoothstep(0.9, 1.8, db)) * (1.0 - smoothstep(0.9, 1.0, t2)));
+          float nearC = 1.0 - smoothstep(1.6, 3.4, distance(vVegWP, vfCam));
+          float fade = max(occ, nearC);
+          if (fade > 0.0 && fade >= vfBayer(gl_FragCoord.xy)) discard;
+        }`);
+    };
+    mat.customProgramCacheKey = () => 'aeth-veg-fade';
     const bm = new THREE.BatchedMesh(all.length + 8, vCount + 16, iCount + 16, mat);
     bm.sortObjects = false; bm.perObjectFrustumCulled = true; bm.castShadow = this.engine.q.shadow > 0; bm.receiveShadow = true;
     const gid = {}; for (const k of Object.keys(geos)) { gid[k] = { hi: bm.addGeometry(geos[k].hi) }; gid[k].lo = geos[k].lo === geos[k].hi ? gid[k].hi : bm.addGeometry(geos[k].lo); }
@@ -317,11 +345,11 @@ export class Terrain {
     const nrm = new Float32Array(21); for (let i = 0; i < 7; i++) nrm[i * 3 + 1] = 1; g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
-    const gu = this.grassU = { gt: { value: 0 }, gCenter: { value: new THREE.Vector3() }, gRadius: { value: 30 } };
+    const gu = this.grassU = { gt: { value: 0 }, gCenter: { value: new THREE.Vector3() }, gRadius: { value: 30 }, gCam: { value: new THREE.Vector3(0, -1e4, 0) } };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, gu);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGTint;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGTint;');
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float gt; uniform vec3 gCenter; uniform float gRadius; varying vec3 vGTint;')
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float gt; uniform vec3 gCenter, gCam; uniform float gRadius; varying vec3 vGTint;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
           float k = position.y / 0.6; float ph = ip.x * 0.37 + ip.z * 0.23;
@@ -331,14 +359,15 @@ export class Terrain {
           float sw = (sin(gt * 1.9 + ph) * 0.16 + sin(gt * 3.7 + ph * 2.1) * 0.05) * (0.6 + gust * 0.9);
           transformed.x += sw * k * k; transformed.z += sw * 0.6 * k * k;
           float fade = 1.0 - smoothstep(gRadius * 0.7, gRadius, distance(ip.xz, gCenter.xz));
+          fade *= smoothstep(1.0, 2.6, distance(ip, gCam)); // blades right at the lens would fill the screen
           transformed *= fade;`);
     };
     this.grass = new THREE.InstancedMesh(g, mat, n); this.grass.frustumCulled = false; this.grass.receiveShadow = true;
     this.grassU.gRadius.value = this.engine.qKey === 'high' ? 40 : 28;
     this.engine.scene.add(this.grass); this.grassCenter = new THREE.Vector3(1e9, 0, 0);
   }
-  updateGrass(focus, dt) {
-    this.grassU.gt.value += dt; this.grassU.gCenter.value.copy(focus);
+  updateGrass(focus, dt, cam) {
+    this.grassU.gt.value += dt; this.grassU.gCenter.value.copy(focus); if (cam) this.grassU.gCam.value.copy(cam);
     if (focus.distanceTo(this.grassCenter) < 8) return;
     this.grassCenter.copy(focus);
     const R = this.grassU.gRadius.value, n = this.grass.count, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);

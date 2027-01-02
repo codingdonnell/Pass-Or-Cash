@@ -30,7 +30,7 @@ export class Actor {
     this.pos = this.root.position; this.yaw = 0; this.vel = new THREE.Vector3(); this.onGround = true;
     this.meshes = []; obj.traverse((o) => { if (o.isMesh && !o.userData.outline) { this.meshes.push(o); o.castShadow = true; } });
     this.flashT = 0;
-    this.outlines = game.engine && game.engine.q.outline ? addOutlines(obj) : []; this.olD2 = game.engine && game.engine.qKey === 'med' ? 324 : 1600;
+    this.outlines = game.engine && game.engine.q.outline ? addOutlines(obj) : []; this.olD2 = game.engine && game.engine.qKey === 'med' ? 324 : 900;
   }
   has(n) { return !!this.actions[n]; }
   play(name, { fade = 0.18, speed = 1, force = false } = {}) {
@@ -56,10 +56,10 @@ export class Actor {
   }
   update(dt) {
     this.mixer.update(dt);
-    if (this.geoLo || this.outlines.length) { // distance LOD: simplified hero mesh past lodD2 (8 m Low, 11 m Medium, 24 m High), no ink hull past olD2 (18 m Medium, 40 m High)
+    if (this.geoLo || this.outlines.length) { // distance LOD: simplified hero mesh past lodD2 (8 m Low, 11 m Medium, 18 m High), no ink hull past olD2 (18 m Medium, 30 m High)
       const d2 = this.root.position.distanceToSquared(this.game.camera.position);
       if (this.geoLo) { const g = d2 > this.lodD2 ? this.geoLo : this.geoHi; if (this.heroMesh.geometry !== g) { this.heroMesh.geometry = g; for (const o of this.outlines) o.geometry = g; } }
-      const ov = d2 < (this.olD2 || 1600); if (this.outlines[0] && this.outlines[0].visible !== ov) for (const o of this.outlines) o.visible = ov;
+      const ov = d2 < (this.olD2 || 900); if (this.outlines[0] && this.outlines[0].visible !== ov) for (const o of this.outlines) o.visible = ov;
     }
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) for (const m of this.meshes) { const mt = m.material; if (mt.emissive && mt.userData.e0) { mt.emissive.copy(mt.userData.e0); mt.emissiveIntensity = mt.userData.ei ?? 1; } } }
     this.root.rotation.y = this.yaw;
@@ -136,10 +136,18 @@ function heroGeometry(body, baseGeo, index, show) {
 }
 // atlas region → toon palette (hair / outfit / skin / eyes), shared by the per-pixel and per-vertex paths
 const HERO_COL = `
-  uniform vec3 hairCol, tintCol, skinCol, eyeCol; uniform float tintAmt;
-  vec3 heroCol(vec3 c, vec2 auv) { float l = dot(c, vec3(0.3, 0.59, 0.11));
+  uniform vec3 hairCol, tintCol, skinCol, eyeCol; uniform float tintAmt, metalAmt;
+  vec3 heroCol(vec3 c, vec3 cb, vec2 auv) { float l = dot(c, vec3(0.3, 0.59, 0.11));
     if (auv.x > 0.748) return hairCol * (0.5 + 1.25 * l);                                                     // hair + brows
-    if (auv.x < 0.5) { vec3 o = clamp(mix(vec3(l), c, 1.45) * 1.18, 0.0, 1.0); return mix(o, tintCol * (0.3 + 1.5 * l), tintAmt); } // outfit: punchier
+    if (auv.x < 0.5) { vec3 o = clamp(mix(vec3(l), c, 1.45) * 1.18, 0.0, 1.0);                             // outfit: punchier
+      // plate armour: the source texture bakes mottled reflections into the steel; saturated and cel-lit up close that read
+      // as noise. Grey (low-chroma) texels become a smooth two-tone anime steel taken from a blurred mip of the atlas.
+      float lb = dot(cb, vec3(0.3, 0.59, 0.11)); float mx = max(cb.r, max(cb.g, cb.b)), mn = min(cb.r, min(cb.g, cb.b));
+      float grey = metalAmt * (1.0 - smoothstep(0.22, 0.42, (mx - mn) / max(mx, 0.03)));
+      float ls = smoothstep(0.02, 0.75, lb); ls = mix(ls, smoothstep(0.3, 0.7, ls), 0.35);
+      vec3 steel = mix(vec3(0.15, 0.18, 0.24), vec3(0.68, 0.73, 0.80), ls);
+      o = mix(o, steel, grey);
+      return mix(o, tintCol * (0.3 + 1.5 * l), tintAmt); }
     if (auv.y < 0.5) return mix(c, vec3(1.0, 0.84, 0.74) * (0.7 + 0.5 * l), 0.35) * skinCol;                    // skin: flatter, brighter
     return mix(c, eyeCol * (0.4 + 1.6 * l), step(0.08, abs(c.r - c.b)) * 0.6); }
 `;
@@ -148,20 +156,23 @@ const HERO_COL = `
 // blurred mip; wherever the UV changes faster than the texture's own detail (seam-spanning triangles, far away) the
 // fragment uses that smooth per-vertex colour instead of the atlas.
 const HERO_FRAG = `
-  { vec3 hc = heroCol(diffuseColor.rgb, vMapUv); vec2 fw = fwidth(vMapUv) * vec2(2048.0, 1024.0);
+  { vec3 hc = heroCol(diffuseColor.rgb, texture2D(map, vMapUv, 1.75).rgb, vMapUv); vec2 fw = fwidth(vMapUv) * vec2(2048.0, 1024.0);
     diffuseColor.rgb = mix(hc, vHeroC, smoothstep(6.0, 18.0, max(fw.x, fw.y))); }
 `;
 function heroMaterial(src, L, tint, glow) {
   const m = new THREE.MeshStandardMaterial({ map: src.map, roughness: 0.78, metalness: 0, envMapIntensity: 0.45 });
-  m.defines = { TOON_RIM: '' };
+  m.defines = { TOON_RIM: '', TOON_SOFT: '' };
   const u = { hairCol: { value: new THREE.Color(L.hairColor || '#4a3a2a') }, tintCol: { value: new THREE.Color(tint || L.outfit || '#ffffff') }, tintAmt: { value: tint || L.outfit ? 0.5 : 0 },
-    skinCol: { value: new THREE.Color(L.skin || '#ffffff') }, eyeCol: { value: new THREE.Color(L.eyes || '#4f8fd8') } };
+    skinCol: { value: new THREE.Color(L.skin || '#ffffff') }, eyeCol: { value: new THREE.Color(L.eyes || '#4f8fd8') },
+    metalAmt: { value: L.body === 'knight_m' ? 1 : 0 } };
+  // trilinear + anisotropic filtering on the atlas, so the small packed armour islands don't shimmer on grazing plates
+  if (src.map) { src.map.anisotropy = Math.max(src.map.anisotropy || 1, 4); src.map.minFilter = THREE.LinearMipmapLinearFilter; src.map.needsUpdate = true; }
   m.userData.heroU = u;
   m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D map; varying vec3 vHeroC;' + HERO_COL)
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvHeroC = heroCol(textureLod(map, vMapUv, 4.5).rgb, vMapUv);');
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvHeroC = heroCol(textureLod(map, vMapUv, 4.5).rgb, textureLod(map, vMapUv, 4.5).rgb, vMapUv);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHeroC;' + HERO_COL).replace('#include <map_fragment>', '#include <map_fragment>' + HERO_FRAG); };
-  m.customProgramCacheKey = () => 'aeth-hero2';
+  m.customProgramCacheKey = () => 'aeth-hero3';
   if (glow) { m.emissive = new THREE.Color(glow); m.emissiveIntensity = 0.35; m.userData.ei = 0.35; }
   return m;
 }
@@ -193,7 +204,7 @@ function makeHero(game, key, { tint, height, glow, look }) {
   const head = obj.getObjectByName('Head'); const hy = head ? head.getWorldPosition(new THREE.Vector3()).y : 1.6;
   const pelvis = obj.getObjectByName('pelvis');
   const a = new Actor(game, obj, heroClips(game, pelvis ? pelvis.position.z : UAL_PELVIS), { height, radius: 0.42 * height / 1.8, kind: 'hero', alias: UAL_ALIAS, fixedScale: height / (hy + 0.17) * (fem ? 0.97 : 1) });
-  a.key = key; a.look = L; a.hero = true; a.weaponNodes = {}; a.heroMesh = main; a.geoHi = main.geometry; a.geoLo = geoLo; a.lodD2 = low ? 64 : game.engine.qKey === 'med' ? 121 : 576; a.olD2 = game.engine.qKey === 'med' ? 324 : 1600;
+  a.key = key; a.look = L; a.hero = true; a.weaponNodes = {}; a.heroMesh = main; a.geoHi = main.geometry; a.geoLo = geoLo; a.lodD2 = low ? 64 : game.engine.qKey === 'med' ? 121 : 324; a.olD2 = game.engine.qKey === 'med' ? 324 : 900;
   const handR = obj.getObjectByName('hand_r'), handL = obj.getObjectByName('hand_l'), armL = obj.getObjectByName('lowerarm_l');
   a.setWeapon = (itemId) => {
     for (const k of Object.keys(a.weaponNodes)) { a.weaponNodes[k].removeFromParent(); delete a.weaponNodes[k]; }

@@ -488,6 +488,7 @@ class Game {
       if (this.preview) { const p = this.preview.pos; focus = new THREE.Vector3(p.x, p.y + 1.1, p.z); this.camera.position.set(p.x + Math.sin(0.35) * 4, p.y + 1.7, p.z + Math.cos(0.35) * 4); this.camera.lookAt(focus); this.preview.update(dt); }
       else { focus = new THREE.Vector3(0, W.townHeight + 4, 0); this.camera.position.set(Math.cos(a) * 85, W.townHeight + 38, Math.sin(a) * 85); this.camera.lookAt(focus); }
       E.time = this.preview ? 17.2 : 17.6; E.updateSky(dt, this.camera.position); E.sky.position.copy(this.camera.position); E.updateWeather(dt, this.camera.position);
+      if (this.terrain.vegFadeU) this.terrain.vegFadeU.vfOn.value = 0;
       this.terrain.update(focus, this.camera.position, dt); this.world.update(dt, t, E.night || 0);
       E.render(); return;
     }
@@ -514,6 +515,7 @@ class Game {
     const prevT = E.time; E.updateSky(simDt, P.actor.pos); E.sky.position.copy(this.camera.position);
     if (!this.paused) { this.hourAcc += simDt * E.daySpeed; S.clock.hours += simDt * E.daySpeed; if (E.time < prevT) this.onNewDay(); if (this.hourAcc >= 1) { this.hourAcc -= 1; this.hourTick(); this.weatherT -= 1; if (this.weatherT <= 0) { this.weatherT = 2 + Math.random() * 4; E.setWeather(Math.random() < 0.3 ? 'rain' : 'clear'); } if (this.caravan && S.clock.hours > this.caravan.until) { this.caravan.mesh.parent?.remove(this.caravan.mesh); this.caravan = null; } } }
     E.updateWeather(dt, P.actor.pos);
+    if (this.terrain.vegFadeU) this.terrain.vegFadeU.vfOn.value = 1; this.terrain.fadeHeadH = P.ctrl.mounted ? 2.6 : 1.55;
     this.terrain.update(P.actor.pos, this.camera.position, dt);
     if (!this.paused) { this.combat.update(dt); this.skills.update(dt); this.demon.update(dt); if (this.companion) this.companion.update(dt); if (this.horse && !P.ctrl.mounted) this.horse.update(dt); if (this.horse && P.ctrl.mounted) this.horse.actor.update(dt); }
     for (const n of this.npcs) { if (!n.actor.root.visible) continue; const d = n.actor.pos.distanceTo(P.actor.pos); n.actor.model.visible = d < 75; if (d < 60) n.actor.update(dt); }

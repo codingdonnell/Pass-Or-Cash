@@ -61,7 +61,7 @@ aethelgard/
   js/assets.js    glTF/texture loading with real progress, skinned clones, instancing parts
   js/terrain.js   heightfield, splat PBR ground shader, chunks + LOD, water shader, grass, vegetation scatter, map
   js/world.js     places built from CC0 models, colliders (circles + rotated boxes, spatial hash), platforms, interactables, dungeon
-  js/actors.js    animated actors (shared KayKit rig), player controller, camera rig (orbit / first person / collision)
+  js/actors.js    animated actors (shared KayKit rig), player controller, camera rig (orbit / first person / collision; foliage, trunks and rocks between the camera and the hero or at the lens dissolve with an ordered dither, grass at the lens shrinks away)
   js/input.js     keyboard/mouse + multi-touch controls
   js/combat.js    enemies + AI, player combo, damage rules, projectiles, loot, companions, particles, damage numbers
   js/skills.js    the 25 skills
