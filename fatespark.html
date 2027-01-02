@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0a0618">
+  <meta name="description" content="Fatespark: Another Life. Fate drops you into a random body as a kid: grow up, master a trade, invent Earth tech, tame creatures and buy your own land. A free 3D Pass or Cash game with pretend in-game marks.">
+  <title>Fatespark: Another Life · Pass or Cash</title>
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/game/ui-kit.css">
+  <link rel="stylesheet" href="/fatespark.css">
+  <script src="/game/ui-kit.js"></script>
+  <script src="/game-touch.js" data-controls="#joy, #look, .ctl"></script>
+  <script src="/mini-icons.js"></script>
+  <script src="/fatespark-rules.js"></script>
+  <!-- the shared 3D stack (renderer, asset loader, anime heroes, camera rig, input) is reused from /aethelgard; its terrain
+       module reads a world size at import time, which this slice does not use -->
+  <script>window.AethContent = window.AethContent || { WORLD: { size: 1024, water: -100, river: { x0: 0, amp: 0, freq: 0 }, road: [], farmRoad: [] } };</script>
+  <script type="importmap">{ "imports": { "three": "/aethelgard/vendor/three.module.min.js" } }</script>
+</head>
+<body class="fs">
+  <canvas id="gl" aria-label="Fatespark 3D world"></canvas>
+  <div id="splash"></div>
+
+  <!-- title -->
+  <section id="title" class="scr" hidden>
+    <div class="title-in">
+      <div class="uik-kicker">Pass or Cash presents</div>
+      <h1 class="uik-logo" data-text="FATESPARK">FATESPARK</h1>
+      <div class="title-sub">ANOTHER&nbsp;LIFE</div>
+      <p class="title-pitch">You don't choose who you wake up as. Fate does.</p>
+      <div class="title-btns">
+        <button id="btn-continue" class="uik-hero" type="button" hidden>Continue <small id="cont-info"></small></button>
+        <button id="btn-new" class="uik-btn primary" type="button">Begin a New Life</button>
+        <a class="uik-btn" href="/fatespark/credits">Credits</a>
+      </div>
+      <p class="fine">A single-player 3D life sim. Marks are pretend in-game money: no real money, no tokens, nothing to buy.
+        <br><a href="/">← Back to Pass or Cash</a> · Saves stay on this device.</p>
+    </div>
+  </section>
+
+  <!-- Fate Roulette -->
+  <section id="fate" class="scr" hidden>
+    <div class="fate-in">
+      <div class="uik-kicker">Fate Roulette</div>
+      <h2 id="fate-h">The wheel of fate turns…</h2>
+      <div class="fate-wheel" id="fate-wheel" role="list"></div>
+      <div class="story uik-glass uik-neon-edge" id="story" hidden>
+        <div class="story-head"><span class="story-ic" id="st-ic"></span><div><b id="st-name"></b><small id="st-status"></small></div></div>
+        <p id="st-open"></p><p id="st-twist"></p><p class="earth" id="st-earth"></p><p class="hook"><b>Calling:</b> <span id="st-hook"></span></p>
+        <div class="core-reveal" id="st-core"></div>
+        <button class="uik-btn primary" id="fate-next" type="button">Open the Board →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- the Board: draft 5 -->
+  <section id="board" class="scr" hidden>
+    <div class="board-head">
+      <div class="uik-kicker">The Board</div>
+      <h2>Draft 5 gifts for your new life</h2>
+      <p>Your Core Power was chosen by fate. These five are your choice. Pick any five of the ten.</p>
+    </div>
+    <div class="board-grid" id="board-grid"></div>
+    <div class="board-foot uik-glass">
+      <div class="board-picked" id="board-picked"></div>
+      <button class="uik-btn primary" id="board-go" type="button" disabled>Wake up</button>
+    </div>
+  </section>
+
+  <!-- HUD -->
+  <section id="hud" hidden>
+    <div id="look"></div>
+    <div id="joy"><div id="joy-base"><div id="joy-knob"></div></div><span class="joy-hint">Move</span></div>
+    <div id="hud-top">
+      <div class="me uik-glass">
+        <div class="who"><b id="h-name"></b><span class="pill" id="h-stage"></span></div>
+        <div class="uik-bar hp" id="b-hp"><div class="uik-ghost"></div><div class="uik-fill"></div><span class="uik-bar-t"></span></div>
+        <div class="uik-bar xp" id="b-xp"><div class="uik-fill"></div><span class="uik-bar-t"></span></div>
+      </div>
+      <div class="zone" id="zone"><b id="zone-name">Brightwater</b><span id="goal"></span></div>
+      <div class="tbtns">
+        <span class="uik-pill" id="h-coins-pill"><span id="h-coins">0</span><small>marks</small></span>
+        <button type="button" class="uik-icon-btn" id="tb-bike" aria-label="Ride bicycle" hidden>🛞</button>
+        <button type="button" class="uik-icon-btn" id="tb-mute" aria-label="Sound">🔊</button>
+        <button type="button" class="uik-icon-btn" id="tb-menu" aria-label="Menu">☰</button>
+      </div>
+    </div>
+    <div class="foe" id="foe" hidden><b id="foe-name"></b><div class="uik-bar foe-bar" id="foe-bar"><div class="uik-ghost"></div><div class="uik-fill"></div></div></div>
+    <div id="nums"></div>
+    <div class="controls">
+      <button type="button" class="ctl core" data-act="skill0" id="ctl-core" aria-label="Core Power"><span id="core-ic"></span><i class="cd" id="core-cd"></i></button>
+      <button type="button" class="ctl big" data-act="attack" aria-label="Attack"</button>
+      <button type="button" class="ctl dodge" data-act="jump" aria-label="Dodge">💨</button>
+      <button type="button" class="ctl tame" data-act="tame" id="ctl-tame" aria-label="Tame" hidden>🐾<small>Tame</small></button>
+    </div>
+    <button type="button" class="ctl use" id="use" data-act="interact" hidden><span id="use-t">Use</span></button>
+    <div class="hurt" id="hurt"></div>
+    <div class="desk-hint" id="desk-hint">Click to look · WASD move · Shift sprint · LMB / F attack · Q core power · Space dodge · E use · T tame · B bike · Tab menu</div>
+  </section>
+
+  <!-- overlays -->
+  <section id="sheet" class="ov" hidden><div class="ov-panel uik-glass"><div class="ov-head"><h3 id="sheet-title"></h3><button type="button" class="uik-icon-btn x" data-close aria-label="Close">✕</button></div><div class="uik-tabs ov-tabs" id="sheet-tabs" role="tablist"></div><div class="ov-body" id="sheet-body"></div></div></section>
+  <section id="mini" class="ov mini" hidden><div class="mini-panel uik-glass uik-neon-edge"><div class="uik-kicker" id="mini-k">Forge</div><h3 id="mini-t"></h3><p id="mini-p">Strike when the spark crosses the glowing zone.</p>
+    <div class="mini-bar" id="mini-bar"><i class="zone" id="mini-zone"></i><i class="needle" id="mini-needle"></i></div><div class="mini-hits" id="mini-hits"></div>
+    <button class="uik-btn primary mini-go" id="mini-go" type="button">Strike!</button></div></section>
+  <section id="fade" class="fade" hidden><div class="fade-in"><div class="uik-kicker" id="fade-k"></div><h2 id="fade-t"></h2><p id="fade-p"></p><button class="uik-btn primary" id="fade-b" type="button">Continue</button></div></section>
+
+  <script type="module" src="/fatespark.js"></script>
+</body>
+</html>

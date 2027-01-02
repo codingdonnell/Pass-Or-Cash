@@ -46,6 +46,10 @@
       id: 'ledger', name: 'Midnight Ledger', emoji: '🕵️', path: '/ledger', badge: 'New',
       tagline: 'Crack cases as a detective or run the city as a boss',
     },
+    {
+      id: 'fatespark', name: 'Fatespark', emoji: '🌟', path: '/fatespark', badge: 'New',
+      tagline: 'Wake up in a random new life, grow up and build it in 3D',
+    },
   ];
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = { GAMES }; return; } // node tests read the list
