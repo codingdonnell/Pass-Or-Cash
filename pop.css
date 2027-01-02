@@ -411,3 +411,117 @@ body.w2-ring-on #r-unmute { top: 140px; }
 @media (min-width: 1024px) and (max-width: 1279.98px) { header nav > a + a { margin-left: 9px !important; } }
 @media (min-width: 1280px) { header nav > a + a { margin-left: 16px !important; } }
 @media (min-width: 768px) { #w2-search-btn { display: none !important; } }
+
+/* ---------- Visual polish pass (Jan 2027): one type scale, SVG icons, glass inputs, focus rings, quiet transitions ----------
+   Layout-neutral on purpose: no border/padding changes on header items (the 768px header has to stay on one line). */
+:root {
+  --pop-fs-xs: 12px; --pop-fs-sm: 13.5px; --pop-fs-base: 15px; --pop-fs-lg: 18px; --pop-fs-xl: 22px; --pop-fs-2xl: 28px;
+  --pop-ease: cubic-bezier(.2, .8, .2, 1); --pop-line: rgba(255, 255, 255, .11); --pop-line-strong: rgba(255, 255, 255, .2);
+  --pop-field: rgba(18, 9, 34, .66); --pop-focus-ring: 0 0 0 3px rgba(87, 216, 255, .38);
+}
+html { -webkit-text-size-adjust: 100%; }
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+::selection { background: rgba(255, 111, 181, .45); color: #fff; }
+/* quiet default transitions (zero specificity, so every existing spring / hover rule still wins) */
+:where(.pop-app) :where(a, button, [role="button"], summary, input, select, textarea, label) { transition: color .2s var(--pop-ease), background-color .2s var(--pop-ease), border-color .2s var(--pop-ease), box-shadow .25s var(--pop-ease), opacity .2s var(--pop-ease), filter .2s var(--pop-ease); }
+:where(.pop-app) :where(a, button, [role="button"], summary, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid #57d8ff; outline-offset: 2px; }
+:where(.pop-app) :where(input, select, textarea):focus-visible { outline: none; }
+
+/* SVG icons (POC.icon): sit on the text baseline, inherit the text colour */
+.pi { display: inline-grid; place-items: center; line-height: 0; vertical-align: -0.22em; flex-shrink: 0; }
+.pi-svg { display: block; flex-shrink: 0; }
+.pi.pi-gap { margin-right: .42em; }
+main h1 .pi, main h2 .pi, main h3 .pi, main h4 .pi, .soc-sheet h2 .pi, .soc-sheet h3 .pi { color: #ff8fc4; filter: drop-shadow(0 0 6px rgba(255, 111, 181, .55)); }
+main h2 .pi .pi-svg, main h3 .pi .pi-svg { width: 1.05em; height: 1.05em; }
+button .pi .pi-svg, a .pi .pi-svg, label .pi .pi-svg { width: 1.15em; height: 1.15em; }
+.soc-bell .pi .pi-svg, .w2-search-btn .pi .pi-svg { width: 20px; height: 20px; }
+header nav .w2-nav-explore { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.soc-bell { color: #fffaf2; }
+.soc-bell:hover { color: #fff; }
+
+/* phone tab bar: line icons with a glowing active state */
+#pop-tabbar a .ti { height: 26px; display: grid; place-items: center; }
+#pop-tabbar a .ti .pi-svg { width: 23px; height: 23px; }
+#pop-tabbar a { position: relative; letter-spacing: .01em; }
+#pop-tabbar a[aria-current="page"] { color: #fff; }
+#pop-tabbar a[aria-current="page"] .ti { color: #ff8fc4; }
+#pop-tabbar a[aria-current="page"]::before { content: ""; position: absolute; top: 6px; left: 50%; width: 22px; height: 3px; margin-left: -11px; border-radius: 9999px;
+  background: linear-gradient(90deg, var(--pop-pink), var(--pop-cyan)); box-shadow: 0 0 10px rgba(255, 111, 181, .8); }
+#pop-tabbar .ti-live { color: #ff6b88; }
+#pop-tabbar a[aria-current="page"] .ti-live { color: #ff4f74; }
+#pop-tabbar .tb-post .plus .pi-svg { width: 26px; height: 26px; stroke-width: 2.7; }
+
+/* header: glass, brand, nav hover underline (absolute, so no width change) */
+html.pop-app header { -webkit-backdrop-filter: blur(16px) saturate(1.25); backdrop-filter: blur(16px) saturate(1.25); }
+html.pop-app header nav a { position: relative; }
+html.pop-app header nav a::after { content: ""; position: absolute; left: 50%; right: 50%; bottom: -6px; height: 2px; border-radius: 9999px; opacity: 0;
+  background: linear-gradient(90deg, var(--pop-pink), var(--pop-cyan)); transition: left .25s var(--pop-ease), right .25s var(--pop-ease), opacity .2s; }
+html.pop-app header nav a:hover::after, html.pop-app header nav a.text-white::after, html.pop-app header nav a[aria-current="page"]::after { left: 0; right: 0; opacity: 1; }
+header nav .gm-wrap a::after, header nav .gm-panel a::after { display: none; }
+
+/* secondary pill buttons: glass with a hairline (inset shadow, so sizes are unchanged) */
+html.pop-app button.bg-dark-700, html.pop-app a.bg-dark-700 { background-color: rgba(255, 255, 255, .085) !important; box-shadow: inset 0 0 0 1px var(--pop-line); }
+@media (hover: hover) { html.pop-app button.bg-dark-700:hover:not(:disabled), html.pop-app a.bg-dark-700:hover { background-color: rgba(255, 255, 255, .15) !important; box-shadow: inset 0 0 0 1px var(--pop-line-strong), 0 0 16px rgba(255, 111, 181, .2); } }
+
+/* form fields: glass, rounded, a pink focus glow */
+html.pop-app input.bg-dark-900, html.pop-app textarea.bg-dark-900, html.pop-app select.bg-dark-900, html.pop-app input.bg-dark-800, html.pop-app textarea.bg-dark-800, html.pop-app select.bg-dark-800, html.pop-app input.bg-dark-700, html.pop-app textarea.bg-dark-700, html.pop-app select.bg-dark-700 {
+  background-color: var(--pop-field) !important; border-color: var(--pop-line) !important; border-radius: 12px; color: #fffaf2; }
+html.pop-app input.bg-dark-900:focus, html.pop-app textarea.bg-dark-900:focus, html.pop-app select.bg-dark-900:focus, html.pop-app input.bg-dark-800:focus, html.pop-app textarea.bg-dark-800:focus, html.pop-app select.bg-dark-800:focus, html.pop-app input.bg-dark-700:focus, html.pop-app textarea.bg-dark-700:focus, html.pop-app select.bg-dark-700:focus {
+  outline: none; border-color: rgba(255, 143, 196, .75) !important; box-shadow: 0 0 0 3px rgba(255, 111, 181, .2), 0 0 18px rgba(255, 111, 181, .16); }
+html.pop-app input::placeholder, html.pop-app textarea::placeholder { color: rgba(199, 185, 178, .72); }
+html.pop-app input[type="checkbox"], html.pop-app input[type="radio"] { accent-color: #ff6fb5; }
+html.pop-app input[type="date"] { color-scheme: dark; }
+
+/* modals: blurred backdrop + spring in */
+html.pop-app .fixed.inset-0.z-\[90\]:not(.hidden) > .bg-dark-800, html.pop-app .fixed.inset-0:not(.hidden) > form.bg-dark-800 { animation: popModalIn .32s var(--pop-spring); border-radius: 22px; }
+@keyframes popModalIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+#auth-form h2, #auth-title { font-size: var(--pop-fs-xl); font-weight: 900; letter-spacing: -.01em; }
+
+/* headings: one scale */
+main h1 { letter-spacing: -.02em; line-height: 1.12; }
+main h2, main h3 { letter-spacing: -.005em; }
+
+/* chip / tab rows that scroll sideways: hidden scrollbar + soft fade on the far edge so a cut-off chip reads as "more" */
+html.pop-app .overflow-x-auto.flex, html.pop-app .overflow-x-auto > .flex { scrollbar-width: none; }
+html.pop-app .overflow-x-auto.flex::-webkit-scrollbar { display: none; }
+@media (max-width: 767.98px) {
+  html.pop-app .pop-more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+}
+
+/* empty states: SVG art */
+.pop-empty-art.pop-empty-svg { color: #fff; }
+.pop-empty-art.pop-empty-svg .pi-svg { filter: drop-shadow(0 0 10px rgba(255, 255, 255, .45)); }
+.pop-empty-sub { line-height: 1.5; }
+
+/* desktop scrollbars */
+@media (hover: hover) and (pointer: fine) {
+  .pop-app * { scrollbar-width: thin; scrollbar-color: rgba(255, 111, 181, .35) transparent; }
+  .pop-app ::-webkit-scrollbar { width: 10px; height: 10px; }
+  .pop-app ::-webkit-scrollbar-thumb { background: rgba(255, 111, 181, .3); border-radius: 9999px; border: 3px solid transparent; background-clip: padding-box; }
+  .pop-app ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 111, 181, .5); }
+}
+@media (prefers-reduced-motion: reduce) { .fixed.inset-0 > .bg-dark-800, .fixed.inset-0 > form.bg-dark-800 { animation: none !important; } }
+
+/* ---------- Header at tablet widths (768-1279px): Messages / My page fold to icons and the wallet to its balance,
+   so the nav, bell and account buttons stay on one line (fixes the old 768px overflow). ---------- */
+header .brand-mark + span { white-space: nowrap; }
+#messages-btn, #mypage-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#messages-btn.hidden, #mypage-btn.hidden { display: none; }
+.hdr-ico { display: none; line-height: 0; }
+#wallet-btn { white-space: nowrap; }
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  .hdr-ico { display: inline-grid; place-items: center; }
+  .hdr-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #account-area > #messages-btn, #account-area > #mypage-btn { position: relative; padding-left: 9px !important; padding-right: 9px !important; }
+  #messages-btn > span.rounded-full, #mypage-btn > span.rounded-full { position: absolute; top: -6px; right: -7px; margin: 0; padding: 0 5px; font-size: 10px; line-height: 16px; }
+  #wallet-btn { font-size: 0 !important; display: inline-flex; align-items: center; gap: 5px; }
+  #wallet-btn #hdr-user { display: none; }
+  #wallet-btn #hdr-tokens { font-size: 13px; }
+  #wallet-btn::before { content: ""; width: 15px; height: 15px; border-radius: 9999px; flex-shrink: 0;
+    background: radial-gradient(circle at 35% 30%, #fff3c4, #ffcf64 45%, #d99a1e); box-shadow: 0 0 8px rgba(255, 207, 100, .7); }
+  header nav.md\:flex { column-gap: 0; }
+}
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  header .brand-mark + span { display: none; }
+  header nav.md\:flex > :not([hidden]) ~ :not([hidden]) { margin-left: 10px !important; }
+}

@@ -281,7 +281,7 @@ window.POC = window.POC || {};
     if (!me) { bell?.remove(); bell = null; return; }
     if (!bell) {
       bell = document.createElement('button'); bell.type = 'button'; bell.id = 'soc-bell'; bell.className = 'soc-bell';
-      bell.innerHTML = '<span aria-hidden="true">🔔</span><span class="soc-badge hidden"></span>';
+      bell.innerHTML = '<span class="pi" aria-hidden="true">' + (POC.icon ? POC.icon('bell', 21) : '🔔') + '</span><span class="soc-badge hidden"></span>';
       bell.addEventListener('click', openBell);
       // Desktop: in the account buttons. Phone (account buttons live in the ☰ menu): right before the ☰ button.
       const mq = matchMedia('(max-width: 767.98px)');

@@ -5,6 +5,8 @@
 // Effects use transform/opacity only (cheap on phones) and are skipped when the visitor prefers reduced motion.
 window.POC = window.POC || {};
 (() => {
+  // pages of the social app (not the games) get the app-wide polish rules in pop.css
+  if (!/^\/(game|aethelgard|farm|pets|tow|cart-rush)(\/|$)/.test(location.pathname)) document.documentElement.classList.add('pop-app');
   const reduced = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -105,8 +107,9 @@ window.POC = window.POC || {};
       POC.fx.count(el, v, fmt);
     },
     // A friendly empty state: art, title, a line of help and an optional call to action (HTML).
-    empty(icon, title, sub = '', cta = '') {
-      return `<div class="pop-empty"><div class="pop-empty-art" aria-hidden="true">${icon}</div><p class="pop-empty-title">${esc(title)}</p>${sub ? `<p class="pop-empty-sub">${sub}</p>` : ''}${cta}</div>`;
+    empty(art, title, sub = '', cta = '') {
+      const ico = POC.pop.emojiIcon?.(art);
+      return `<div class="pop-empty"><div class="pop-empty-art${ico ? ' pop-empty-svg' : ''}" aria-hidden="true">${ico ? POC.icon(ico, 44) : art}</div><p class="pop-empty-title">${esc(title)}</p>${sub ? `<p class="pop-empty-sub">${sub}</p>` : ''}${cta}</div>`;
     },
     // Milestones: confetti + a cheer. once = a key remembered on this device so it only fires the first time.
     celebrate(text, once) {
@@ -116,17 +119,126 @@ window.POC = window.POC || {};
     }
   };
 
+
+  // ---------- SVG icons (one stroke set for UI chrome; emoji stay for content: reactions, stickers, captions) ----------
+  const ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9v11a1 1 0 0 0 1 1H10v-6h4v6h3.5a1 1 0 0 0 1-1V9"/>',
+    reels: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M3 8.5h18M8.5 3l2.5 5.5M14.5 3 17 8.5"/><path d="m10.2 12.2 4.6 2.8-4.6 2.8z" fill="currentColor"/>',
+    live: '<circle cx="12" cy="12" r="2.6" fill="currentColor"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    bell: '<path d="M6 8.5a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5h-17S6 15 6 8.5"/><path d="M10.2 20.5a2 2 0 0 0 3.6 0"/>',
+    search: '<circle cx="11" cy="11" r="6.8"/><path d="m20 20-4.2-4.2"/>',
+    settings: '<path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/>',
+    trophy: '<path d="M8 21h8M12 16.5V21M7 3.5h10V9a5 5 0 0 1-10 0z"/><path d="M17 5h3v1.5A3.5 3.5 0 0 1 16.6 10M7 5H4v1.5A3.5 3.5 0 0 0 7.4 10"/>',
+    flame: '<path d="M12 21.5c3.9 0 6.8-2.6 6.8-6.6 0-3.8-2.6-6-3.8-9.4-1.6 1.6-2.2 3.2-2.3 4.9C11.2 9.2 10.1 7 10.3 3.6 6.9 5.7 5.2 10 5.2 14.9c0 4 2.9 6.6 6.8 6.6z"/>',
+    sparkles: '<path d="M11 3.5 12.7 8l4.5 1.7-4.5 1.7L11 16l-1.7-4.6L4.8 9.7 9.3 8z"/><path d="m18.5 14 .8 2.1 2.2.9-2.2.8-.8 2.2-.9-2.2-2.1-.8 2.1-.9z"/>',
+    trend: '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+    lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+    message: '<path d="M20.5 11.6a8.3 8.3 0 0 1-12 7.4L3.5 20.5 5 15.8a8.3 8.3 0 1 1 15.5-4.2z"/>',
+    clock: '<circle cx="12" cy="12" r="8.8"/><path d="M12 7v5.2l3.3 2"/>',
+    image: '<rect x="3" y="3.5" width="18" height="17" rx="3.5"/><circle cx="8.8" cy="9.2" r="1.8"/><path d="m21 15.5-5-5-10.5 10"/>',
+    camera: '<path d="M4 7.5h3.2L9 4.5h6l1.8 3H20a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.3" r="3.8"/>',
+    chart: '<path d="M3.5 20.5h17"/><rect x="5" y="11" width="3.2" height="6.5" rx="1"/><rect x="10.4" y="5.5" width="3.2" height="12" rx="1"/><rect x="15.8" y="8.5" width="3.2" height="9" rx="1"/>',
+    users: '<circle cx="9" cy="8" r="3.6"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M15.8 4.6a3.6 3.6 0 0 1 0 6.8M18 14.2a6.5 6.5 0 0 1 3.5 6.3"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    heart: '<path d="M12 20.3s-7.3-4.5-9.3-9.2A5.1 5.1 0 0 1 12 6.2a5.1 5.1 0 0 1 9.3 4.9c-2 4.7-9.3 9.2-9.3 9.2z"/>',
+    bag: '<path d="M5 8h14l-1.2 12.5a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9z"/><path d="M9 10V6.5a3 3 0 0 1 6 0V10"/>',
+    gamepad: '<path d="M7 7.5h10a5 5 0 0 1 4.9 6l-.6 3a2.6 2.6 0 0 1-4.4 1.3L14.6 16H9.4l-2.3 1.8a2.6 2.6 0 0 1-4.4-1.3l-.6-3a5 5 0 0 1 4.9-6z"/><path d="M7.5 10.5v3M6 12h3"/><circle cx="15.5" cy="11" r=".9" fill="currentColor"/><circle cx="17.5" cy="13" r=".9" fill="currentColor"/>',
+    shield: '<path d="M12 3 19.5 6v5.8c0 4.4-3.2 8-7.5 9.2-4.3-1.2-7.5-4.8-7.5-9.2V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
+    hashtag: '<path d="M5 9h15M4 15h15M10.5 3.5 8.5 20.5M15.5 3.5l-2 17"/>',
+    video: '<rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="m15.5 10.5 6-3.5v10l-6-3.5z"/>',
+    play: '<path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11.5-7.2a.8.8 0 0 0 0-1.4L8.7 4.1a.8.8 0 0 0-1.2.7z" fill="currentColor"/>',
+    star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8L3.5 9.7l5.9-.8z"/>',
+    gift: '<rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5M12 8v13M12 8S10.7 3.5 8 3.5a2.2 2.2 0 0 0 0 4.5M12 8s1.3-4.5 4-4.5a2.2 2.2 0 0 1 0 4.5"/>',
+    inbox: '<path d="M3.5 13.5h5l1.5 2.5h4l1.5-2.5h5"/><path d="M5.8 5.2 3.5 13.5V19a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1v-5.5l-2.3-8.3a1 1 0 0 0-1-.7H6.8a1 1 0 0 0-1 .7z"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    wave: '<path d="M7 11.5V6.5a1.5 1.5 0 0 1 3 0v4M10 10V4.5a1.5 1.5 0 0 1 3 0V10M13 10V5.5a1.5 1.5 0 0 1 3 0v6M16 9.5a1.5 1.5 0 0 1 3 0v4.5a7 7 0 0 1-7 7h-.5a6.5 6.5 0 0 1-5.4-2.9L3.4 14a1.6 1.6 0 0 1 2.5-2l1.1 1"/>',
+    link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
+    tag: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.2 6.2a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    globe: '<circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6M12 3.2c2.4 2.4 3.6 5.4 3.6 8.8s-1.2 6.4-3.6 8.8c-2.4-2.4-3.6-5.4-3.6-8.8S9.6 5.6 12 3.2z"/>'
+  };
+  const icon = (name, size = 20, cls = '') => ICONS[name]
+    ? `<svg class="pi-svg ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name]}</svg>` : '';
+  POC.icon = icon;
+  // Emoji that are used as UI icons (headings, buttons, nav) → the matching SVG icon.
+  const EMOJI_ICON = { '🏠': 'home', '🎬': 'reels', '🔔': 'bell', '🔍': 'search', '🔎': 'search', '⚙': 'settings', '🏆': 'trophy', '🔥': 'flame', '✨': 'sparkles',
+    '📈': 'trend', '🔒': 'lock', '🔐': 'lock', '💬': 'message', '⏰': 'clock', '🕒': 'clock', '🖼': 'image', '📷': 'camera', '📸': 'camera', '📊': 'chart', '👥': 'users', '📅': 'calendar', '🗓': 'calendar',
+    '🛍': 'bag', '🛒': 'bag', '🎮': 'gamepad', '🛡': 'shield', '#️⃣': 'hashtag', '🎥': 'video', '📹': 'video', '📭': 'inbox', '📬': 'inbox', '📥': 'inbox', '⭐': 'star', '🎁': 'gift', '👁': 'eye', '👋': 'wave', '🔗': 'link', '🏷': 'tag', '🎙': 'mic', '🌐': 'globe' };
+  const EMO_RE = new RegExp('^\\s*(' + Object.keys(EMOJI_ICON).map((e) => e.replace(/[#*]/g, '\\$&')).join('|') + ')\\uFE0F?(\\s+|$)', 'u');
+  POC.pop.emojiIcon = (e) => EMOJI_ICON[String(e || '').replace(/\uFE0F/g, '').trim()] || null;
+  // Upgrades a leading UI emoji in headings, buttons, links and tabs to an SVG. Never touches user content (posts, comments,
+  // chat, stories, shop listings) or the games.
+  const GAME_PATH = /^\/(game|aethelgard|farm|pets|tow|cart-rush)(\/|$)/;
+  const NO_ICONIZE = '[data-post], .w2-sv, .soc-sheet .cm-text, .msg-text, #thread, #bd-items, [data-react], [data-e], [data-st], .shop-card, [data-no-icon], textarea, [contenteditable], #pets-root, canvas';
+  const ICON_TARGETS = 'main h1, main h2, main h3, main h4, header a, header button, #mobile-menu a, #mobile-menu button, .soc-sheet h2, .soc-sheet h3, main button, main a.rounded-full, main a.rounded-xl, main label > span:first-child, .pop-ico';
+  function iconizeEl(el) {
+    if (el.__pi || el.closest(NO_ICONIZE)) return;
+    // a lone aria-hidden emoji span (e.g. the bell) → icon
+    const hid = el.matches('[aria-hidden="true"]') ? el : null;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let tn = walker.nextNode();
+    while (tn && !tn.nodeValue.trim()) tn = walker.nextNode();
+    if (!tn || tn.parentElement.closest('svg')) return;
+    const m = EMO_RE.exec(tn.nodeValue);
+    if (!m) return;
+    // only when the emoji is the very start of the element's text (not inside a later child like a counter)
+    const all = (el.textContent || '').trim();
+    if (!all.startsWith(m[1])) return;
+    // emoji-only controls (toggles that swap their emoji, like 🔒/🔓) keep their text; only "emoji + label" gets the icon
+    if (!all.slice(m[1].length).replace(/\uFE0F/g, '').trim()) return;
+    const name = EMOJI_ICON[m[1]];
+    const span = document.createElement('span'); span.className = 'pi'; span.setAttribute('aria-hidden', 'true'); span.innerHTML = icon(name, 18);
+    tn.nodeValue = tn.nodeValue.slice(m[0].length);
+    tn.parentNode.insertBefore(span, tn);
+    if (m[2] && tn.nodeValue) span.classList.add('pi-gap');
+    el.__pi = 1;
+    if (hid) hid.__pi = 1;
+  }
+  function iconize(root) {
+    if (GAME_PATH.test(location.pathname) || !root || root.nodeType !== 1) return;
+    if (root.matches?.(ICON_TARGETS)) iconizeEl(root);
+    root.querySelectorAll?.(ICON_TARGETS).forEach(iconizeEl);
+    root.querySelectorAll?.('[aria-hidden="true"]:not(.pi):not(svg)').forEach((s) => {
+      if (s.__pi || s.children.length || s.closest(NO_ICONIZE) || s.closest('.av, [class*="avatar"], .soc-n .ic') || /rounded-full|text-[2-9]xl/.test(s.className)) return;
+      const name = POC.pop.emojiIcon(s.textContent);
+      if (name) { s.innerHTML = icon(name, 20); s.classList.add('pi'); s.__pi = 1; }
+    });
+  }
+  POC.pop.iconize = iconize;
+  // sideways-scrolling chip/tab rows get a soft fade on the far edge while there is more to scroll to
+  const moreRows = new WeakSet();
+  function scrollFades() {
+    document.querySelectorAll('main .overflow-x-auto, .soc-sheet .overflow-x-auto').forEach((el) => {
+      const upd = () => el.classList.toggle('pop-more', el.scrollWidth - el.clientWidth > 6 && el.scrollLeft + el.clientWidth < el.scrollWidth - 6);
+      if (!moreRows.has(el)) { moreRows.add(el); el.addEventListener('scroll', upd, { passive: true }); }
+      upd();
+    });
+  }
+  let fadeT = 0;
+  const fadesSoon = () => { clearTimeout(fadeT); fadeT = setTimeout(scrollFades, 120); };
+  function iconWatch() {
+    if (GAME_PATH.test(location.pathname)) return;
+    iconize(document.body); fadesSoon(); window.addEventListener('resize', fadesSoon);
+    let q = [], queued = false;
+    new MutationObserver((muts) => {
+      for (const m of muts) m.addedNodes.forEach((n) => { if (n.nodeType === 1) q.push(n); else if (n.nodeType === 3 && n.parentElement) q.push(n.parentElement); });
+      if (q.length && !queued) { queued = true; requestAnimationFrame(() => { queued = false; const list = q; q = []; list.forEach((n) => { if (n.isConnected) { iconize(n); const t = n.closest?.(ICON_TARGETS); if (t) { t.__pi = 0; iconizeEl(t); } } }); fadesSoon(); }); }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
   // ---------- Phone bottom tab bar ----------
   const NO_TABBAR = /^\/(admin|advertise\/status|game)/; // /game: full-screen Isekai, no tab bar or social overlays
   function tabbar() {
     if (NO_TABBAR.test(location.pathname) || document.getElementById('pop-tabbar') || !document.querySelector('header')) return;
     const nav = document.createElement('nav');
     nav.id = 'pop-tabbar'; nav.setAttribute('aria-label', 'Main');
-    nav.innerHTML = `<a href="/" data-tab="home"><span class="ti" aria-hidden="true">🏠</span>Home</a>
-      <a href="/reels" data-tab="reels"><span class="ti" aria-hidden="true">🎬</span>Reels</a>
-      <a href="/post" data-tab="post" class="tb-post" aria-label="Post"><span class="plus" aria-hidden="true">＋</span><span class="sr-only">Post</span></a>
-      <a href="/live" data-tab="live"><span class="ti" aria-hidden="true">🔴</span>Live</a>
-      <a href="#" data-tab="profile"><span class="ti" aria-hidden="true">🙂</span>Profile<span class="tb-dot hidden" aria-hidden="true"></span></a>`;
+    nav.innerHTML = `<a href="/" data-tab="home"><span class="ti" aria-hidden="true">${icon('home', 23)}</span>Home</a>
+      <a href="/reels" data-tab="reels"><span class="ti" aria-hidden="true">${icon('reels', 23)}</span>Reels</a>
+      <a href="/post" data-tab="post" class="tb-post" aria-label="Post"><span class="plus" aria-hidden="true">${icon('plus', 26, 'pi-bold')}</span><span class="sr-only">Post</span></a>
+      <a href="/live" data-tab="live"><span class="ti ti-live" aria-hidden="true">${icon('live', 23)}</span>Live</a>
+      <a href="#" data-tab="profile"><span class="ti" aria-hidden="true">${icon('user', 23)}</span>Profile<span class="tb-dot hidden" aria-hidden="true"></span></a>`;
     document.body.appendChild(nav);
     document.body.classList.add('pop-has-tabbar');
     const p = location.pathname;
@@ -272,6 +384,6 @@ window.POC = window.POC || {};
   if (!document.getElementById('poc-photocam-js') && !(window.POC && POC.PhotoCam)) {
     const pc = document.createElement('script'); pc.id = 'poc-photocam-js'; pc.src = '/photo-cam.js'; pc.defer = true; document.head.appendChild(pc);
   }
-  function ready() { tabbar(); entrance(); urlMilestones(); pwa(); }
+  function ready() { tabbar(); entrance(); urlMilestones(); pwa(); try { iconWatch(); } catch (e) {} }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();

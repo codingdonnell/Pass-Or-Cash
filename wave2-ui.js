@@ -26,7 +26,7 @@ window.POC = window.POC || {};
     // Phones only (the header nav has 🔍 Explore from 768px up).
     if (!area || document.getElementById('w2-search-btn') || /^\/explore/.test(location.pathname)) return;
     const a = document.createElement('a'); a.id = 'w2-search-btn'; a.href = '/explore'; a.className = 'soc-bell w2-search-btn'; a.setAttribute('aria-label', 'Search and explore');
-    a.innerHTML = '<span aria-hidden="true">🔍</span>';
+    a.innerHTML = '<span class="pi" aria-hidden="true">' + (POC.icon ? POC.icon('search', 21) : '🔍') + '</span>';
     const mq = matchMedia('(max-width: 767.98px)');
     const place = () => {
       if (mq.matches) { const anchor = document.getElementById('soc-bell') || document.getElementById('menu-btn'); if (anchor) { anchor.insertAdjacentElement('beforebegin', a); a.classList.add('soc-bell-phone'); return; } }

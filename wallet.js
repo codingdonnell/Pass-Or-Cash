@@ -104,7 +104,8 @@ window.POC = window.POC || {};
       if (logged) {
         mp.href = '/u/' + POC.me.username;
         const n = POC.me.friendRequests || 0; // incoming friend requests badge
-        mp.textContent = 'My page';
+        mp.innerHTML = '<span class="hdr-ico" aria-hidden="true">' + (POC.icon ? POC.icon('user', 18) : '') + '</span><span class="hdr-lbl">My page</span>';
+        mp.setAttribute('aria-label', 'My page');
         if (n) { const b = document.createElement('span'); b.className = 'ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white'; b.textContent = n; b.title = `${n} friend request${n === 1 ? '' : 's'}`; mp.appendChild(b); }
       }
     }
@@ -119,7 +120,7 @@ window.POC = window.POC || {};
     if (msgBtn) {
       msgBtn.classList.toggle('hidden', !logged);
       const u = logged ? POC.me.unreadMessages || 0 : 0;
-      msgBtn.textContent = 'Messages';
+      msgBtn.innerHTML = '<span class="hdr-ico" aria-hidden="true">' + (POC.icon ? POC.icon('message', 18) : '') + '</span><span class="hdr-lbl">Messages</span>';
       msgBtn.setAttribute('aria-label', u ? `Messages, ${u} unread` : 'Messages');
       if (u) { const b = document.createElement('span'); b.className = 'ml-1 text-xs px-1.5 py-0.5 rounded-full bg-rose-500 text-white'; b.textContent = u > 99 ? '99+' : u; msgBtn.appendChild(b); }
     }
